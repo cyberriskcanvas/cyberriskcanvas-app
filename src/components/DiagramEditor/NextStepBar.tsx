@@ -8,7 +8,7 @@ import { nextStepOf, type StationNext } from '@/utils/deriveJourney';
 import { stationNextLabel } from '@/components/Tasks/JourneyView';
 
 type Tab = 'design' | 'operations' | 'csaf';
-type CurrentTab = Tab | 'documents';
+type CurrentTab = Tab | 'documents' | 'risk-assessment';
 
 /** Shown under the tab row outside the roadmap: the current roadmap station and a way to its next action or back to the roadmap. */
 export function NextStepBar({ currentTab, onNavigate, onOpenRoadmap }: { currentTab: CurrentTab; onNavigate: (tab: Tab, step?: 'reporting') => void; onOpenRoadmap: () => void }) {

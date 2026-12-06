@@ -16,6 +16,8 @@ import { ProjectNotesPanel } from '@/components/Canvas/ProjectNotesPanel';
 import { JourneyView } from '@/components/Tasks/JourneyView';
 import { useJourneyT } from '@/i18n/journey';
 import { NextStepBar } from './NextStepBar';
+import { RiskAssessmentPrototype } from './RiskAssessmentPrototype';
+import { useRiskAssessmentPrototypeT } from '@/i18n/riskAssessmentPrototype';
 import { useJourneyStore } from '@/store/journeyStore';
 import { BaselineBanner } from '@/components/Baseline/BaselineBanner';
 import { FreezeModal } from '@/components/Baseline/FreezeModal';
@@ -23,7 +25,7 @@ import { useDiagramStore } from '@/store/diagramStore';
 import { useProjectStore } from '@/store/projectStore';
 import type { DiagramNode, DiagramEdge } from '@/types';
 import type { AttackPath } from '@/utils/attackPaths';
-import { PenLine, ShieldAlert, FileCheck2, FileText, ListChecks } from 'lucide-react';
+import { PenLine, ShieldAlert, FileCheck2, FileText, ListChecks, Table2 } from 'lucide-react';
 
 import { useT } from '@/hooks/useT';
 import { OnboardingTour, resetOnboardingTour } from '@/components/Onboarding/OnboardingTour';
@@ -60,11 +62,12 @@ interface Props {
   iec62443: boolean;
 }
 
-type ProjectTab = 'tasks' | 'design' | 'operations' | 'documents' | 'csaf';
+type ProjectTab = 'tasks' | 'design' | 'risk-assessment' | 'operations' | 'documents' | 'csaf';
 
 export default function DiagramEditorClient({ diagram, user, activeVersion, iec62443 }: Props) {
   const t = useT();
   const journeyT = useJourneyT();
+  const riskAssessmentT = useRiskAssessmentPrototypeT();
   // A project always opens on the roadmap
   const [activeTab, setActiveTab] = useState<ProjectTab>('tasks');
   const [showTemplates, setShowTemplates] = useState(false);
@@ -80,6 +83,7 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
 
   const { setNodes, setEdges, setViewport, setDiagramId } = useDiagramStore();
   const { setProject, setVersionFrozen } = useProjectStore();
+  const riskAssessmentReadOnly = useProjectStore((state) => state.activeVersion?.status === 'frozen');
   // Roadmap data for the roadmap tab and the next-step bar, refreshed on every tab change
   const loadJourney = useJourneyStore((s) => s.load);
   useEffect(() => { loadJourney(diagram.projectId); }, [loadJourney, diagram.projectId, activeTab]);
@@ -134,7 +138,7 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
         />
 
         {/* ── Project-level tab bar ─────────────────────────────────────────── */}
-        <div className="flex shrink-0 items-center gap-1 border-b border-[#e5e1d8] bg-white px-4">
+        <div className="flex shrink-0 items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-[#e5e1d8] bg-white px-4">
           <button
             onClick={() => setActiveTab('tasks')}
             className={[
@@ -158,6 +162,19 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
           >
             <PenLine className="h-3.5 w-3.5" />
             {journeyT.tabs.design}
+          </button>
+          <button
+            onClick={() => openTab('risk-assessment')}
+            aria-pressed={activeTab === 'risk-assessment'}
+            className={[
+              'flex shrink-0 items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors',
+              activeTab === 'risk-assessment'
+                ? 'border-[#1a1714] text-[#1a1714]'
+                : 'border-transparent text-[#9b9590] hover:text-[#3d3a36]',
+            ].join(' ')}
+          >
+            <Table2 className="h-3.5 w-3.5" />
+            {riskAssessmentT.title}
           </button>
           <button
             onClick={() => openTab('operations')}
@@ -201,6 +218,10 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
         {activeTab !== 'tasks' && <NextStepBar currentTab={activeTab} onNavigate={openTab} onOpenRoadmap={() => setActiveTab('tasks')} />}
 
         {activeTab === 'design' && <BaselineBanner />}
+
+        <main hidden={activeTab !== 'risk-assessment'} className="min-h-0 flex-1">
+          <RiskAssessmentPrototype key={diagram.id} readOnly={riskAssessmentReadOnly} />
+        </main>
 
         {/* ── Design & TARA tab content ─────────────────────────────────────── */}
         {activeTab === 'design' && (
@@ -298,6 +319,8 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
               <span>·</span>
               <span><kbd className="rounded bg-[#f4f1ec] px-1 font-mono text-[#6b6460]">Del</kbd> {t.footer.deleteHint}</span>
             </>
+          ) : activeTab === 'risk-assessment' ? (
+            <span>CyberRisk Canvas · {riskAssessmentT.title}</span>
           ) : activeTab === 'documents' ? (
             <span>CyberRisk Canvas · {journeyT.tabs.documents}</span>
           ) : activeTab === 'csaf' ? (

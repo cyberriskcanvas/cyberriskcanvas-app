@@ -2,6 +2,7 @@ import type { Content } from 'pdfmake/interfaces';
 import { ANNEX_VII_POINTS } from '@/data/annexVII';
 import type { AnnexViiRow } from './docGenerators';
 import { checklistMappings, type CraChecklist } from '@/lib/craChecklist';
+import { renderOperatingProfileText, type OperatingProfile } from '@/lib/protectionProfile';
 import { modelCheckTranslations } from '@/i18n/modelCheck';
 import type { Finding } from './modelCheck';
 import type { DiagramSummary } from './aggregateDiagram';
@@ -19,6 +20,7 @@ export interface PdfMethod {
 
 export interface PdfModelCheck {
   open: Finding[];
+  covered?: Finding[];
   dismissed: Array<{ finding: Finding; reason: string }>;
 }
 
@@ -26,7 +28,15 @@ const RISK_COLOR: Record<string, string> = { critical: '#dc2626', high: '#f97316
 const pct = (v: number | null, empty = 'N/A') => (v !== null ? `${v}%` : empty);
 const count = (v: unknown) => String((v as unknown[] | undefined)?.length ?? 0);
 
-export async function exportPdf(diagramName: string, summary: DiagramSummary, method?: PdfMethod, craChecklist: CraChecklist = {}, modelCheck?: PdfModelCheck, annexVii?: AnnexViiRow[]): Promise<void> {
+export async function exportPdf(
+  diagramName: string,
+  summary: DiagramSummary,
+  method?: PdfMethod,
+  craChecklist: CraChecklist = {},
+  modelCheck?: PdfModelCheck,
+  annexVii?: AnnexViiRow[],
+  operatingProfile?: OperatingProfile | null,
+): Promise<void> {
   const iec = method?.iec62443 === true;
   const date = new Date().toLocaleDateString('en', { year: 'numeric', month: 'long', day: 'numeric' });
   let sectionNo = 0;
@@ -104,7 +114,11 @@ export async function exportPdf(diagramName: string, summary: DiagramSummary, me
           summary.risks.map((r): Cell[] => [
             r.componentLabel, r.threatName ?? '-', String(r.likelihood), String(r.impact), String(r.likelihood * r.impact),
             { text: r.level.toUpperCase(), color: RISK_COLOR[r.level.toLowerCase()], bold: RISK_COLOR[r.level.toLowerCase()] !== undefined },
-            r.status,
+            r.acceptedByProfile
+              ? (r.acceptanceReason ? `Accepted (protection zone): ${r.acceptanceReason}` : 'Accepted (protection zone)')
+              : r.acceptedBy
+                ? (r.acceptanceReason ? `Accepted (${r.acceptedBy}): ${r.acceptanceReason}` : `Accepted (${r.acceptedBy})`)
+                : r.status,
           ]),
           { fontSize: 7.5 },
         ),
@@ -193,25 +207,37 @@ export async function exportPdf(diagramName: string, summary: DiagramSummary, me
     ),
   ];
 
+  const envSection: Content[] = operatingProfile
+    ? [
+        ...heading('Operating Environment & Security Assumptions'),
+        { text: renderOperatingProfileText(operatingProfile, 'en'), fontSize: 9, lineHeight: 1.4, margin: [0, 0, 0, 8] },
+      ]
+    : [];
+
   let archCheck: Content[] = [];
   if (modelCheck) {
     const mc = modelCheckTranslations.en;
+    const coveredList = modelCheck.covered ?? [];
     const row = (f: Finding, status: string) => [f.ruleId, mc.panel.severity[f.severity], mc.rules[f.ruleId].title(f.params), [...f.craRefs, ...f.iecRefs].join(', '), status];
     archCheck = [
       ...heading('Architecture Check'),
-      { ...note('Rule-based check of the architecture model. Open findings are not yet addressed; dismissed findings carry the recorded reason.', 8), margin: [0, 0, 0, 8] },
-      modelCheck.open.length === 0 && modelCheck.dismissed.length === 0
+      { ...note('Rule-based check of the architecture model. Open findings are not yet addressed; covered findings rely on documented protection-zone assumptions; dismissed findings carry the recorded reason.', 8), margin: [0, 0, 0, 8] },
+      modelCheck.open.length === 0 && coveredList.length === 0 && modelCheck.dismissed.length === 0
         ? note('No findings.', 8)
         : dataTable(
             ['Rule', 'Severity', 'Finding', 'Requirements', 'Status / reason'],
-            [...modelCheck.open.map((f) => row(f, 'Open')), ...modelCheck.dismissed.map(({ finding, reason }) => row(finding, `Dismissed: ${reason}`))],
+            [
+              ...modelCheck.open.map((f) => row(f, 'Open')),
+              ...coveredList.map((f) => row(f, `Covered by protection zone${f.coveredBy?.zoneLabel ? ` (${f.coveredBy.zoneLabel})` : ''}`)),
+              ...modelCheck.dismissed.map(({ finding, reason }) => row(finding, `Dismissed: ${reason}`)),
+            ],
             { fontSize: 7, widths: { 0: 11, 1: 15, 2: 70, 3: 32 }, padding: 1.5 },
           ),
     ];
   }
 
   const definition = pdfDocument(
-    [...cover, ...components, ...threats, ...risks, ...iecSection, ...cra, ...measures, ...traceability, ...assets, ...soa, ...annex, ...archCheck],
+    [...cover, ...envSection, ...components, ...threats, ...risks, ...iecSection, ...cra, ...measures, ...traceability, ...assets, ...soa, ...annex, ...archCheck],
     {
       pageMargins: [40, 56, 40, 40],
       defaultStyle: { font: 'Roboto', fontSize: 10, color: '#111827' },

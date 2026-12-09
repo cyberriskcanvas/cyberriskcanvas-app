@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { diagramId } = await params;
   try {
     const diagram = await getDiagram(diagramId);
-    return { title: `${diagram.name} · Reports & exports` };
+    return { title: `${diagram.project.name || diagram.name} · Reports & exports` };
   } catch {
     return { title: 'Reports & exports' };
   }
@@ -36,10 +36,11 @@ export default async function DashboardPage({ params }: Props) {
     <DashboardClient
       diagramId={diagramId}
       projectId={diagram.projectId}
-      diagramName={diagram.name}
+      diagramName={diagram.project.name || diagram.name}
       initialNodes={diagram.nodes as unknown[]}
       iec62443={iec62443}
       craChecklist={journey.checklist}
+      operatingProfile={journey.operatingProfile ?? null}
       initialEdges={diagram.edges as unknown[]}
       modelDismissed={modelDismissed}
       annexVii={annexVii}

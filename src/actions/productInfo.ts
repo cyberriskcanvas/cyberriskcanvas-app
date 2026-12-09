@@ -11,6 +11,7 @@ import { isCraClass } from '@/data/conformity';
 import { CRA_REQUIREMENTS } from '@/data/cra';
 import type { JourneyData } from '@/utils/deriveJourney';
 import { sanitizeDocData, type DocData } from '@/lib/docData';
+import { sanitizeOperatingProfile, type OperatingProfile } from '@/lib/protectionProfile';
 import type { ProductFacts } from '@/utils/docGenerators';
 
 export interface ProductInfo {
@@ -18,6 +19,7 @@ export interface ProductInfo {
   intendedPurpose: string | null;
   supportPeriodEnd: string | null;
   supportPeriodRationale: string | null;
+  operatingProfile?: OperatingProfile | null;
 }
 
 /** Everything the CRA roadmap needs besides the diagram and the CI runs. */
@@ -39,6 +41,10 @@ export async function saveProductInfo(projectId: string, patch: Partial<ProductI
     const d = patch.supportPeriodEnd ? new Date(patch.supportPeriodEnd) : null;
     data.supportPeriodEnd = d && !isNaN(d.getTime()) ? d : null;
     data.supportReminders = {}; // a new end date starts the reminders over
+  }
+  if ('operatingProfile' in patch) {
+    const clean = patch.operatingProfile ? sanitizeOperatingProfile(patch.operatingProfile) : null;
+    data.operatingProfile = (clean ?? {}) as object;
   }
   for (const k of Object.keys(data)) if (data[k] === undefined) delete data[k];
   if (Object.keys(data).length > 0) await prisma.project.update({ where: { id: projectId }, data });
@@ -65,6 +71,7 @@ export interface DocContext {
   data: DocData;
   facts: ProductFacts;
   documents: Array<{ id: string; name: string }>;
+  operatingProfile: OperatingProfile | null;
 }
 
 /** Stored document data plus the product facts the generators combine it with. */
@@ -72,19 +79,21 @@ export async function getDocContext(projectId: string): Promise<DocContext> {
   const session = await requireSession();
   await assertProjectAccess(projectId, session.user.id);
   const [project, org, version, documents] = await Promise.all([
-    prisma.project.findUnique({ where: { id: projectId }, select: { name: true, craClass: true, intendedPurpose: true, supportPeriodEnd: true, supportPeriodRationale: true, docData: true } }),
+    prisma.project.findUnique({ where: { id: projectId }, select: { name: true, craClass: true, intendedPurpose: true, supportPeriodEnd: true, supportPeriodRationale: true, docData: true, operatingProfile: true } }),
     getOrg(),
     prisma.projectVersion.findFirst({ where: { projectId }, orderBy: { number: 'desc' }, select: { number: true, label: true } }),
     prisma.projectDocument.findMany({ where: { projectId }, select: { id: true, name: true }, orderBy: { createdAt: 'desc' } }),
   ]);
   if (!project) throw new Error('Project not found');
   const data = sanitizeDocData(project.docData);
+  const operatingProfile = sanitizeOperatingProfile(project.operatingProfile);
   // sensible defaults so the forms start filled
   const orgName = org.name || org.publisherName;
   if (!data.manufacturer.name && orgName) data.manufacturer.name = orgName;
   return {
     data,
     documents,
+    operatingProfile,
     facts: {
       productName: project.name,
       version: version ? version.label || `Version ${version.number}` : null,

@@ -1,9 +1,14 @@
 'use client';
 
 import { usePanelsT } from '@/i18n/panels';
-import { useState } from 'react';
-import { Plus, Trash2, Activity, Sparkles, Calculator, ShieldCheck, ChevronDown, ChevronUp } from 'lucide-react';
+import { useProtectionProfileT } from '@/i18n/protectionProfile';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Plus, Trash2, Activity, Sparkles, Calculator, ShieldCheck, ChevronDown, ChevronUp, Shield } from 'lucide-react';
+import { useSession } from 'next-auth/react';
 import { useDiagramStore } from '@/store/diagramStore';
+import { useProjectStore } from '@/store/projectStore';
+import { zonesOf } from '@/utils/modelCheck';
+import { resolveZoneProfile, shouldAutoAcceptRisk } from '@/lib/protectionProfile';
 import type { NodeData, Risk, RiskLevel, Threat, Asset } from '@/types';
 import {
   BSI_INTERFACE_OPTIONS,
@@ -113,25 +118,46 @@ interface Props {
 export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: Props) {
   const scoped = scopedThreatId !== undefined;
   const { t: pt } = usePanelsT();
-  const { updateNodeData } = useDiagramStore();
+  const { t: prt } = useProtectionProfileT();
+  const { data: session } = useSession();
+  const { nodes, updateNodeData } = useDiagramStore();
+  const operatingProfile = useProjectStore((s) => s.operatingProfile);
   const allRisks = (data.risks ?? []) as Risk[];
   const risks = scoped ? allRisks.filter((r) => r.threatId === scopedThreatId) : allRisks;
   const threats = (data.threats ?? []) as Threat[];
   const assets = (data.assets ?? []) as Asset[];
   const t = useT();
 
+  const effectiveProfile = useMemo(() => {
+    const zoneId = zonesOf(nodes).get(nodeId) ?? null;
+    return resolveZoneProfile(operatingProfile, nodes, zoneId);
+  }, [operatingProfile, nodes, nodeId]);
+
   const [pickedThreatId, setThreatId] = useState('');
   const threatId = scoped ? scopedThreatId : pickedThreatId;
-  const [likelihood, setLikelihood] = useState<Risk['likelihood']>(defaults?.likelihood ?? 3);
+  const [likelihood, setLikelihood] = useState<Risk['likelihood']>(effectiveProfile?.likelihood ?? defaults?.likelihood ?? 3);
   const [impact, setImpact] = useState<Risk['impact']>(defaults?.impact ?? 3);
   const [mitigation, setMitigation] = useState('');
   const [acceptanceReason, setAcceptanceReason] = useState('');
 
-  // BSI Environment Calculator State
+  // BSI Environment Calculator State (pre-filled from product/zone protection profile when available)
   const [showBsiCalc, setShowBsiCalc] = useState(false);
-  const [iface, setIface] = useState<BSIInterfaceRestriction>('external_network');
-  const [access, setAccess] = useState<BSIAccessRestriction>('non_restricted');
-  const [userCap, setUserCap] = useState<BSIUserCapability>('layman');
+  const [iface, setIface] = useState<BSIInterfaceRestriction>(effectiveProfile?.bsiEnvironment.interface ?? 'external_network');
+  const [access, setAccess] = useState<BSIAccessRestriction>(effectiveProfile?.bsiEnvironment.access ?? 'non_restricted');
+  const [userCap, setUserCap] = useState<BSIUserCapability>(effectiveProfile?.bsiEnvironment.userCapability ?? 'layman');
+  const userEditedEnv = useRef(false);
+
+  // Keep defaults in sync if the user moves the node into another zone or updates the profile before editing
+  const profileKey = effectiveProfile
+    ? `${effectiveProfile.preset}:${effectiveProfile.bsiEnvironment.interface}:${effectiveProfile.bsiEnvironment.access}:${effectiveProfile.bsiEnvironment.userCapability}`
+    : '';
+  useEffect(() => {
+    if (!effectiveProfile || userEditedEnv.current) return;
+    setIface(effectiveProfile.bsiEnvironment.interface);
+    setAccess(effectiveProfile.bsiEnvironment.access);
+    setUserCap(effectiveProfile.bsiEnvironment.userCapability);
+    setLikelihood(effectiveProfile.likelihood);
+  }, [profileKey]);
 
   // Compute highest impact from assets if available
   const maxAssetImpact = assets.reduce((max, a) => {
@@ -170,7 +196,14 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
     }
   };
 
+  const willAutoAccept = shouldAutoAcceptRisk(effectiveProfile, likelihood, impact);
+  const showManualAcceptance = preview !== 'low' && preview !== 'negligible';
+
   const addRisk = () => {
+    const manualAcceptance = showManualAcceptance ? acceptanceReason.trim() : '';
+    const autoAccept = willAutoAccept && !mitigation.trim();
+    const actor = session?.user?.name || 'Protection zone';
+    const bsiCalculated = calculateBSILikelihood(iface, access, userCap);
     save([
       ...risks,
       {
@@ -181,21 +214,36 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
         level: calcRiskLevel(likelihood, impact),
         mitigation: mitigation.trim() || undefined,
         status: 'open',
-        bsiEnvironment: showBsiCalc
+        bsiEnvironment: showBsiCalc || (effectiveProfile && likelihood === bsiCalculated)
           ? {
               interface: iface,
               access,
               userCapability: userCap,
-              calculatedLikelihood: likelihood,
+              calculatedLikelihood: bsiCalculated,
             }
           : undefined,
-        acceptanceReason: acceptanceReason.trim() || undefined,
+        acceptanceReason: autoAccept
+          ? (manualAcceptance || effectiveProfile?.riskAcceptance.rationale)
+          : (manualAcceptance || undefined),
+        ...(autoAccept || manualAcceptance
+          ? { acceptedBy: actor, acceptanceDate: new Date().toISOString() }
+          : {}),
+        ...(autoAccept ? { acceptedByProfile: true } : {}),
       },
     ]);
     setMitigation('');
     setThreatId('');
     setAcceptanceReason('');
   };
+
+  const revokeProfileAcceptance = (id: string) =>
+    save(
+      risks.map((r) =>
+        r.id === id
+          ? { ...r, acceptedBy: undefined, acceptanceReason: undefined, acceptanceDate: undefined, acceptedByProfile: undefined }
+          : r,
+      ),
+    );
 
   const updateStatus = (id: string, status: Risk['status']) =>
     save(risks.map((r) => (r.id === id ? { ...r, status } : r)));
@@ -256,6 +304,28 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
                     )}
 
                     {r.mitigation && <p className="mt-1 text-xs text-[#6b6460] line-clamp-2">{r.mitigation}</p>}
+                    {r.acceptedByProfile && (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                        <span className={cn(
+                          'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                          shouldAutoAcceptRisk(effectiveProfile, r.likelihood, r.impact)
+                            ? 'bg-green-100 text-green-800'
+                            : 'bg-amber-100 text-amber-800',
+                        )}>
+                          <Shield size={10} />
+                          {shouldAutoAcceptRisk(effectiveProfile, r.likelihood, r.impact)
+                            ? prt.riskHint.autoAcceptedBadge
+                            : prt.riskHint.staleAutoAcceptBadge}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => revokeProfileAcceptance(r.id)}
+                          className="text-[10px] text-indigo-700 underline hover:text-indigo-900"
+                        >
+                          {prt.riskHint.revokeAcceptance}
+                        </button>
+                      </div>
+                    )}
                     {r.acceptanceReason && (
                       <p className="mt-1 text-xs text-amber-800 italic bg-amber-50 rounded p-1.5 border border-amber-200">
                         {pt.bsi.acceptReason} {r.acceptanceReason}
@@ -269,10 +339,12 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
                           onClick={() => updateStatus(r.id, s)}
                           className={cn(
                             'rounded px-2 py-0.5 text-[10px] font-medium transition-all',
-                            r.status === s ? STATUS_COLORS[s] : inactiveBtn,
+                            r.status === s
+                              ? (s === 'open' && r.acceptedBy ? 'bg-green-100 text-green-800' : STATUS_COLORS[s])
+                              : inactiveBtn,
                           )}
                         >
-                          {s}
+                          {s === 'open' && r.acceptedBy ? prt.riskHint.acceptedStatus : s}
                         </button>
                       ))}
                     </div>
@@ -294,6 +366,16 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
 
       {/* Add form (a scoped threat has one rating) */}
       {!(scoped && risks.length > 0) && <div className="rounded-lg border border-[#e5e1d8] bg-[#faf9f7] p-3 space-y-3">
+        {effectiveProfile && (
+          <div className="flex items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50/70 px-2.5 py-1.5 text-[11px] text-indigo-900">
+            <Shield size={12} className="shrink-0 text-indigo-600" />
+            <span>
+              {effectiveProfile.source === 'zone' && effectiveProfile.zoneLabel
+                ? prt.riskHint.inheritedZone(effectiveProfile.zoneLabel, prt.presets[effectiveProfile.preset].title, effectiveProfile.likelihood)
+                : prt.riskHint.inheritedProduct(prt.presets[effectiveProfile.preset].title, effectiveProfile.likelihood)}
+            </span>
+          </div>
+        )}
         <div className="flex items-center justify-between">
           <p className="text-xs font-semibold text-[#1a1917] uppercase tracking-wide">{t.risks.addRiskEntry}</p>
           <button
@@ -322,7 +404,7 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
               <label className="block text-[10px] font-bold text-[#6b6460] uppercase mb-0.5">{pt.bsi.iface}</label>
               <select
                 value={iface}
-                onChange={(e) => setIface(e.target.value as BSIInterfaceRestriction)}
+                onChange={(e) => { userEditedEnv.current = true; setIface(e.target.value as BSIInterfaceRestriction); }}
                 className="w-full rounded border border-[#e5e1d8] bg-white px-2 py-1 text-xs text-[#1a1917]"
               >
                 {BSI_INTERFACE_OPTIONS.map((opt) => (
@@ -337,7 +419,7 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
               <label className="block text-[10px] font-bold text-[#6b6460] uppercase mb-0.5">{pt.bsi.access}</label>
               <select
                 value={access}
-                onChange={(e) => setAccess(e.target.value as BSIAccessRestriction)}
+                onChange={(e) => { userEditedEnv.current = true; setAccess(e.target.value as BSIAccessRestriction); }}
                 className="w-full rounded border border-[#e5e1d8] bg-white px-2 py-1 text-xs text-[#1a1917]"
               >
                 {BSI_ACCESS_OPTIONS.map((opt) => (
@@ -352,7 +434,7 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
               <label className="block text-[10px] font-bold text-[#6b6460] uppercase mb-0.5">{pt.bsi.user}</label>
               <select
                 value={userCap}
-                onChange={(e) => setUserCap(e.target.value as BSIUserCapability)}
+                onChange={(e) => { userEditedEnv.current = true; setUserCap(e.target.value as BSIUserCapability); }}
                 className="w-full rounded border border-[#e5e1d8] bg-white px-2 py-1 text-xs text-[#1a1917]"
               >
                 {BSI_USER_OPTIONS.map((opt) => (
@@ -399,7 +481,7 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
               min={1}
               max={5}
               value={likelihood}
-              onChange={(e) => setLikelihood(Number(e.target.value) as Risk['likelihood'])}
+              onChange={(e) => { userEditedEnv.current = true; setLikelihood(Number(e.target.value) as Risk['likelihood']); }}
               className="w-full accent-[#1e293b]"
             />
           </div>
@@ -429,6 +511,13 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
           {!scoped && <RiskMatrix level={preview} />}
         </div>
 
+        {willAutoAccept && effectiveProfile && !mitigation.trim() && (
+          <div className="flex items-center gap-1.5 rounded-md border border-green-200 bg-green-50 px-2.5 py-1.5 text-[11px] text-green-800">
+            <ShieldCheck size={12} className="shrink-0 text-green-600" />
+            <span>{prt.riskHint.autoAcceptedNotice(likelihood * impact, effectiveProfile.riskAcceptance.maxScore)}</span>
+          </div>
+        )}
+
         <div>
           <label className="block text-[10px] font-bold text-[#6b6460] uppercase mb-1">{pt.bsi.mitigation}</label>
           <input
@@ -439,7 +528,7 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
           />
         </div>
 
-        {preview !== 'low' && preview !== 'negligible' && (
+        {showManualAcceptance && (
           <div>
             <label className="block text-[10px] font-bold text-amber-800 uppercase mb-1">
               {pt.bsi.acceptIf}

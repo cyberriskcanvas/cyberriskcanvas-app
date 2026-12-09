@@ -18,7 +18,7 @@ function deriveActions(summary: DiagramSummary, iec62443: boolean): ActionItem[]
   }
 
   const risksWithoutMeasure = summary.risks.filter(
-    (r) => !summary.measures.some((m) => m.riskId === r.id),
+    (r) => r.status !== 'mitigated' && !r.acceptedBy && !summary.measures.some((m) => m.riskId === r.id),
   );
   if (risksWithoutMeasure.length > 0) {
     actions.push({

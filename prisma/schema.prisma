@@ -104,6 +104,8 @@ model Project {
   intendedPurpose        String?
   supportPeriodEnd       DateTime?
   supportPeriodRationale String?
+  // Operating environment / protection zone & security assumptions (src/lib/protectionProfile.ts)
+  operatingProfile       Json      @default("{}")
   // which end-of-support reminders were sent ("90", "30", "7", "0" = days before); reset when the end date changes
   supportReminders       Json      @default("{}")
   // Project-level CRA checklist: requirement id -> { status, note }; takes precedence over node mappings in the SoA

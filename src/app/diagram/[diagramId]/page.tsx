@@ -3,7 +3,7 @@ import { auth } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 import { getDiagram } from '@/actions/diagrams';
 import { getActiveVersion } from '@/actions/baselines';
-import { getProjectNotes, getIec62443 } from '@/actions/projects';
+import { getProjectNotes, getIec62443, getOperatingProfile } from '@/actions/projects';
 import DiagramEditorClient from '@/components/DiagramEditor/DiagramEditorClient';
 
 interface Props {
@@ -14,7 +14,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { diagramId } = await params;
   try {
     const diagram = await getDiagram(diagramId);
-    return { title: diagram.name };
+    return { title: diagram.project.name || diagram.name };
   } catch {
     return { title: 'Diagram' };
   }
@@ -26,18 +26,20 @@ export default async function DiagramEditorPage({ params }: Props) {
 
   const { diagramId } = await params;
   const diagram = await getDiagram(diagramId);
-  const [activeVersion, projectNotes, iec62443] = await Promise.all([
+  const [activeVersion, projectNotes, iec62443, operatingProfile] = await Promise.all([
     getActiveVersion(diagram.projectId),
     getProjectNotes(diagram.projectId),
     getIec62443(diagram.projectId),
+    getOperatingProfile(diagram.projectId),
   ]);
 
   return (
     <DiagramEditorClient
       iec62443={iec62443}
+      operatingProfile={operatingProfile}
       diagram={{
         id: diagram.id,
-        name: diagram.name,
+        name: diagram.project.name || diagram.name,
         projectId: diagram.projectId,
         nodes: diagram.nodes as unknown[],
         edges: diagram.edges as unknown[],

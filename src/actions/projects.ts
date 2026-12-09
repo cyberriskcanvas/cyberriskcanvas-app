@@ -3,6 +3,7 @@
 import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { assertProjectAccess, assertProjectWriteAccess, isReviewTeamMember } from '@/lib/access';
+import { sanitizeOperatingProfile, type OperatingProfile } from '@/lib/protectionProfile';
 import { revalidatePath } from 'next/cache';
 import type { DiagramNode, DiagramEdge } from '@/types';
 
@@ -129,16 +130,19 @@ export async function createProject(
   initialNodes?: DiagramNode[],
   initialEdges?: DiagramEdge[],
   craClass?: 'default' | 'class-i' | 'class-ii' | 'critical',
+  operatingProfile?: OperatingProfile | null,
 ) {
   const session = await requireSession();
 
   if (teamId) {
     const membership = await prisma.teamMember.findFirst({
-      where: { userId: session.user.id, teamId },
+      where: { userId: session.user.id, teamId, team: { type: { not: 'review' } } },
       select: { id: true },
     });
     if (!membership) throw new Error('Team not found');
   }
+
+  const cleanProfile = operatingProfile ? sanitizeOperatingProfile(operatingProfile) : null;
 
   const existingCount = await prisma.project.count({
     where: teamId ? { teamId } : { ownerId: session.user.id, teamId: null },
@@ -155,25 +159,71 @@ export async function createProject(
         teamId: teamId ?? null,
         ownerId: session.user.id,
         ...(craClass && { craClass }),
+        ...(cleanProfile && { operatingProfile: cleanProfile as object }),
         // Automatically create version 1 (active)
         versions: { create: { number: 1, label: '', status: 'active' } },
       },
     });
 
-    await tx.diagram.create({
+    const diagram = await tx.diagram.create({
       data: {
         projectId: p.id,
-        name: 'Main Architecture',
+        name: name.trim() || 'Main Architecture',
         ...(nodes && { nodes: nodes as object[] }),
         ...(edges && { edges: edges as object[] }),
       },
+      select: { id: true },
     });
 
-    return p;
+    return { ...p, diagrams: [diagram] };
   });
 
   revalidatePath('/');
   return project;
+}
+
+/** Product-level operating environment / protection zone & assumptions. */
+export async function getOperatingProfile(projectId: string): Promise<OperatingProfile | null> {
+  const session = await requireSession();
+  await assertProjectAccess(projectId, session.user.id);
+  const p = await prisma.project.findUnique({ where: { id: projectId }, select: { operatingProfile: true } });
+  return sanitizeOperatingProfile(p?.operatingProfile);
+}
+
+/** Product teams the signed-in user belongs to (and can assign projects to). */
+export async function getUserProductTeams(): Promise<Array<{ id: string; name: string }>> {
+  const session = await requireSession();
+  const rows = await prisma.teamMember.findMany({
+    where: { userId: session.user.id, team: { type: 'product' } },
+    select: { team: { select: { id: true, name: true } } },
+    orderBy: { team: { name: 'asc' } },
+  });
+  return rows.map((r) => r.team);
+}
+
+/** Assigns a project to one of the user's product teams (or clears it to personal for the owner/admin). */
+export async function assignProjectTeam(projectId: string, teamId: string | null): Promise<{ teamId: string | null; teamName: string | null }> {
+  const session = await requireSession();
+  await assertProjectWriteAccess(projectId, session.user.id);
+
+  let teamName: string | null = null;
+  if (teamId) {
+    const membership = await prisma.teamMember.findFirst({
+      where: { userId: session.user.id, teamId, team: { type: 'product' } },
+      select: { team: { select: { name: true } } },
+    });
+    if (!membership) throw new Error('Team not found');
+    teamName = membership.team.name;
+  } else {
+    const existing = await prisma.project.findUnique({ where: { id: projectId }, select: { ownerId: true } });
+    if (existing?.ownerId !== session.user.id && session.user.role !== 'admin') {
+      throw new Error('Only the project owner can make a team project personal.');
+    }
+  }
+
+  await prisma.project.update({ where: { id: projectId }, data: { teamId } });
+  revalidatePath('/dashboard');
+  return { teamId, teamName };
 }
 
 /** Whether the project is also assessed against IEC 62443 (Security Level, IEC part, IEC tab, IEC page in the PDF). */

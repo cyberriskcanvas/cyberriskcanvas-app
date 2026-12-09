@@ -1,12 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, X } from 'lucide-react';
+import { Download, Shield, X } from 'lucide-react';
 import { getDocContext, saveDocData, type DocContext } from '@/actions/productInfo';
 import { ANNEX_VII_KEYS, INSTRUCTION_KEYS, type AnnexViiKey, type DocData } from '@/lib/docData';
+import { renderOperatingProfileText } from '@/lib/protectionProfile';
 import { annexViiCoverage, generateAnnexII, generateDeclaration, missingLabel, type DocLang } from '@/utils/docGenerators';
 import { exportDeclarationPdf, exportMarkdownPdf } from '@/utils/docPdf';
 import { useDocsT } from '@/i18n/docs';
+import { useProtectionProfileT } from '@/i18n/protectionProfile';
 
 export type DocsSection = 'manufacturer' | 'userinfo' | 'techdoc' | 'declaration';
 const SECTIONS: DocsSection[] = ['manufacturer', 'userinfo', 'techdoc', 'declaration'];
@@ -27,6 +29,7 @@ function download(content: string, filename: string, type: string) {
 
 export function DocumentsWizard({ projectId, section: initial, onClose, onChanged }: Props) {
   const { t, lang: uiLang } = useDocsT();
+  const { t: prt } = useProtectionProfileT();
   const [ctx, setCtx] = useState<DocContext | null>(null);
   const [data, setData] = useState<DocData | null>(null);
   const [section, setSection] = useState<DocsSection>(initial);
@@ -34,7 +37,16 @@ export function DocumentsWizard({ projectId, section: initial, onClose, onChange
   const [saving, setSaving] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => { getDocContext(projectId).then((c) => { setCtx(c); setData(c.data); }).catch(() => {}); }, [projectId]);
+  useEffect(() => {
+    getDocContext(projectId).then((c) => {
+      setCtx(c);
+      if (!c.data.securityEnvironment && c.operatingProfile) {
+        setData({ ...c.data, securityEnvironment: renderOperatingProfileText(c.operatingProfile, uiLang) });
+      } else {
+        setData(c.data);
+      }
+    }).catch(() => {});
+  }, [projectId, uiLang]);
 
   function update(mutate: (d: DocData) => DocData) {
     setData((prev) => {
@@ -124,7 +136,29 @@ export function DocumentsWizard({ projectId, section: initial, onClose, onChange
           {section === 'userinfo' && annexII && (
             <>
               <p className="text-xs text-[#6b6460]">{t.userinfo.intro}</p>
-              {text(t.userinfo.securityEnvironment, data.securityEnvironment, (d, v) => { d.securityEnvironment = v; }, 3)}
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className={labelCls}>{t.userinfo.securityEnvironment}</label>
+                  {ctx.operatingProfile && (
+                    <button
+                      type="button"
+                      onClick={() => update((d) => { d.securityEnvironment = renderOperatingProfileText(ctx.operatingProfile!, docLang); return d; })}
+                      title={prt.docsFill.hint}
+                      className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
+                    >
+                      <Shield className="h-3 w-3" />
+                      {prt.docsFill.button}
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  value={data.securityEnvironment}
+                  rows={4}
+                  maxLength={4000}
+                  onChange={(e) => update((d) => { d.securityEnvironment = e.target.value; return d; })}
+                  className={input}
+                />
+              </div>
               {text(t.userinfo.knownRisks, data.knownRisks, (d, v) => { d.knownRisks = v; }, 3)}
               {text(t.userinfo.supportType, data.supportType, (d, v) => { d.supportType = v; })}
               <p className="pt-1 text-xs font-semibold text-[#1a1714]">{t.userinfo.instructions}</p>

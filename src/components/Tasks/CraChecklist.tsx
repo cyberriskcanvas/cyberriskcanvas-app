@@ -1,14 +1,17 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { X } from 'lucide-react';
+import { Sparkles, X } from 'lucide-react';
 import { CRA_REQUIREMENTS, resolveCRARequirement } from '@/data/cra';
 import { saveCraChecklistEntry } from '@/actions/productInfo';
 import { COMPLIANCE_STATUSES, type CraChecklist as Checklist } from '@/lib/craChecklist';
 import { isOrgRequirement } from '@/lib/organisation';
+import { suggestCraDecision } from '@/lib/protectionProfile';
 import { CraGuidanceDetails } from '@/components/Compliance/CraGuidanceDetails';
 import { useDiagramStore } from '@/store/diagramStore';
+import { useProjectStore } from '@/store/projectStore';
 import { useJourneyT } from '@/i18n/journey';
+import { useProtectionProfileT } from '@/i18n/protectionProfile';
 import type { CRAMapping } from '@/types';
 
 export type ChecklistGroup = 'ER' | 'VH' | 'UT' | 'TD';
@@ -34,7 +37,9 @@ interface Props {
 /** Product-level CRA checklist: one decision per requirement, with the implementation guidance inline. */
 export function CraChecklist({ projectId, initial, orgChecklist, group: initialGroup, onChanged, onClose }: Props) {
   const t = useJourneyT().checklist;
+  const { t: prt, lang } = useProtectionProfileT();
   const nodes = useDiagramStore((s) => s.nodes);
+  const operatingProfile = useProjectStore((s) => s.operatingProfile);
   const [checklist, setChecklist] = useState<Checklist>(initial);
   const [group, setGroup] = useState<ChecklistGroup>(initialGroup);
 
@@ -89,6 +94,7 @@ export function CraChecklist({ projectId, initial, orgChecklist, group: initialG
             const org = isOrgRequirement(req.id) ? orgChecklist[req.id] : undefined;
             const inherited = !!org && !!entry && entry.status === org.status && (entry.note ?? '') === (org.note ?? '');
             const differs = !!org && !!entry && !inherited;
+            const suggestion = !entry ? suggestCraDecision(req.id, operatingProfile, lang) : null;
             return (
               <li key={req.id} className="rounded-lg border border-[#e5e1d8] p-3">
                 <div className="flex flex-wrap items-baseline gap-2">
@@ -101,6 +107,24 @@ export function CraChecklist({ projectId, initial, orgChecklist, group: initialG
                 </div>
                 <p className="mt-1 text-xs text-[#6b6460]">{req.description}</p>
                 <CraGuidanceDetails requirementId={req.id} />
+                {suggestion && (
+                  <div className="mt-2 flex items-start justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/60 px-2.5 py-2 text-xs text-indigo-900">
+                    <div className="space-y-0.5">
+                      <p className="flex items-center gap-1 font-semibold">
+                        <Sparkles className="h-3 w-3 text-indigo-600" />
+                        {prt.craSuggestion.label}: {t.status[suggestion.status]}
+                      </p>
+                      <p className="text-[11px] text-indigo-800">{suggestion.note}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => update(req.id, { status: suggestion.status, note: suggestion.note })}
+                      className="shrink-0 rounded-md bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-indigo-700"
+                    >
+                      {prt.craSuggestion.apply}
+                    </button>
+                  </div>
+                )}
                 <div className="mt-2 flex flex-wrap items-center gap-1">
                   {COMPLIANCE_STATUSES.map((s) => (
                     <button key={s} onClick={() => update(req.id, { status: s, note: entry?.note })}

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { aggregateDiagram, countDrafts, hasTemplateThreats } from '@/utils/aggregateDiagram';
 import type { CraChecklist } from '@/lib/craChecklist';
+import type { OperatingProfile } from '@/lib/protectionProfile';
 import { applyDismissals, checkModel } from '@/utils/modelCheck';
 import type { AnnexViiRow } from '@/utils/docGenerators';
 import { exportPdf } from '@/features/ui';
@@ -54,13 +55,14 @@ interface Props {
   initialNodes: unknown[];
   iec62443: boolean;
   craChecklist: CraChecklist;
+  operatingProfile: OperatingProfile | null;
   initialEdges: unknown[];
   modelDismissed: Record<string, string>;
   annexVii: AnnexViiRow[];
   lockState: LockState;
 }
 
-export default function DashboardClient({ diagramId, projectId, diagramName, initialNodes, iec62443, craChecklist, initialEdges, modelDismissed, annexVii, lockState }: Props) {
+export default function DashboardClient({ diagramId, projectId, diagramName, initialNodes, iec62443, craChecklist, operatingProfile, initialEdges, modelDismissed, annexVii, lockState }: Props) {
   const { t: pt } = usePanelsT();
   const [nodes] = useState<DiagramNode[]>(initialNodes as DiagramNode[]);
   const [exporting, setExporting] = useState<'pdf' | null>(null);
@@ -105,7 +107,18 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
   const handleExportPdf = () => {
     setExporting('pdf');
     setExportMenuOpen(false);
-    exportPdf(diagramName, summary, { iec62443, templateBased: hasTemplateThreats(nodes), unconfirmed: countDrafts(nodes) }, craChecklist, applyDismissals(checkModel({ nodes, edges: initialEdges as DiagramEdge[], decidedRequirements: new Set(Object.keys(craChecklist)) }), modelDismissed), annexVii).finally(() => setExporting(null));
+    exportPdf(
+      diagramName,
+      summary,
+      { iec62443, templateBased: hasTemplateThreats(nodes), unconfirmed: countDrafts(nodes) },
+      craChecklist,
+      applyDismissals(
+        checkModel({ nodes, edges: initialEdges as DiagramEdge[], decidedRequirements: new Set(Object.keys(craChecklist)), operatingProfile }),
+        modelDismissed,
+      ),
+      annexVii,
+      operatingProfile,
+    ).finally(() => setExporting(null));
   };
 
   return (

@@ -2,10 +2,16 @@
 // architecture, no AI). Every finding names the rule, the affected elements, CRA/IEC references
 // and a threat that can be adopted into the analysis. Texts live in src/i18n/modelCheck.ts.
 import type { DiagramEdge, DiagramNode, NodeData, Threat } from '@/types';
+import { resolveZoneProfile, type OperatingProfile } from '@/lib/protectionProfile';
 import { computeAttackPaths } from './attackPaths';
 
 export type Severity = 'high' | 'medium' | 'low';
 export type RuleId = 'M01' | 'M02' | 'M03' | 'M04' | 'M05' | 'M06' | 'M07' | 'M08' | 'M09' | 'M10' | 'M11' | 'M12';
+
+export interface CoveredByAssumption {
+  code: 'internal_unencrypted' | 'maintenance_restricted';
+  zoneLabel: string;
+}
 
 export interface Finding {
   /** Stable across runs: rule + affected elements. Used for dismissals. */
@@ -20,6 +26,8 @@ export interface Finding {
   iecRefs: string[];
   /** Threat to adopt into the analysis; absent for pure documentation gaps. */
   suggestedThreat?: Pick<Threat, 'name' | 'stride' | 'cweId' | 'description'>;
+  /** Set when the finding is covered by an active protection-zone assumption instead of staying open. */
+  coveredBy?: CoveredByAssumption;
 }
 
 export interface ModelCheckInput {
@@ -27,6 +35,8 @@ export interface ModelCheckInput {
   edges: DiagramEdge[];
   /** Requirement ids decided at product level (CRA checklist); used by M06. */
   decidedRequirements?: ReadonlySet<string>;
+  /** Product-level operating profile (zones may override it on their BoundaryNode). */
+  operatingProfile?: OperatingProfile | null;
 }
 
 // ── Geometry: which zone (boundary) a component sits in ───────────────────────
@@ -100,9 +110,10 @@ function finding(f: Omit<Finding, 'id'>): Finding {
 
 // ── Rules ─────────────────────────────────────────────────────────────────────
 
-export function checkModel({ nodes, edges, decidedRequirements = new Set() }: ModelCheckInput): Finding[] {
+export function checkModel({ nodes, edges, decidedRequirements = new Set(), operatingProfile = null }: ModelCheckInput): Finding[] {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const components = nodes.filter(isComponent);
+  const hasBoundaries = nodes.some((n) => n.type === 'boundary');
   const zones = zonesOf(nodes);
   const out: Finding[] = [];
 
@@ -115,7 +126,7 @@ export function checkModel({ nodes, edges, decidedRequirements = new Set() }: Mo
     const protocol = String(e.data?.protocol ?? '');
     const names = { from: label(src), to: label(tgt), protocol: protocol || '?' };
 
-    // M01: unencrypted flow across a zone boundary
+    // M01: unencrypted flow across a zone boundary (always stays active; never suppressed by zone assumptions)
     if (e.data?.encrypted === false && crosses(e)) {
       out.push(finding({
         ruleId: 'M01', severity: 'high', nodeIds: [src.id, tgt.id], edgeIds: [e.id], params: names,
@@ -124,10 +135,24 @@ export function checkModel({ nodes, edges, decidedRequirements = new Set() }: Mo
       }));
     } else if (INSECURE_PROTOCOL.test(protocol) && e.data?.encrypted !== true) {
       // M02: insecure protocol inside a zone (crossing ones are already M01)
+      const srcZone = zones.get(e.source) ?? null;
+      const sameZone = !crosses(e);
+      const bothInternalOwn =
+        data(src).scope !== 'external_3rd_party' &&
+        data(tgt).scope !== 'external_3rd_party' &&
+        data(src).exposure !== 'internet' &&
+        data(tgt).exposure !== 'internet';
+      // When boundaries are drawn, nodes outside every boundary (zone === null) are NOT inside a protection zone
+      const inProtectedScope = sameZone && bothInternalOwn && (!hasBoundaries || srcZone !== null);
+      const eff = inProtectedScope ? resolveZoneProfile(operatingProfile, nodes, srcZone) : null;
+      const coveredBy: CoveredByAssumption | undefined = eff?.assumptions.includes('internal_unencrypted')
+        ? { code: 'internal_unencrypted', zoneLabel: eff.zoneLabel ?? '' }
+        : undefined;
       out.push(finding({
         ruleId: 'M02', severity: 'medium', nodeIds: [src.id, tgt.id], edgeIds: [e.id], params: names,
         craRefs: ['ER.6'], iecRefs: ['CR 4.1'],
         suggestedThreat: { name: `Insecure protocol ${names.protocol} between ${names.from} and ${names.to}`, stride: 'I', cweId: 'CWE-319', description: 'The protocol offers no confidentiality or authentication by itself.' },
+        ...(coveredBy ? { coveredBy } : {}),
       }));
     }
 
@@ -172,10 +197,20 @@ export function checkModel({ nodes, edges, decidedRequirements = new Set() }: Mo
 
     // M05: maintenance/debug interface reachable beyond physical access
     if (d.componentType === 'obd' && (d.exposure === 'internet' || d.exposure === 'local-network')) {
+      const nodeZone = zones.get(n.id) ?? null;
+      const inProtectedScope = own && d.exposure === 'local-network' && (!hasBoundaries || nodeZone !== null);
+      const eff = inProtectedScope ? resolveZoneProfile(operatingProfile, nodes, nodeZone) : null;
+      const coveredBy: CoveredByAssumption | undefined =
+        inProtectedScope &&
+        eff?.assumptions.includes('physical_access_restricted') &&
+        eff?.assumptions.includes('isolated_network')
+          ? { code: 'maintenance_restricted', zoneLabel: eff.zoneLabel ?? '' }
+          : undefined;
       out.push(finding({
         ruleId: 'M05', severity: 'high', nodeIds: [n.id], edgeIds: [], params: { component: label(n), exposure: d.exposure },
         craRefs: ['ER.11', 'ER.11a'], iecRefs: ['CR 2.1', 'SR 2.1'],
         suggestedThreat: { name: `Remote misuse of the maintenance interface ${label(n)}`, stride: 'E', cweId: 'CWE-1191', description: 'A maintenance or debug interface is reachable without physical access.' },
+        ...(coveredBy ? { coveredBy } : {}),
       }));
     }
 
@@ -240,9 +275,10 @@ export function checkModel({ nodes, edges, decidedRequirements = new Set() }: Mo
 
 const RANK: Record<Severity, number> = { high: 0, medium: 1, low: 2 };
 
-/** Splits findings into open and dismissed (with the stored reason), open ones sorted by severity. */
+/** Splits findings into open, covered by protection-zone assumptions, and manually dismissed. */
 export function applyDismissals(findings: Finding[], dismissed: Record<string, string>) {
-  const open = findings.filter((f) => !(f.id in dismissed)).sort((a, b) => RANK[a.severity] - RANK[b.severity]);
+  const open = findings.filter((f) => !(f.id in dismissed) && !f.coveredBy).sort((a, b) => RANK[a.severity] - RANK[b.severity]);
+  const covered = findings.filter((f) => !(f.id in dismissed) && !!f.coveredBy).sort((a, b) => RANK[a.severity] - RANK[b.severity]);
   const done = findings.filter((f) => f.id in dismissed).map((f) => ({ finding: f, reason: dismissed[f.id] }));
-  return { open, dismissed: done };
+  return { open, covered, dismissed: done };
 }

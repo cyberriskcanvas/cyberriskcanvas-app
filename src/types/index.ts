@@ -63,6 +63,8 @@ export interface Risk {
   acceptanceReason?: string;
   acceptedBy?: string;
   acceptanceDate?: string;
+  /** True when acceptance was applied automatically by the product/zone protection profile. */
+  acceptedByProfile?: boolean;
 }
 
 export interface IEC62443Mapping {
@@ -124,6 +126,16 @@ export interface NodeData extends Record<string, unknown> {
   componentType?: HardwareComponentType | SoftwareComponentType;
   // Boundary type
   boundaryType?: BoundaryType;
+  /** Optional zone-specific protection override (src/lib/protectionProfile.ts); boundary nodes only. */
+  zoneProfile?: {
+    preset: 'protected_ot' | 'closed_corporate' | 'shared_network' | 'internet_exposed' | 'custom';
+    bsiEnvironment: {
+      interface: 'physical' | 'local' | 'dedicated_network' | 'known_network' | 'external_network';
+      access: 'restricted' | 'public_restricted' | 'movable' | 'non_restricted';
+      userCapability: 'skilled' | 'instructed' | 'layman' | 'non_user_related';
+    };
+    assumptions: Array<'physical_access_restricted' | 'isolated_network' | 'internal_unencrypted' | 'operator_perimeter_firewall' | 'no_personal_data'>;
+  };
   // CRA / TR-03183 Scope: Placed Component vs RDPS Backend vs External 3rd Party
   scope?: ComponentScope;
   // Optional metadata

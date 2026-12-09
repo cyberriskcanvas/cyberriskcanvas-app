@@ -3,12 +3,16 @@
 import { useState } from 'react';
 import { X, ChevronRight, ChevronLeft, Cpu, Car, Factory, Globe, Wifi, Bluetooth, Signal, Network, MessageSquare, Wrench, Cloud, Server, HardDrive, Users, ShieldAlert, Plug, Check, ShieldCheck } from 'lucide-react';
 import type { SystemType, ConnectionType, StorageType, BoundaryType, WizardAnswers } from './generateDiagram';
+import { defaultPresetForSystemType, presetOperatingProfile, type OperatingProfile } from '@/lib/protectionProfile';
+import { ProtectionProfileEditor } from '@/components/Tasks/ProtectionProfileEditor';
+import { useProtectionProfileT } from '@/i18n/protectionProfile';
 
 interface Props {
   initialName?: string;
   initialDescription?: string;
+  teams?: Array<{ id: string; name: string }>;
   onComplete: (answers: WizardAnswers) => void;
-  onSkip: (name: string, description: string) => void;
+  onSkip: (name: string, description: string, teamId?: string, operatingProfile?: OperatingProfile) => void;
   onCancel: () => void;
 }
 
@@ -42,8 +46,6 @@ const BOUNDARY_TYPES: { value: BoundaryType; label: string; desc: string; Icon: 
   { value: 'maintenance', label: 'Maintenance Staff',           desc: 'Physical access by technicians',    Icon: ShieldAlert },
   { value: 'thirdparty',  label: 'External APIs / Third Parties', desc: 'Third-party services',           Icon: Plug },
 ];
-
-const STEPS = ['Project', 'System Type', 'Connections', 'Data Storage', 'Trust Boundaries', 'CRA Classification'];
 
 // ─── CRA Classification data ──────────────────────────────────────────────────
 
@@ -89,27 +91,37 @@ const CRA_CLASS_CONFIG: Record<CRAClass, { label: string; color: string; path: s
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-export function SetupWizard({ initialName = '', initialDescription = '', onComplete, onSkip, onCancel }: Props) {
+export function SetupWizard({ initialName = '', initialDescription = '', teams = [], onComplete, onSkip, onCancel }: Props) {
+  const { t: pt, lang } = useProtectionProfileT();
+  const steps = ['Project', 'System Type', pt.wizard.stepTitle, 'Connections', 'Data Storage', 'Trust Boundaries', 'CRA Classification'];
   const [step, setStep] = useState(0);
   const [projectName, setProjectName] = useState(initialName);
   const [projectDescription, setProjectDescription] = useState(initialDescription);
+  const [teamId, setTeamId] = useState<string>(teams.length === 1 ? teams[0].id : '');
   const [systemType, setSystemType] = useState<SystemType | null>(null);
+  const [operatingProfile, setOperatingProfile] = useState<OperatingProfile | null>(null);
   const [connections, setConnections] = useState<ConnectionType[]>([]);
   const [storage, setStorage] = useState<StorageType | null>(null);
   const [boundaries, setBoundaries] = useState<BoundaryType[]>([]);
   const [annexIII, setAnnexIII] = useState<string[]>([]);
   const [annexIV, setAnnexIV] = useState<string[]>([]);
 
-  const totalSteps = STEPS.length;
+  const totalSteps = steps.length;
 
   const canAdvance = () => {
     if (step === 0) return projectName.trim().length > 0;
     if (step === 1) return systemType !== null;
-    if (step === 2) return true; // connections optional
-    if (step === 3) return storage !== null;
-    if (step === 4) return true; // boundaries optional
-    if (step === 5) return true; // classification optional
+    if (step === 2) return operatingProfile !== null;
+    if (step === 3) return true; // connections optional
+    if (step === 4) return storage !== null;
+    if (step === 5) return true; // boundaries optional
+    if (step === 6) return true; // classification optional
     return false;
+  };
+
+  const selectSystemType = (value: SystemType) => {
+    setSystemType(value);
+    setOperatingProfile(presetOperatingProfile(defaultPresetForSystemType(value), lang));
   };
 
   const toggleConnection = (v: ConnectionType) =>
@@ -128,7 +140,9 @@ export function SetupWizard({ initialName = '', initialDescription = '', onCompl
     onComplete({
       projectName: projectName.trim(),
       projectDescription: projectDescription.trim(),
+      ...(teamId ? { teamId } : {}),
       systemType: systemType!,
+      ...(operatingProfile ? { operatingProfile } : {}),
       connections,
       storage: storage!,
       boundaries,
@@ -146,7 +160,7 @@ export function SetupWizard({ initialName = '', initialDescription = '', onCompl
         <div className="flex items-center justify-between border-b border-[#e5e1d8] px-6 py-4 shrink-0">
           <div>
             <h2 className="text-base font-bold text-[#1a1917]">New Project</h2>
-            <p className="text-xs text-[#6b6460] mt-0.5">Step {step + 1} of {totalSteps}: {STEPS[step]}</p>
+            <p className="text-xs text-[#6b6460] mt-0.5">Step {step + 1} of {totalSteps}: {steps[step]}</p>
           </div>
           <button onClick={onCancel} className="flex h-7 w-7 items-center justify-center rounded-lg text-[#c8c0b0] hover:bg-[#f4f1ec] hover:text-[#6b6460] transition-colors">
             <X size={16} />
@@ -191,6 +205,21 @@ export function SetupWizard({ initialName = '', initialDescription = '', onCompl
                     className={inputClass}
                   />
                 </div>
+                {teams.length > 0 && (
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#6b6460]">{pt.team.label}</label>
+                    <select
+                      value={teamId}
+                      onChange={(e) => setTeamId(e.target.value)}
+                      className={inputClass}
+                    >
+                      <option value="">{pt.team.personalHint}</option>
+                      {teams.map((tm) => (
+                        <option key={tm.id} value={tm.id}>{tm.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -203,7 +232,7 @@ export function SetupWizard({ initialName = '', initialDescription = '', onCompl
                 {SYSTEM_TYPES.map(({ value, label, desc, Icon }) => (
                   <button
                     key={value}
-                    onClick={() => setSystemType(value)}
+                    onClick={() => selectSystemType(value)}
                     className={`flex flex-col items-start gap-2 rounded-xl border p-4 text-left transition-all ${
                       systemType === value
                         ? 'border-[#1e293b] bg-[#1e293b] text-white'
@@ -221,8 +250,20 @@ export function SetupWizard({ initialName = '', initialDescription = '', onCompl
             </div>
           )}
 
-          {/* Step 2: Connections */}
+          {/* Step 2: Protection zone & operating assumptions */}
           {step === 2 && (
+            <div className="space-y-3">
+              <p className="text-sm text-[#44403c]">{pt.intro}</p>
+              <ProtectionProfileEditor
+                value={operatingProfile}
+                onChange={setOperatingProfile}
+                compact
+              />
+            </div>
+          )}
+
+          {/* Step 3: Connections */}
+          {step === 3 && (
             <div className="space-y-3">
               <p className="text-sm text-[#44403c]">How does the system exchange data? <span className="text-[#9ca3af]">(multiple selection)</span></p>
               <div className="grid grid-cols-2 gap-2">
@@ -251,8 +292,8 @@ export function SetupWizard({ initialName = '', initialDescription = '', onCompl
             </div>
           )}
 
-          {/* Step 3: Storage */}
-          {step === 3 && (
+          {/* Step 4: Storage */}
+          {step === 4 && (
             <div className="space-y-3">
               <p className="text-sm text-[#44403c]">Where does the system store data?</p>
               <div className="space-y-2">
@@ -278,8 +319,8 @@ export function SetupWizard({ initialName = '', initialDescription = '', onCompl
             </div>
           )}
 
-          {/* Step 4: Trust boundaries */}
-          {step === 4 && (
+          {/* Step 5: Trust boundaries */}
+          {step === 5 && (
             <div className="space-y-3">
               <p className="text-sm text-[#44403c]">Which parties have access to the system? <span className="text-[#9ca3af]">(multiple selection)</span></p>
               <div className="space-y-2">
@@ -311,8 +352,8 @@ export function SetupWizard({ initialName = '', initialDescription = '', onCompl
             </div>
           )}
 
-          {/* Step 5: CRA Classification */}
-          {step === 5 && (() => {
+          {/* Step 6: CRA Classification */}
+          {step === 6 && (() => {
             const craClass = computeCRAClass(annexIII, annexIV);
             const cfg = CRA_CLASS_CONFIG[craClass];
             return (
@@ -418,10 +459,11 @@ export function SetupWizard({ initialName = '', initialDescription = '', onCompl
               </button>
             )}
             <button
-              onClick={() => onSkip(projectName.trim(), projectDescription.trim())}
-              className="rounded-lg px-3 py-2 text-xs text-[#9ca3af] hover:text-[#6b6460] transition-colors"
+              onClick={() => onSkip(projectName.trim(), projectDescription.trim(), teamId || undefined, operatingProfile ?? undefined)}
+              disabled={!projectName.trim()}
+              className="rounded-lg px-3 py-2 text-xs text-[#9ca3af] hover:text-[#6b6460] disabled:opacity-40 transition-colors"
             >
-              Skip – start with an empty canvas
+              {pt.wizard.skipEmpty}
             </button>
           </div>
 

@@ -1,9 +1,27 @@
 import { useModelCheckT } from '@/i18n/modelCheck';
+import { useProtectionProfileT } from '@/i18n/protectionProfile';
 import { useState } from 'react';
 import { useDiagramStore } from '@/store/diagramStore';
 import { useProjectStore } from '@/store/projectStore';
 import type { NodeData, HardwareComponentType, SoftwareComponentType, BoundaryType } from '@/types';
 import { useT } from '@/hooks/useT';
+import {
+  ASSUMPTION_IDS,
+  PROTECTION_PRESET_IDS,
+  presetZoneOverride,
+  profileLikelihood,
+  sanitizeZoneOverride,
+  type AssumptionId,
+  type ProtectionPresetId,
+} from '@/lib/protectionProfile';
+import {
+  BSI_ACCESS_OPTIONS,
+  BSI_INTERFACE_OPTIONS,
+  BSI_USER_OPTIONS,
+  type BSIAccessRestriction,
+  type BSIInterfaceRestriction,
+  type BSIUserCapability,
+} from '@/data/bsiEnvironment';
 
 const SL_OPTIONS = ['SL-1', 'SL-2', 'SL-3', 'SL-4'] as const;
 const PART_OPTIONS = ['4-2', '3-3'] as const;
@@ -33,14 +51,17 @@ interface Props {
 export function OverviewTab({ nodeId, data, nodeType }: Props) {
   const { updateNodeData } = useDiagramStore();
   const iec62443 = useProjectStore((s) => s.iec62443);
+  const operatingProfile = useProjectStore((s) => s.operatingProfile);
   const [label, setLabel] = useState(String(data.label ?? ''));
   const [desc, setDesc] = useState(String(data.description ?? ''));
   const [version, setVersion] = useState(String(data.version ?? ''));
   const tr = useT();
   const ov = tr.overview;
   const mc = useModelCheckT();
+  const { t: pt } = useProtectionProfileT();
 
   const save = (partial: Partial<NodeData>) => updateNodeData(nodeId, partial);
+  const zoneProfile = sanitizeZoneOverride(data.zoneProfile);
 
   return (
     <div className="space-y-4 p-4">
@@ -78,17 +99,117 @@ export function OverviewTab({ nodeId, data, nodeType }: Props) {
       )}
 
       {nodeType === 'boundary' && (
-        <Field label={ov.boundaryType}>
-          <select
-            value={String(data.boundaryType ?? 'logical-zone')}
-            onChange={(v) => save({ boundaryType: v.target.value as BoundaryType })}
-            className={selectClass}
-          >
-            {B_TYPES.map((t) => (
-              <option key={t} value={t}>{t.replace('-', ' ')}</option>
-            ))}
-          </select>
-        </Field>
+        <>
+          <Field label={ov.boundaryType}>
+            <select
+              value={String(data.boundaryType ?? 'logical-zone')}
+              onChange={(v) => save({ boundaryType: v.target.value as BoundaryType })}
+              className={selectClass}
+            >
+              {B_TYPES.map((t) => (
+                <option key={t} value={t}>{t.replace('-', ' ')}</option>
+              ))}
+            </select>
+          </Field>
+
+          <div className="space-y-2.5 rounded-lg border border-[#e5e1d8] bg-[#faf9f7] p-3">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-[#6b6460]">{pt.zoneSection.title}</p>
+            <div className="flex flex-col gap-1.5 text-xs">
+              <label className="flex cursor-pointer items-center gap-2 text-[#1a1714]">
+                <input
+                  type="radio"
+                  name={`zone-mode-${nodeId}`}
+                  checked={!zoneProfile}
+                  onChange={() => save({ zoneProfile: undefined })}
+                />
+                <span>{pt.zoneSection.inherit}</span>
+              </label>
+              {!zoneProfile && (
+                <p className="pl-5 text-[11px] text-[#6b6460]">
+                  {operatingProfile
+                    ? pt.zoneSection.inheritedFrom(pt.presets[operatingProfile.preset].title, profileLikelihood(operatingProfile.bsiEnvironment))
+                    : pt.zoneSection.noneOnProduct}
+                </p>
+              )}
+              <label className="flex cursor-pointer items-center gap-2 text-[#1a1714]">
+                <input
+                  type="radio"
+                  name={`zone-mode-${nodeId}`}
+                  checked={!!zoneProfile}
+                  onChange={() => save({ zoneProfile: presetZoneOverride(operatingProfile?.preset ?? 'protected_ot') })}
+                />
+                <span>{pt.zoneSection.override}</span>
+              </label>
+            </div>
+
+            {zoneProfile && (
+              <div className="space-y-2 border-t border-[#e5e1d8] pt-2">
+                <Field label={pt.presetLabel}>
+                  <select
+                    value={zoneProfile.preset}
+                    onChange={(e) => save({ zoneProfile: presetZoneOverride(e.target.value as ProtectionPresetId) })}
+                    className={selectClass}
+                  >
+                    {PROTECTION_PRESET_IDS.map((p) => (
+                      <option key={p} value={p}>{pt.presets[p].title}</option>
+                    ))}
+                  </select>
+                </Field>
+                <div className="grid gap-2">
+                  <Field label={pt.bsiInterface}>
+                    <select
+                      value={zoneProfile.bsiEnvironment.interface}
+                      onChange={(e) => save({ zoneProfile: { ...zoneProfile, preset: 'custom', bsiEnvironment: { ...zoneProfile.bsiEnvironment, interface: e.target.value as BSIInterfaceRestriction } } })}
+                      className={selectClass}
+                    >
+                      {BSI_INTERFACE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    </select>
+                  </Field>
+                  <Field label={pt.bsiAccess}>
+                    <select
+                      value={zoneProfile.bsiEnvironment.access}
+                      onChange={(e) => save({ zoneProfile: { ...zoneProfile, preset: 'custom', bsiEnvironment: { ...zoneProfile.bsiEnvironment, access: e.target.value as BSIAccessRestriction } } })}
+                      className={selectClass}
+                    >
+                      {BSI_ACCESS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    </select>
+                  </Field>
+                  <Field label={pt.bsiUser}>
+                    <select
+                      value={zoneProfile.bsiEnvironment.userCapability}
+                      onChange={(e) => save({ zoneProfile: { ...zoneProfile, preset: 'custom', bsiEnvironment: { ...zoneProfile.bsiEnvironment, userCapability: e.target.value as BSIUserCapability } } })}
+                      className={selectClass}
+                    >
+                      {BSI_USER_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    </select>
+                  </Field>
+                </div>
+                <div className="space-y-1 pt-1">
+                  <p className="text-[11px] font-medium text-[#6b6460]">{pt.assumptionsTitle}</p>
+                  {ASSUMPTION_IDS.map((aid: AssumptionId) => {
+                    const checked = zoneProfile.assumptions.includes(aid);
+                    return (
+                      <label key={aid} className="flex cursor-pointer items-start gap-2 text-[11px] text-[#3d3a36]">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => {
+                            const next = checked
+                              ? zoneProfile.assumptions.filter((x) => x !== aid)
+                              : [...zoneProfile.assumptions, aid];
+                            save({ zoneProfile: { ...zoneProfile, assumptions: next } });
+                          }}
+                          className="mt-0.5 shrink-0"
+                        />
+                        <span>{pt.assumptions[aid].title}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </>
       )}
 
       {nodeType === 'software' && (

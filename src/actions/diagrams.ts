@@ -10,7 +10,10 @@ export async function getDiagram(id: string) {
   // Access is verified before diagram data is fetched - avoids reading
   // sensitive node/edge data prior to the authorization check.
   await assertDiagramAccess(id, session.user.id);
-  const diagram = await prisma.diagram.findUnique({ where: { id, deletedAt: null } });
+  const diagram = await prisma.diagram.findUnique({
+    where: { id, deletedAt: null },
+    include: { project: { select: { name: true, teamId: true } } },
+  });
   if (!diagram) throw new Error('Diagram not found');
   return diagram;
 }

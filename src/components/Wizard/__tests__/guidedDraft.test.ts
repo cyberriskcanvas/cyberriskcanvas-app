@@ -45,6 +45,7 @@ describe('addGuidedDraft', () => {
 
 import { addGuidedFacts } from '../guidedDraft';
 import { checkModel } from '@/utils/modelCheck';
+import { presetOperatingProfile } from '@/lib/protectionProfile';
 
 describe('addGuidedFacts', () => {
   it('marks the external actor and what it is wired to as internet-exposed and leaves authentication unset', () => {
@@ -69,5 +70,25 @@ describe('external actors in the architecture check', () => {
     const flagged = checkModel({ nodes: out, edges }).flatMap((f) => f.nodeIds);
     expect(flagged).not.toContain('w-internet');
     expect(flagged).not.toContain('w-extapi');
+  });
+});
+
+describe('operatingProfile tailoring in wizard drafts', () => {
+  it('sets physical-zone boundary, physical exposure and skips PII when no_personal_data is assumed', () => {
+    const ot = {
+      ...presetOperatingProfile('protected_ot', 'de'),
+      assumptions: [...presetOperatingProfile('protected_ot', 'de').assumptions, 'no_personal_data' as const],
+    };
+    const { nodes, edges } = generateDiagram({
+      projectName: 'PLC Cell', projectDescription: '', systemType: 'industrial', operatingProfile: ot, connections: ['lan'], storage: 'local', boundaries: ['maintenance'],
+    });
+    const boundary = nodes.find((n) => n.type === 'boundary')!;
+    expect(boundary.data.boundaryType).toBe('physical-zone');
+
+    const out = addGuidedFacts(addGuidedDraft(nodes, 'industrial', ot), edges, ot);
+    const localServer = out.find((n) => n.id === 'w-localserver')!;
+    expect(localServer.data.personalData).toBeUndefined();
+    expect(((localServer.data.assets ?? []) as Asset[]).some((a) => a.bsiCode === 'PII.Generic')).toBe(false);
+    expect(out.find((n) => n.id === 'w-plc')?.data.exposure).toBe('physical');
   });
 });

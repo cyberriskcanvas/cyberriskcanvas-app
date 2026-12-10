@@ -1,12 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ListChecks, X } from 'lucide-react';
+import { AlertTriangle, ListChecks, ShieldCheck, X } from 'lucide-react';
 import { useDiagramStore } from '@/store/diagramStore';
+import { useProjectStore } from '@/store/projectStore';
 import { getModelCheckDismissed, setModelCheckDismissal } from '@/actions/modelCheck';
 import { getJourneyData } from '@/actions/productInfo';
 import { applyDismissals, checkModel, type Finding } from '@/utils/modelCheck';
 import { findingText, useModelCheckT } from '@/i18n/modelCheck';
+import { useProtectionProfileT } from '@/i18n/protectionProfile';
 import type { AttackPath } from '@/utils/attackPaths';
 import type { Threat } from '@/types';
 
@@ -30,9 +32,11 @@ function asPath(f: Finding): AttackPath {
 
 export function ModelCheckPanel({ projectId, onClose, onHighlight }: Props) {
   const t = useModelCheckT();
+  const { t: pt } = useProtectionProfileT();
   const nodes = useDiagramStore((s) => s.nodes);
   const edges = useDiagramStore((s) => s.edges);
   const updateNodeData = useDiagramStore((s) => s.updateNodeData);
+  const operatingProfile = useProjectStore((s) => s.operatingProfile);
   const [dismissedMap, setDismissedMap] = useState<Record<string, string>>({});
   const [decided, setDecided] = useState<Set<string>>(new Set());
   const [reasonFor, setReasonFor] = useState<string | null>(null);
@@ -45,8 +49,11 @@ export function ModelCheckPanel({ projectId, onClose, onHighlight }: Props) {
     return () => onHighlight(null);
   }, [projectId]);
 
-  const findings = useMemo(() => checkModel({ nodes, edges, decidedRequirements: decided }), [nodes, edges, decided]);
-  const { open, dismissed } = useMemo(() => applyDismissals(findings, dismissedMap), [findings, dismissedMap]);
+  const findings = useMemo(
+    () => checkModel({ nodes, edges, decidedRequirements: decided, operatingProfile }),
+    [nodes, edges, decided, operatingProfile],
+  );
+  const { open, covered, dismissed } = useMemo(() => applyDismissals(findings, dismissedMap), [findings, dismissedMap]);
 
   function show(f: Finding) {
     setSelected(f.id);
@@ -122,6 +129,25 @@ export function ModelCheckPanel({ projectId, onClose, onHighlight }: Props) {
             </div>
           );
         })}
+
+        {covered.length > 0 && (
+          <div className="space-y-2 pt-2">
+            <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-green-700">
+              <ShieldCheck size={12} />{pt.modelCheckCovered.heading(covered.length)}
+            </p>
+            {covered.map((f) => (
+              <div key={f.id} className="space-y-1 rounded-lg border border-green-200 bg-green-50/50 p-2.5">
+                <p className="text-[11px] font-medium text-[#3d3a36]">{findingText(t, f).title}</p>
+                <p className="text-[11px] text-green-800">
+                  {f.coveredBy?.code === 'maintenance_restricted'
+                    ? pt.modelCheckCovered.maintenanceRestricted(f.coveredBy.zoneLabel)
+                    : pt.modelCheckCovered.internalUnencrypted(f.coveredBy?.zoneLabel ?? '')}
+                </p>
+                <button onClick={() => show(f)} className="text-[11px] text-indigo-600 underline">{t.panel.show}</button>
+              </div>
+            ))}
+          </div>
+        )}
 
         {dismissed.length > 0 && (
           <div className="space-y-2 pt-2">

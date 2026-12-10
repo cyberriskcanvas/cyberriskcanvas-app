@@ -8,9 +8,7 @@ build/
 .env.local
 .env.*.local
 
-# License key directory - private key must never be committed.
-# The public key is embedded in src/lib/license.ts; the file here is just a reference copy.
-# Issuing tool lives in cyberrisk-license-issuer (separate private repo)
+# Local key material - never commit secrets
 keys/
 !keys/README.md
 

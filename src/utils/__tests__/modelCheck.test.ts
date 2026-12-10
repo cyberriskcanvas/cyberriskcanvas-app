@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyDismissals, checkModel, zonesOf } from '../modelCheck';
 import { sanitizeDismissed } from '@/lib/modelCheckDismissed';
+import { presetOperatingProfile, presetZoneOverride } from '@/lib/protectionProfile';
 import type { DiagramEdge, DiagramNode } from '@/types';
 
 const comp = (id: string, data: object, pos = { x: 0, y: 0 }, type = 'software'): DiagramNode =>
@@ -99,5 +100,71 @@ describe('findings and dismissals', () => {
   it('sanitizes stored dismissals', () => {
     expect(sanitizeDismissed({ 'M01:a+b': ' ok ', 'M01:c': '', 'XX:y': 'no', 'M02:z': 5 })).toEqual({ 'M01:a+b': 'ok' });
     expect(sanitizeDismissed(null)).toEqual({});
+  });
+
+  it('covers internal M02 and restricted local M05 via protection profile, while keeping zone-crossing M01 open', () => {
+    const otProfile = presetOperatingProfile('protected_ot', 'de');
+    const cabinet = zone('Cabinet', 0, 0, 400, 400);
+    const nodes = [
+      cabinet,
+      comp('plc1', { componentType: 'plc' }, { x: 50, y: 50 }, 'hardware'),
+      comp('plc2', { componentType: 'plc' }, { x: 200, y: 200 }, 'hardware'),
+      comp('cloud', { componentType: 'application' }, { x: 900, y: 900 }),
+      comp('obd', { componentType: 'obd', exposure: 'local-network' }, { x: 100, y: 100 }, 'hardware'),
+      comp('obdNet', { componentType: 'obd', exposure: 'internet', authentication: 'mfa' }, { x: 120, y: 120 }, 'hardware'),
+    ];
+    const edges = [
+      edge('internal-bus', 'plc1', 'plc2', { protocol: 'PROFINET', encrypted: false }),
+      edge('crossing', 'plc1', 'cloud', { protocol: 'HTTP', encrypted: false }),
+    ];
+
+    const findings = checkModel({ nodes, edges, operatingProfile: otProfile });
+    const { open, covered } = applyDismissals(findings, {});
+
+    // M02 internal PROFINET + M05 local-network OBD inside protected cabinet are covered
+    expect(covered.map((f) => f.ruleId).sort()).toEqual(['M02', 'M05']);
+    expect(covered.find((f) => f.ruleId === 'M02')?.coveredBy?.code).toBe('internal_unencrypted');
+    // M01 crossing out of cabinet + M05 internet-exposed OBD stay open!
+    expect(open.map((f) => f.ruleId).sort()).toEqual(['M01', 'M05']);
+  });
+
+  it('respects zone-level protection overrides on BoundaryNode', () => {
+    const webProfile = presetOperatingProfile('internet_exposed', 'en');
+    const cabinet = {
+      ...zone('Cabinet', 0, 0, 400, 400),
+      data: { label: 'Cabinet', boundaryType: 'physical-zone', zoneProfile: presetZoneOverride('protected_ot') },
+    } as DiagramNode;
+    const nodes = [cabinet, comp('a', {}, { x: 50, y: 50 }), comp('b', {}, { x: 200, y: 200 })];
+    const findings = checkModel({
+      nodes,
+      edges: [edge('bus', 'a', 'b', { protocol: 'Modbus/TCP', encrypted: false })],
+      operatingProfile: webProfile,
+    });
+    const { open, covered } = applyDismissals(findings, {});
+    expect(open).toEqual([]);
+    expect(covered.map((f) => f.ruleId)).toEqual(['M02']);
+    expect(covered[0].coveredBy?.zoneLabel).toBe('Cabinet');
+  });
+
+  it('does not cover M02/M05 for components outside every boundary or exposed/external nodes', () => {
+    const otProfile = presetOperatingProfile('protected_ot', 'de');
+    const cabinet = zone('Cabinet', 0, 0, 400, 400);
+    const nodes = [
+      cabinet,
+      comp('ext1', { componentType: 'application' }, { x: 800, y: 100 }),
+      comp('ext2', { componentType: 'application' }, { x: 950, y: 100 }),
+      comp('obdOut', { componentType: 'obd', exposure: 'local-network' }, { x: 800, y: 300 }, 'hardware'),
+      comp('inet1', { componentType: 'gateway', exposure: 'internet', authentication: 'mfa' }, { x: 100, y: 100 }, 'hardware'),
+      comp('plcIn', { componentType: 'plc' }, { x: 200, y: 100 }, 'hardware'),
+    ];
+    const edges = [
+      edge('outside', 'ext1', 'ext2', { protocol: 'HTTP', encrypted: false }),
+      edge('inet-link', 'inet1', 'plcIn', { protocol: 'Modbus/TCP', encrypted: false }),
+    ];
+
+    const { open, covered } = applyDismissals(checkModel({ nodes, edges, operatingProfile: otProfile }), {});
+    expect(covered).toEqual([]);
+    expect(open.filter((f) => f.ruleId === 'M02')).toHaveLength(2);
+    expect(open.filter((f) => f.ruleId === 'M05')).toHaveLength(1);
   });
 });

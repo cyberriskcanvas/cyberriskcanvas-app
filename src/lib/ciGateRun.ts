@@ -4,6 +4,7 @@ import { loadGateFindings } from './policyRun';
 import { blockingVulns, evaluateGate, GATE_SEVERITIES, latestRunsPerSourcePart, runFails, type GateSeverity } from './ciGate';
 import { applyDismissals, checkModel } from '@/utils/modelCheck';
 import { sanitizeDismissed } from './modelCheckDismissed';
+import { sanitizeOperatingProfile } from './protectionProfile';
 import { mergeChecklist } from './organisation';
 import { getOrg } from './organisationStore';
 import type { DiagramEdge, DiagramNode } from '@/types';
@@ -46,7 +47,7 @@ export async function computeGate(projectId: string, versionId: string, p: GateP
   let modelHighFindings: number | undefined;
   if (p.checkModel) {
     const [project, diagram, org] = await Promise.all([
-      prisma.project.findUnique({ where: { id: projectId }, select: { modelCheckDismissed: true, craChecklist: true } }),
+      prisma.project.findUnique({ where: { id: projectId }, select: { modelCheckDismissed: true, craChecklist: true, operatingProfile: true } }),
       prisma.diagram.findFirst({ where: { projectId, deletedAt: null }, orderBy: { updatedAt: 'desc' }, select: { nodes: true, edges: true } }),
       getOrg(),
     ]);
@@ -54,6 +55,7 @@ export async function computeGate(projectId: string, versionId: string, p: GateP
       nodes: (diagram?.nodes ?? []) as unknown as DiagramNode[],
       edges: (diagram?.edges ?? []) as unknown as DiagramEdge[],
       decidedRequirements: new Set(Object.keys(mergeChecklist(org.craChecklist, project?.craChecklist))),
+      operatingProfile: sanitizeOperatingProfile(project?.operatingProfile),
     });
     modelHighFindings = applyDismissals(findings, sanitizeDismissed(project?.modelCheckDismissed)).open.filter((f) => f.severity === 'high').length;
   }

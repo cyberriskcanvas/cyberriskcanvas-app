@@ -9,7 +9,7 @@ build/
 .env.local
 .env.*.local
 
-# License key directory - private key must never enter the build context.
+# Local key material - never enter the build context.
 keys/
 !keys/README.md
 
@@ -51,4 +51,3 @@ CODE_OF_CONDUCT.md
 LICENSE
 .github/
 AGENTS.md
-PRO.md

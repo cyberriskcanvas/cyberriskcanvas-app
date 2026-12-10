@@ -3,6 +3,7 @@ import { sanitizeCraChecklist, type CraChecklist } from './craChecklist';
 import { mergeChecklist, ORG_REQUIREMENTS } from './organisation';
 import { getOrg } from './organisationStore';
 import { sanitizeDocData } from './docData';
+import { renderOperatingProfileText, sanitizeOperatingProfile } from './protectionProfile';
 import { incidentCounts } from '@/features/server';
 import { generateAnnexII, generateDeclaration, type ProductFacts } from '@/utils/docGenerators';
 import type { JourneyData } from '@/utils/deriveJourney';
@@ -12,7 +13,7 @@ export async function loadJourneyData(projectId: string): Promise<JourneyData & 
   const [project, org, frozen, sbomCount, lastScan, assessment, incidents] = await Promise.all([
     prisma.project.findUnique({
       where: { id: projectId },
-      select: { name: true, craClass: true, intendedPurpose: true, supportPeriodEnd: true, supportPeriodRationale: true, craChecklist: true, docData: true },
+      select: { name: true, craClass: true, intendedPurpose: true, supportPeriodEnd: true, supportPeriodRationale: true, craChecklist: true, docData: true, operatingProfile: true },
     }),
     getOrg(),
     prisma.projectVersion.count({ where: { projectId, status: 'frozen' } }),
@@ -22,12 +23,14 @@ export async function loadJourneyData(projectId: string): Promise<JourneyData & 
     incidentCounts(projectId),
   ]);
   if (!project) throw new Error('Project not found');
+  const operatingProfile = sanitizeOperatingProfile(project.operatingProfile);
 
   return {
     craClass: project.craClass,
     intendedPurpose: project.intendedPurpose,
     supportPeriodEnd: project.supportPeriodEnd?.toISOString() ?? null,
     supportPeriodRationale: project.supportPeriodRationale,
+    operatingProfile,
     checklist: mergeChecklist(org.craChecklist, project.craChecklist),
     orgChecklist: Object.fromEntries(Object.entries(sanitizeCraChecklist(org.craChecklist)).filter(([id]) => (ORG_REQUIREMENTS as readonly string[]).includes(id))),
     publisherContact: !!org.contactDetails?.trim(),
@@ -44,12 +47,14 @@ export async function loadJourneyData(projectId: string): Promise<JourneyData & 
 
 /** Whether the generated documents still have open points (used by the roadmap). */
 function docsReady(
-  project: { name: string; craClass: string | null; intendedPurpose: string | null; supportPeriodEnd: Date | null; supportPeriodRationale: string | null; docData: unknown },
+  project: { name: string; craClass: string | null; intendedPurpose: string | null; supportPeriodEnd: Date | null; supportPeriodRationale: string | null; docData: unknown; operatingProfile?: unknown },
   contact: string | null,
   company: string | null,
 ): { annexII: boolean; declaration: boolean } {
   const data = sanitizeDocData(project.docData);
+  const operatingProfile = sanitizeOperatingProfile(project.operatingProfile);
   if (!data.manufacturer.name && company) data.manufacturer.name = company;
+  if (!data.securityEnvironment && operatingProfile) data.securityEnvironment = renderOperatingProfileText(operatingProfile, 'en');
   const facts: ProductFacts = {
     productName: project.name, version: null, intendedPurpose: project.intendedPurpose, supportPeriodEnd: project.supportPeriodEnd?.toISOString() ?? null,
     supportPeriodRationale: project.supportPeriodRationale, vulnerabilityContact: contact?.trim() || null, craClass: project.craClass,

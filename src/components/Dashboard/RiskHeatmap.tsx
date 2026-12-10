@@ -143,11 +143,13 @@ export function RiskHeatmap({ risks }: Props) {
                       {r.threatName && <p className="text-[10px] text-[#6b6460] line-clamp-1">{r.threatName}</p>}
                       <span className={cn(
                         'inline-block rounded px-1 py-0.5 text-[9px] font-bold mt-0.5',
-                        r.status === 'mitigated' ? 'bg-green-100 text-green-700' :
+                        r.status === 'mitigated' || r.acceptedBy ? 'bg-green-100 text-green-700' :
                         r.status === 'in-progress' ? 'bg-yellow-100 text-yellow-700' :
                         'bg-red-100 text-red-700'
                       )}>
-                        {r.status}
+                        {r.status !== 'mitigated' && r.acceptedBy
+                          ? (r.acceptedByProfile ? 'accepted (zone)' : 'accepted')
+                          : r.status}
                       </span>
                     </div>
                   ))}

@@ -7,15 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [2.0.0] - unreleased
+## [2.1.0] - 2026-12-09
 
-A guided CRA platform for small development teams: the roadmap leads through the whole lifecycle, and what belongs to the manufacturer is kept once above the products.
+Protection zones and operating assumptions cut repetitive risk and encryption prompts while keeping CRA Annex II / VII documentation audit-ready, alongside product-name and team-assignment fixes and updated dependencies.
+
+### Added
+
+- **Protection zones & operating assumptions**: configure a product's operating environment once in the setup wizard (new *Protection Zone* step) or in *Product data* — with presets (*Protected facility / control cabinet*, *Closed corporate / plant network*, *Shared customer / home network*, *Internet-exposed / cloud / mobile*, *Custom*), structured and custom operating assumptions, and BSI TR-03183-1 Annex D defaults.
+- **Zone-level protection overrides on the canvas**: trust boundaries (`BoundaryNode`) inherit the product's protection zone by default or override it with their own preset, BSI environment parameters, and assumptions, displayed directly as a badge on the boundary.
+- **Context-aware architecture check**: `M02` (unencrypted protocols such as PROFINET, Modbus/TCP, or CAN inside the same protected zone) and `M05` (local-network maintenance interface in an isolated, physically restricted zone) are marked as *covered by protection zone* instead of blocking the roadmap or CI release gate (`require=model`). Zone-crossing unencrypted flows (`M01`), links outside drawn zones, and internet-exposed or external third-party interfaces remain open. Covered findings stay visible in the Architecture Check panel and in the PDF dossier.
+- **BSI defaults & automatic low-risk acceptance**: risk ratings inherit the effective product or zone BSI Annex D parameters and baseline likelihood (`L=1..5`). When enabled in the protection profile, low risks up to BSI score ≤ 4 (§5.14.3) are automatically accepted on save with the central rationale (`acceptedByProfile`), clearly badged across the risk panel, heatmap, and PDF dossier, flagged if the protection zone changes, and reversible per risk at any time.
+- **CRA checklist suggestions & Annex II / PDF handoff**: the product CRA checklist offers one-click suggestions for `ER.5`, `ER.6`, `ER.8`, and `ER.11` based on active operating assumptions. Annex II user information (*Security environment*) is pre-filled and refreshable from the protection zone, and the audit PDF adds an *Operating Environment & Security Assumptions* section alongside covered architecture checks and accepted risk statuses.
+- **Project team assignment**: product teams can be chosen directly in the setup wizard when creating a project and updated per product card on the Products page (restricted to users with write access; only owners or admins can switch a team project back to personal).
+
+### Changed
+
+- **Product name instead of `'Main Architecture'`**: the editor toolbar, page titles, CSAF defaults, Reports & exports view, and PDF dossier now use the product name consistently instead of the hardcoded initial diagram name.
+- **Wizard drafts & empty canvas skip**: wizard-generated drafts honour the selected operating profile (boundary type, internal exposure, omitting `PII.Generic` when `no_personal_data` is assumed); *Skip – start with an empty canvas* now starts with a genuinely empty canvas instead of the automotive starter diagram and requires a project name.
+- **Organisation strip on empty dashboards**: `/dashboard` now displays the organisation progress strip even when no products exist yet.
+- **Dependency updates**: updated Next.js (`16.5.1`), `@anthropic-ai/sdk` (`1.18.0`), `lucide-react` (`1.89.0`), `nodemailer` (`10.6.4`), `pdfmake` (`0.3.16`), `ioredis` (`6.1.1`), `zustand` (`5.1.0`), `eslint` (`10.16.0`), `typescript-eslint` (`8.75.0`), `tailwindcss` (`4.3.5`), `vitest` (`4.1.12`), and `@xyflow/react` (`12.12.1`).
+
+### Fixed
+
+- **Accepted risks in Reports & exports**: formally accepted, protection-zone accepted, and mitigated risks are no longer flagged as missing a mitigation measure in *What to do next?* or shown as open in the risk heatmap.
+- **Opening newly created projects**: `createProject` now returns the created diagram ID so the setup wizard navigates straight into the new project instead of redirecting back to `/dashboard`.
+
+### Security
+
+- Upgraded Next.js to `16.5.1` and pinned patched transitive resolutions (`cross-spawn` `^7.1.1`, `engine.io` `^6.6.13`, `effect` `^3.22.1`, `ws` `^8.23.1`), keeping `yarn audit --groups dependencies` at zero vulnerabilities.
+
+### Upgrade notes
+
+- Additive database migration `20261208000001_operating_profile` adds `projects."operatingProfile"` (`JSONB`, default `'{}'`). Existing projects keep neutral defaults until a protection zone is configured.
+
+---
+
+## [2.0.0] - 2026-11-28
+
+A guided CRA platform for small development teams: the roadmap leads through the whole lifecycle, and what belongs to the manufacturer is kept once above the products. The full application is published under Apache-2.0 with licensing and tier gates removed.
 
 ### Added
 
 - **CRA roadmap**: ten stations from classification to after the release, computed from the project data, each with a "continue" button. Product class with conformity path (Art. 32), intended purpose, support period, product-wide CRA checklist with guidance.
 - **Architecture check**: eleven rules over the architecture model; findings can be adopted as threats or dismissed with a reason; optional gate condition `require=model`.
-- **CRA readiness self-assessment** (28 questions, 7 areas) and **assessor review and approval workflow** (Pro): frozen version, per-requirement verdicts, findings, locked approval, audit log, PDF report.
+- **CRA readiness self-assessment** (28 questions, 7 areas) and **assessor review and approval workflow**: frozen version, per-requirement verdicts, findings, locked approval, audit log, PDF report.
 - **Documents**: Annex II user information, EU declaration of conformity draft, Annex VII form with coverage in the PDF dossier.
 - **CI/CD**: live-product tests (DAST, TLS, port scan compared with the architecture model), **release from the pipeline** (`POST /api/ci/release`, Action input `release`), **issue sync** (`public/ci/sync-issues.sh`), pull request comment with the gate result; for GitLab the gate result as a JUnit test report in the merge request and an updated merge request comment (`GET /api/ci/gate?format=junit`, `CRC_JUNIT`, `CRC_MR_COMMENT`).
 - **CI findings with severity**: SAST, secrets, vulnerability-scan and DAST runs list their findings one by one (severity, rule, location) in the SBOM & vulnerabilities tab. The severity comes from SARIF `security-severity` (Trivy, CodeQL), else a CRITICAL/HIGH/MEDIUM/LOW rule tag, else the level. Each product has a **release gate threshold** ("fails from critical/high/medium/low", default high) that also applies to runs already uploaded; secrets always block, `CRC_FAIL_ON` overrides it per pipeline.

@@ -23,6 +23,7 @@ import { useDiagramStore } from '@/store/diagramStore';
 import { useProjectStore } from '@/store/projectStore';
 import type { DiagramNode, DiagramEdge } from '@/types';
 import type { AttackPath } from '@/utils/attackPaths';
+import type { OperatingProfile } from '@/lib/protectionProfile';
 import { PenLine, ShieldAlert, FileCheck2, FileText, ListChecks } from 'lucide-react';
 
 import { useT } from '@/hooks/useT';
@@ -58,11 +59,12 @@ interface Props {
   };
   activeVersion: VersionState | null;
   iec62443: boolean;
+  operatingProfile: OperatingProfile | null;
 }
 
 type ProjectTab = 'tasks' | 'design' | 'operations' | 'documents' | 'csaf';
 
-export default function DiagramEditorClient({ diagram, user, activeVersion, iec62443 }: Props) {
+export default function DiagramEditorClient({ diagram, user, activeVersion, iec62443, operatingProfile }: Props) {
   const t = useT();
   const journeyT = useJourneyT();
   // A project always opens on the roadmap
@@ -96,9 +98,10 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
     setViewport(diagram.viewport);
   }, [diagram.id]);
 
-  // The IEC option only comes from the server when a project is opened: a freeze or a new version must not undo a change made in the product data
+  // The IEC option and operating profile only come from the server when a project is opened:
+  // a freeze or a new version must not undo a change made in the product data
   useEffect(() => {
-    setProject({ projectId: diagram.projectId, activeVersion: activeVersion ?? null, iec62443 });
+    setProject({ projectId: diagram.projectId, activeVersion: activeVersion ?? null, iec62443, operatingProfile });
   }, [diagram.projectId]);
 
   useEffect(() => {

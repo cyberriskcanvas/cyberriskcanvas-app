@@ -7,7 +7,10 @@ import { setIec62443 } from '@/actions/projects';
 import { useProjectStore } from '@/store/projectStore';
 import { CRA_CLASSES, conformityPath, isCraClass } from '@/data/conformity';
 import { useJourneyT } from '@/i18n/journey';
+import { useProtectionProfileT } from '@/i18n/protectionProfile';
 import { useLanguageStore } from '@/store/languageStore';
+import { ProtectionProfileEditor } from './ProtectionProfileEditor';
+import type { OperatingProfile } from '@/lib/protectionProfile';
 
 interface Props {
   projectId: string;
@@ -22,11 +25,14 @@ const label = 'block text-xs font-semibold uppercase tracking-wide text-[#6b6460
 /** CRA class with conformity path, intended purpose and support period of the product. */
 export function ProductInfoPanel({ projectId, initial, onSaved, onClose }: Props) {
   const t = useJourneyT().product;
+  const { t: pt } = useProtectionProfileT();
   const lang = useLanguageStore((s) => s.lang);
   const [info, setInfo] = useState<ProductInfo>(initial);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const iec62443 = useProjectStore((s) => s.iec62443);
   const setIecStore = useProjectStore((s) => s.setIec62443);
+  const setProfileStore = useProjectStore((s) => s.setOperatingProfile);
 
   async function toggleIec(enabled: boolean) {
     setIecStore(enabled);
@@ -40,13 +46,26 @@ export function ProductInfoPanel({ projectId, initial, onSaved, onClose }: Props
   }
 
   async function save(patch: Partial<ProductInfo>) {
+    const prev = info;
     const next = { ...info, ...patch };
+    setSaveError(null);
     setInfo(next);
-    await saveProductInfo(projectId, patch);
-    onSaved(next);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 1500);
+    if ('operatingProfile' in patch) setProfileStore(patch.operatingProfile ?? null);
+    try {
+      await saveProductInfo(projectId, patch);
+      onSaved(next);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 1500);
+    } catch {
+      setInfo(prev);
+      if ('operatingProfile' in patch) setProfileStore(prev.operatingProfile ?? null);
+      setSaveError(pt.saveError);
+    }
   }
+
+  const handleProfileChange = (nextProfile: OperatingProfile | null) => {
+    void save({ operatingProfile: nextProfile });
+  };
 
   const path = isCraClass(info.craClass) ? conformityPath(info.craClass) : null;
 
@@ -56,6 +75,7 @@ export function ProductInfoPanel({ projectId, initial, onSaved, onClose }: Props
         <div className="flex items-center justify-between">
           <h3 className="text-base font-semibold text-[#1a1714]">{t.title}</h3>
           <div className="flex items-center gap-3">
+            {saveError && <span className="text-xs text-red-600">{saveError}</span>}
             {saved && <span className="text-xs text-green-700">{t.saved}</span>}
             <button onClick={onClose} title={t.close} className="text-[#9b9590] hover:text-[#1a1714]"><X className="h-4 w-4" /></button>
           </div>
@@ -96,6 +116,12 @@ export function ProductInfoPanel({ projectId, initial, onSaved, onClose }: Props
           <label className={label}>{t.supportRationale}</label>
           <textarea defaultValue={info.supportPeriodRationale ?? ''} onBlur={(e) => e.target.value !== (info.supportPeriodRationale ?? '') && save({ supportPeriodRationale: e.target.value })} rows={3} maxLength={4000} className={field} />
           <p className="text-xs text-[#9b9590]">{t.supportRationaleHint}</p>
+        </div>
+
+        <div className="space-y-1.5 border-t border-[#f0ede6] pt-4">
+          <label className={label}>{pt.title}</label>
+          <p className="text-xs text-[#6b6460]">{pt.intro}</p>
+          <ProtectionProfileEditor value={info.operatingProfile ?? null} onChange={handleProfileChange} allowClear />
         </div>
 
         <label className="flex items-start gap-2.5 rounded-lg border border-[#e5e1d8] bg-[#faf9f7] px-3 py-2.5 text-sm text-[#1a1714]">

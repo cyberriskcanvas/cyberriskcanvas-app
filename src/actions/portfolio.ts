@@ -80,7 +80,7 @@ export async function getPortfolio(): Promise<Portfolio> {
 
     const data = await loadJourneyData(p.id);
     const modelFindings = applyDismissals(
-      checkModel({ nodes, edges, decidedRequirements: new Set(Object.keys(data.checklist)) }),
+      checkModel({ nodes, edges, decidedRequirements: new Set(Object.keys(data.checklist)), operatingProfile: data.operatingProfile ?? null }),
       sanitizeDismissed(p.modelCheckDismissed),
     ).open;
     const stations = deriveJourney({ nodes, ciLatest, gateReasons, data, modelFindings });

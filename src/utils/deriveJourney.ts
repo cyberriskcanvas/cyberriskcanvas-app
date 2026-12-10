@@ -3,6 +3,7 @@
 import type { CRAMapping, DiagramNode, Threat } from '@/types';
 import { CRA_REQUIREMENTS, resolveCRARequirement } from '@/data/cra';
 import type { CraChecklist } from '@/lib/craChecklist';
+import type { OperatingProfile } from '@/lib/protectionProfile';
 import { deriveTasks } from './deriveTasks';
 import type { Finding } from './modelCheck';
 
@@ -50,6 +51,8 @@ export interface JourneyData {
   docsReady?: { annexII: boolean; declaration: boolean };
   /** Art. 14 cases: open ones and those with an overdue step. */
   incidents?: { open: number; overdue: number };
+  /** Product-level operating environment / protection zone & assumptions. */
+  operatingProfile?: OperatingProfile | null;
 }
 
 export interface JourneyInput {

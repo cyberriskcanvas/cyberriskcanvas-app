@@ -2,6 +2,7 @@
 
 import { usePanelsT } from '@/i18n/panels';
 import { usePortfolioT } from '@/i18n/portfolio';
+import { useProtectionProfileT } from '@/i18n/protectionProfile';
 import { getPortfolio, type Portfolio, type PortfolioRow } from '@/actions/portfolio';
 import { OrganisationStrip, ProductStatus, ProductTable } from './PortfolioParts';
 import { useEffect, useRef, useState, useTransition } from 'react';
@@ -11,32 +12,44 @@ import {
   AlertCircle, Settings, LogOut, Lock, ShieldCheck, ShieldAlert, GitCommitHorizontal, Building2, LayoutGrid, Table2,
 } from 'lucide-react';
 import { signOut, useSession } from 'next-auth/react';
-import { createProject, deleteProject } from '@/actions/projects';
+import { assignProjectTeam, createProject, deleteProject } from '@/actions/projects';
 import { SetupWizard } from '@/components/Wizard/SetupWizard';
 import { generateDiagram } from '@/components/Wizard/generateDiagram';
 import { addGuidedDraft, addGuidedFacts } from '@/components/Wizard/guidedDraft';
 import type { WizardAnswers } from '@/components/Wizard/generateDiagram';
+import type { OperatingProfile } from '@/lib/protectionProfile';
 import type { Project } from '@/types';
 import { cn } from '@/utils/cn';
 import { formatDate } from '@/utils/format';
 
 type ProjectWithMeta = Project & {
+  ownerId?: string | null;
   _count?: { diagrams: number };
   diagrams?: { id: string }[];
+  team?: { id: string; name: string } | null;
 };
 
 function ProjectCard({
   project,
   status,
+  teams,
+  canEditTeam,
+  canMakePersonal,
+  onAssignTeam,
   onOpen,
   onDelete,
 }: {
   project: ProjectWithMeta;
   status?: PortfolioRow;
+  teams: Array<{ id: string; name: string }>;
+  canEditTeam: boolean;
+  canMakePersonal: boolean;
+  onAssignTeam: (teamId: string | null) => void;
   onOpen: () => void;
   onDelete: (e: React.MouseEvent) => void;
 }) {
   const { t } = usePortfolioT();
+  const { t: prt } = useProtectionProfileT();
   const versions = project.versions ?? [];
   const activeVersion = versions.find((v) => v.status === 'active');
   const frozenCount = versions.filter((v) => v.status === 'frozen').length;
@@ -93,6 +106,25 @@ function ProjectCard({
 
       {status && <ProductStatus row={status} />}
 
+      {teams.length > 0 && canEditTeam && (
+        <div
+          className="mt-3 flex items-center justify-between gap-2 border-t border-[#f4f1ec] pt-2.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <span className="text-[11px] text-[#9b9590]">{prt.team.label}</span>
+          <select
+            value={project.team?.id ?? ''}
+            onChange={(e) => onAssignTeam(e.target.value || null)}
+            className="max-w-[170px] rounded border border-[#e5e1d8] bg-[#faf9f7] px-2 py-0.5 text-[11px] text-[#3d3a36] focus:border-[#1e293b] focus:outline-none"
+          >
+            {(canMakePersonal || !project.team?.id) && <option value="">{prt.team.personal}</option>}
+            {teams.map((tm) => (
+              <option key={tm.id} value={tm.id}>{tm.name}</option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {/* Version timeline strip */}
       {frozenCount > 0 && (
         <div className="mt-3 flex items-center gap-1 overflow-x-auto">
@@ -123,14 +155,16 @@ function ProjectCard({
 interface Props {
   initialProjects: ProjectWithMeta[];
   canViewSecurity?: boolean;
+  teams?: Array<{ id: string; name: string }>;
 }
 
-export default function ProjectListClient({ initialProjects, canViewSecurity }: Props) {
+export default function ProjectListClient({ initialProjects, canViewSecurity, teams = [] }: Props) {
   const router = useRouter();
   const { t: pt } = usePanelsT();
   const { data: session } = useSession();
   const isAdmin = (session?.user as { role?: string } | undefined)?.role === 'admin';
-  const [isPending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
+  const [creating, setCreating] = useState(false);
   const [projects, setProjects] = useState(initialProjects);
   const [showWizard, setShowWizard] = useState(false);
   const [showUserMenu, setShowUserMenu] = useState(false);
@@ -159,13 +193,23 @@ export default function ProjectListClient({ initialProjects, canViewSecurity }: 
     return () => document.removeEventListener('mousedown', handleClick);
   }, [showUserMenu]);
 
-  const doCreate = (name: string, description: string, nodes?: ReturnType<typeof generateDiagram>['nodes'], edges?: ReturnType<typeof generateDiagram>['edges'], craClass?: WizardAnswers['craClass']) => {
+  const doCreate = (
+    name: string,
+    description: string,
+    teamId?: string,
+    nodes?: ReturnType<typeof generateDiagram>['nodes'],
+    edges?: ReturnType<typeof generateDiagram>['edges'],
+    craClass?: WizardAnswers['craClass'],
+    operatingProfile?: OperatingProfile,
+  ) => {
+    setCreating(true);
     startTransition(async () => {
       try {
-        const project = await createProject(name, description || undefined, undefined, nodes, edges, craClass);
+        const project = await createProject(name, description || undefined, teamId, nodes, edges, craClass, operatingProfile);
         router.push(`/diagram/${(project as unknown as { diagrams?: { id: string }[] }).diagrams?.[0]?.id ?? ''}`);
         router.refresh();
       } catch (err) {
+        setCreating(false);
         setError(err instanceof Error ? err.message : 'Failed to create project');
       }
     });
@@ -174,13 +218,39 @@ export default function ProjectListClient({ initialProjects, canViewSecurity }: 
   const handleWizardComplete = (answers: WizardAnswers) => {
     const { nodes, edges } = generateDiagram(answers);
     setShowWizard(false);
-    // Wizard projects start with drafted threats/assets to confirm
-    doCreate(answers.projectName, answers.projectDescription, addGuidedFacts(addGuidedDraft(nodes, answers.systemType), edges), edges, answers.craClass);
+    // Wizard projects start with drafted threats/assets to confirm, tailored to the chosen protection zone
+    doCreate(
+      answers.projectName,
+      answers.projectDescription,
+      answers.teamId,
+      addGuidedFacts(addGuidedDraft(nodes, answers.systemType, answers.operatingProfile), edges, answers.operatingProfile),
+      edges,
+      answers.craClass,
+      answers.operatingProfile,
+    );
   };
 
-  const handleWizardSkip = (name: string, description: string) => {
+  const handleWizardSkip = (name: string, description: string, teamId?: string, operatingProfile?: OperatingProfile) => {
     setShowWizard(false);
-    doCreate(name, description);
+    doCreate(name, description, teamId, [], [], undefined, operatingProfile);
+  };
+
+  const handleAssignTeam = (projectId: string, teamId: string | null) => {
+    setError(null);
+    startTransition(async () => {
+      try {
+        const res = await assignProjectTeam(projectId, teamId);
+        setProjects((list) =>
+          list.map((p) =>
+            p.id === projectId
+              ? { ...p, team: res.teamId && res.teamName ? { id: res.teamId, name: res.teamName } : null }
+              : p,
+          ),
+        );
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to assign team');
+      }
+    });
   };
 
   const handleDelete = (id: string, e: React.MouseEvent) => {
@@ -208,6 +278,7 @@ export default function ProjectListClient({ initialProjects, canViewSecurity }: 
     <div className="min-h-screen bg-[#faf9f7]">
       {showWizard && (
         <SetupWizard
+          teams={teams}
           onComplete={handleWizardComplete}
           onSkip={handleWizardSkip}
           onCancel={() => setShowWizard(false)}
@@ -285,7 +356,7 @@ export default function ProjectListClient({ initialProjects, canViewSecurity }: 
       </header>
 
       <main className="mx-auto max-w-5xl px-6 py-8">
-        {isPending && (
+        {creating && (
           <div className="mb-6 flex items-center gap-3 rounded-xl border border-[#e5e1d8] bg-white px-5 py-4 text-sm text-[#6b6460]">
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#1e293b] border-t-transparent" />
             Creating project…
@@ -297,6 +368,8 @@ export default function ProjectListClient({ initialProjects, canViewSecurity }: 
             <AlertCircle size={16} />{error}
           </div>
         )}
+
+        {portfolio && <OrganisationStrip stations={portfolio.org} />}
 
         {projects.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
@@ -311,7 +384,6 @@ export default function ProjectListClient({ initialProjects, canViewSecurity }: 
           </div>
         ) : (
           <>
-            {portfolio && <OrganisationStrip stations={portfolio.org} />}
             <div className="mb-4 flex justify-end">
               <div className="inline-flex rounded-lg border border-[#e5e1d8] bg-white p-0.5">
                 {([['cards', ptf.cards, LayoutGrid], ['table', ptf.table, Table2]] as const).map(([k, text, Icon]) => (
@@ -328,15 +400,25 @@ export default function ProjectListClient({ initialProjects, canViewSecurity }: 
               />
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {projects.map((project) => (
-                  <ProjectCard
-                    key={project.id}
-                    project={project}
-                    status={portfolio?.rows.find((r) => r.projectId === project.id)}
-                    onOpen={() => openProject(project)}
-                    onDelete={(e) => handleDelete(project.id, e)}
-                  />
-                ))}
+                {projects.map((project) => {
+                  const currentUserId = (session?.user as { id?: string } | undefined)?.id;
+                  const isOwner = !!currentUserId && project.ownerId === currentUserId;
+                  const inProjectTeam = !!project.team?.id && teams.some((tm) => tm.id === project.team?.id);
+                  const canEditTeam = inProjectTeam || (!project.team?.id && isOwner);
+                  return (
+                    <ProjectCard
+                      key={project.id}
+                      project={project}
+                      status={portfolio?.rows.find((r) => r.projectId === project.id)}
+                      teams={teams}
+                      canEditTeam={canEditTeam}
+                      canMakePersonal={isOwner || isAdmin}
+                      onAssignTeam={(teamId) => handleAssignTeam(project.id, teamId)}
+                      onOpen={() => openProject(project)}
+                      onDelete={(e) => handleDelete(project.id, e)}
+                    />
+                  );
+                })}
               </div>
             )}
           </>

@@ -1,4 +1,5 @@
-import type { DiagramNode, DiagramEdge } from '@/types';
+import type { BoundaryType as CanvasBoundaryType, DiagramNode, DiagramEdge } from '@/types';
+import type { OperatingProfile } from '@/lib/protectionProfile';
 
 export type SystemType = 'iot' | 'vehicle' | 'industrial' | 'web';
 export type ConnectionType = 'wifi' | 'bluetooth' | 'cellular' | 'lan' | 'mqtt' | 'obd';
@@ -8,7 +9,9 @@ export type BoundaryType = 'external' | 'maintenance' | 'thirdparty';
 export interface WizardAnswers {
   projectName: string;
   projectDescription: string;
+  teamId?: string;
   systemType: SystemType;
+  operatingProfile?: OperatingProfile;
   connections: ConnectionType[];
   storage: StorageType;
   boundaries: BoundaryType[];
@@ -130,6 +133,12 @@ export function generateDiagram(answers: WizardAnswers): { nodes: DiagramNode[];
   const maxX = Math.max(...allX) + 180;
   const maxY = Math.max(...allY) + 120;
 
+  const outerBoundaryType: CanvasBoundaryType =
+    answers.operatingProfile?.preset === 'protected_ot' ? 'physical-zone' :
+    answers.operatingProfile?.preset === 'closed_corporate' ? 'network-segment' :
+    answers.operatingProfile?.preset === 'internet_exposed' ? 'cloud-zone' :
+    'trust-zone';
+
   nodes.unshift({
     id: 'w-boundary',
     type: 'boundary',
@@ -138,7 +147,7 @@ export function generateDiagram(answers: WizardAnswers): { nodes: DiagramNode[];
     zIndex: -1,
     data: {
       label: answers.projectName,
-      boundaryType: 'trust-zone',
+      boundaryType: outerBoundaryType,
       description: `System boundary: ${answers.projectName}`,
     },
   });

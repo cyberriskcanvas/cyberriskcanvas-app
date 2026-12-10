@@ -1,8 +1,11 @@
 import { memo, useState, useRef, useCallback, useEffect } from 'react';
 import { NodeResizer, type NodeProps, type Node } from '@xyflow/react';
+import { Shield } from 'lucide-react';
 import { cn } from '@/utils/cn';
 import type { NodeData, BoundaryType } from '@/types';
 import { useDiagramStore } from '@/store/diagramStore';
+import { profileLikelihood, sanitizeZoneOverride } from '@/lib/protectionProfile';
+import { useProtectionProfileT } from '@/i18n/protectionProfile';
 
 const BOUNDARY_STYLES: Record<string, { border: string; bg: string; label: string; dot: string }> = {
   'trust-zone':      { border: 'border-red-400',    bg: 'bg-red-50/40',    label: 'Trust Zone',      dot: 'bg-red-400' },
@@ -14,8 +17,10 @@ const BOUNDARY_STYLES: Record<string, { border: string; bg: string; label: strin
 
 function BoundaryNode({ data, selected, id }: NodeProps<Node<NodeData>>) {
   const { updateNodeData } = useDiagramStore();
+  const { t: pt } = useProtectionProfileT();
   const bt: BoundaryType = (data.boundaryType as BoundaryType) ?? 'logical-zone';
   const style = BOUNDARY_STYLES[bt] ?? BOUNDARY_STYLES['logical-zone'];
+  const zoneOverride = sanitizeZoneOverride(data.zoneProfile);
   const [editing, setEditing] = useState(false);
   const [editLabel, setEditLabel] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -79,6 +84,12 @@ function BoundaryNode({ data, selected, id }: NodeProps<Node<NodeData>>) {
               title="Doppelklick zum Umbenennen"
             >
               {data.label ? String(data.label) : style.label}
+            </span>
+          )}
+          {zoneOverride && (
+            <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-[#e5e1d8] bg-white/85 px-2 py-0.5 text-[10px] font-semibold text-[#3d3a36]">
+              <Shield size={10} />
+              {pt.presets[zoneOverride.preset].title} · L={profileLikelihood(zoneOverride.bsiEnvironment)}
             </span>
           )}
         </div>

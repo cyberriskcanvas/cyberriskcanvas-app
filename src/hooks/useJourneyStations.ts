@@ -13,7 +13,7 @@ export function useJourneyStations() {
   const dismissed = useJourneyStore((s) => s.dismissed);
   const modelOpen = useMemo(() => {
     const decided = new Set(Object.keys(data?.checklist ?? {}));
-    return applyDismissals(checkModel({ nodes, edges, decidedRequirements: decided }), dismissed).open;
+    return applyDismissals(checkModel({ nodes, edges, decidedRequirements: decided, operatingProfile: data?.operatingProfile ?? null }), dismissed).open;
   }, [nodes, edges, dismissed, data]);
   const stations = useMemo(
     () => (data ? deriveJourney({ nodes, ciLatest: ci?.latest ?? null, gateReasons: ci?.reasons ?? null, data, modelFindings: modelOpen }) : []),

@@ -28,6 +28,8 @@ import { ThreatsBreakdown } from '@/components/Dashboard/ThreatsBreakdown';
 import { ComplianceOverview } from '@/components/Dashboard/ComplianceOverview';
 import { MeasuresProgress } from '@/components/Dashboard/MeasuresProgress';
 import { TraceabilityMatrix } from '@/components/Dashboard/TraceabilityMatrix';
+import { VersionComparisonPanel } from '@/components/Versioning/VersionComparisonPanel';
+import { useVersionComparisonT } from '@/i18n/versionComparison';
 import type { CiLatest } from '@/lib/ciTestStatus';
 import type { ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 import { NextSteps } from '@/components/Dashboard/NextSteps';
@@ -38,7 +40,7 @@ import { SecurityTxtModal } from '@/components/Compliance/SecurityTxtModal';
 import { useProjectStore } from '@/store/projectStore';
 import type { DiagramNode, DiagramEdge } from '@/types';
 
-const TABS = ['overview', 'risks', 'compliance', 'sdl_checklist', 'measures'] as const;
+const TABS = ['overview', 'risks', 'compliance', 'sdl_checklist', 'measures', 'compare'] as const;
 
 type TabId = typeof TABS[number];
 
@@ -68,6 +70,7 @@ interface Props {
 
 export default function DashboardClient({ diagramId, projectId, diagramName, initialNodes, ciLatest, requirements, iec62443, craChecklist, operatingProfile, initialEdges, modelDismissed, annexVii, lockState }: Props) {
   const { t: pt } = usePanelsT();
+  const comparisonT = useVersionComparisonT();
   const [nodes] = useState<DiagramNode[]>(initialNodes as DiagramNode[]);
   const [exporting, setExporting] = useState<'pdf' | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -257,7 +260,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
             </div>
           </div>
 
-          <div className="flex gap-1 -mb-px">
+          <div className="flex gap-1 -mb-px overflow-x-auto whitespace-nowrap">
             {TABS.map(tab => (
               <button
                 key={tab}
@@ -268,7 +271,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
                     : 'border-transparent text-[#6b6460] hover:text-[#1a1917] hover:border-[#c8c0b0]'
                 }`}
               >
-                {pt.reports.tabs[tab]}
+                {tab === 'compare' ? comparisonT.title : pt.reports.tabs[tab]}
               </button>
             ))}
           </div>
@@ -312,6 +315,8 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
         {validTab === 'measures' && (
           <MeasuresProgress measures={summary.measures} />
         )}
+
+        {validTab === 'compare' && <VersionComparisonPanel key={projectId} projectId={projectId} />}
       </main>
 
       <SecurityTxtModal

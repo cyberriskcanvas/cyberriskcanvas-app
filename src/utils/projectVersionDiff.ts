@@ -1,0 +1,281 @@
+import type { DiagramEdge, DiagramNode, Risk } from '@/types';
+import { zonesOf } from './modelCheck';
+import { requirementCode, type ProductSecurityRequirement } from './productSecurityRequirements';
+
+export const changeCategories = ['components', 'connections', 'threats', 'risks', 'measures', 'tests', 'requirements', 'sbom'] as const;
+export type ChangeCategory = (typeof changeCategories)[number];
+export const changeKinds = ['added', 'removed', 'modified'] as const;
+export type ChangeKind = (typeof changeKinds)[number];
+export type ReviewReason = 'environment' | 'connections' | 'assessment';
+
+export interface VersionDiagram {
+  id: string;
+  name: string;
+  nodes: DiagramNode[];
+  edges: DiagramEdge[];
+}
+
+type Package = { name: string; version: string | null; purl: string | null; licenses: string[]; direct: boolean | null };
+export interface VersionSide {
+  /** null means the historical version has no stored architecture snapshot. */
+  diagrams: VersionDiagram[] | null;
+  requirements: ProductSecurityRequirement[];
+  sboms: { part: string; components: Package[] }[];
+}
+
+interface Entity {
+  id: string;
+  label: string;
+  location?: string;
+  fields: Record<string, unknown>;
+}
+
+export interface VersionChange {
+  id: string;
+  category: ChangeCategory;
+  kind: ChangeKind;
+  label: string;
+  location?: string;
+  fields: { name: string; before: string; after: string }[];
+}
+
+type ReviewCandidate = {
+  id: string;
+  label: string;
+  location: string;
+  existingDecision: boolean;
+  context: unknown;
+  connections: unknown;
+  assessment: unknown;
+};
+
+function stable(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stable).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value).filter(([, entry]) => entry !== undefined).sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, entry]) => `${JSON.stringify(key)}:${stable(entry)}`).join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+const same = (left: unknown, right: unknown) => stable(left) === stable(right);
+const key = (...parts: string[]) => JSON.stringify(parts);
+const sortedIds = (ids?: string[]) => [...new Set(ids ?? [])].sort();
+
+function display(value: unknown): string {
+  if (value === undefined || value === null || value === '') return '';
+  const content = typeof value === 'object' ? stable(value) : String(value);
+  return content.length > 240 ? `${content.slice(0, 237)}…` : content;
+}
+
+function compareEntities(category: ChangeCategory, before: Entity[], after: Entity[]): VersionChange[] {
+  const left = new Map(before.map((entity) => [entity.id, entity]));
+  const right = new Map(after.map((entity) => [entity.id, entity]));
+  const changes: VersionChange[] = [];
+  for (const id of new Set([...left.keys(), ...right.keys()])) {
+    const old = left.get(id);
+    const current = right.get(id);
+    const visible = current ?? old;
+    if (!visible) continue;
+    const base = { id, category, label: visible.label, location: visible.location };
+    if (!old || !current) {
+      const fields = Object.keys(visible.fields).map((name) => ({
+        name, before: display(old?.fields[name]), after: display(current?.fields[name]),
+      })).filter(({ before, after }) => before || after);
+      changes.push({ ...base, kind: current ? 'added' : 'removed', fields });
+      continue;
+    }
+    const fields = [...new Set([...Object.keys(old.fields), ...Object.keys(current.fields)])]
+      .filter((name) => !same(old.fields[name], current.fields[name]))
+      .map((name) => ({ name, before: display(old.fields[name]), after: display(current.fields[name]) }));
+    if (fields.length) changes.push({ ...base, kind: 'modified', fields });
+  }
+  return changes.sort((a, b) => a.label.localeCompare(b.label) || (a.location ?? '').localeCompare(b.location ?? '') || a.id.localeCompare(b.id));
+}
+
+function riskRating(risk?: Pick<Risk, 'likelihood' | 'impact'>): string | undefined {
+  return risk ? `${risk.likelihood} × ${risk.impact} = ${risk.likelihood * risk.impact}` : undefined;
+}
+
+function connectionFields(edge: DiagramEdge) {
+  return {
+    source: edge.source, target: edge.target, label: edge.label,
+    protocol: edge.data?.protocol, port: edge.data?.port, encrypted: edge.data?.encrypted,
+    description: edge.data?.description,
+  };
+}
+
+function protectionProfile(node?: DiagramNode) {
+  const profile = node?.data.zoneProfile;
+  return profile && { ...profile, assumptions: sortedIds(profile.assumptions) };
+}
+
+function diagramEntities(diagrams: VersionDiagram[]) {
+  const components: Entity[] = [];
+  const connections: Entity[] = [];
+  const threats: Entity[] = [];
+  const risks: Entity[] = [];
+  const measures: Entity[] = [];
+  const tests: Entity[] = [];
+  const review: ReviewCandidate[] = [];
+
+  for (const diagram of diagrams) {
+    const nodes = diagram.nodes.filter((node) => node.type !== 'note');
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const zones = zonesOf(nodes);
+    const linksByNode = new Map<string, { id: string; context: unknown }[]>();
+    for (const edge of diagram.edges) {
+      const source = byId.get(edge.source);
+      const target = byId.get(edge.target);
+      if (!source || !target) continue;
+      const fields = connectionFields(edge);
+      const { source: sourceId, target: targetId, protocol, port, encrypted } = fields;
+      const linkContext = { sourceId, targetId, protocol, port, encrypted, sourceZone: zones.get(sourceId), targetZone: zones.get(targetId) };
+      for (const nodeId of new Set([edge.source, edge.target])) {
+        const links = linksByNode.get(nodeId) ?? [];
+        links.push({ id: edge.id, context: linkContext });
+        linksByNode.set(nodeId, links);
+      }
+      connections.push({
+        id: key(diagram.id, edge.id), label: `${source.data.label} → ${target.data.label}`, location: diagram.name,
+        fields: {
+          ...fields,
+          source: { id: source.id, name: source.data.label },
+          target: { id: target.id, name: target.data.label },
+        },
+      });
+    }
+    for (const node of nodes) {
+      const { data } = node;
+      const zoneId = zones.get(node.id);
+      const zone = zoneId ? byId.get(zoneId) : undefined;
+      const location = `${diagram.name} · ${data.label}`;
+      const context = {
+        zone: zoneId ?? null, protection: protectionProfile(zone),
+        exposure: data.exposure, authentication: data.authentication, scope: data.scope, personalData: data.personalData,
+        version: data.version, artifactHash: data.deployableHashSha512,
+      };
+      components.push({
+        id: key(diagram.id, node.id), label: data.label, location: diagram.name,
+        fields: {
+          ...context, zone: zone ? { id: zone.id, name: zone.data.label } : null,
+          label: data.label, kind: node.type, componentType: data.componentType ?? data.boundaryType,
+          description: data.description, securityLevel: data.securityLevel,
+          protection: protectionProfile(node) ?? context.protection,
+        },
+      });
+      const confirmed = (data.threats ?? []).filter((threat) => !threat.draft);
+      const threatNames = new Map(confirmed.map((threat) => [threat.id, threat.name]));
+      for (const threat of confirmed) {
+        const { id, name, stride, description, cweId } = threat;
+        threats.push({ id: key(diagram.id, node.id, id), label: name, location, fields: { label: name, stride, description, cweId } });
+      }
+      for (const risk of data.risks ?? []) {
+        const id = key(diagram.id, node.id, risk.id);
+        const label = threatNames.get(risk.threatId) ?? risk.id;
+        const fields = {
+          initialRating: riskRating(risk), residualRating: riskRating(risk.residualRisk),
+          residualRationale: risk.residualRisk?.rationale, status: risk.status, mitigation: risk.mitigation,
+          acceptance: risk.acceptanceReason, acceptedBy: risk.acceptedBy, protectionAcceptance: risk.acceptedByProfile,
+          threat: risk.threatId, bsiEnvironment: risk.bsiEnvironment,
+        };
+        risks.push({ id, label, location, fields });
+        review.push({
+          id, label, location, context,
+          existingDecision: !!(risk.acceptedBy || risk.acceptedByProfile || risk.residualRisk),
+          connections: (linksByNode.get(node.id) ?? []).sort((a, b) => a.id.localeCompare(b.id)),
+          assessment: [fields.initialRating, fields.residualRating, fields.threat, fields.bsiEnvironment],
+        });
+      }
+      for (const measure of data.measures ?? []) {
+        measures.push({
+          id: key(diagram.id, node.id, measure.id), label: measure.title, location,
+          fields: {
+            label: measure.title, description: measure.description, status: measure.status, owner: measure.owner, dueDate: measure.dueDate,
+            risk: measure.riskId, tests: sortedIds(measure.securityTestIds), requirements: sortedIds(measure.securityRequirementIds),
+            evidence: {
+              link: measure.evidenceLink,
+              files: [...(measure.evidenceFiles ?? [])].sort((a, b) => a.id.localeCompare(b.id)),
+            },
+            acceptance: measure.acceptanceReason, acceptedBy: measure.acceptedBy,
+          },
+        });
+      }
+      for (const test of data.securityTests ?? []) {
+        tests.push({
+          id: key(diagram.id, node.id, test.id), label: test.title, location,
+          fields: {
+            label: test.title, status: test.ciSource ? undefined : test.status, ciSource: test.ciSource,
+            steps: test.testSteps, precondition: test.precondition, expectedResult: test.expectedResult,
+          },
+        });
+      }
+    }
+  }
+  return { components, connections, threats, risks, measures, tests, review };
+}
+
+function requirementEntities(requirements: ProductSecurityRequirement[]): Entity[] {
+  return requirements.map(({ id, number, title, rationale, acceptanceCriteria, references, archived }) => ({
+    id, label: `${requirementCode(number)} · ${title}`, fields: { label: title, rationale, acceptanceCriteria, references, archived },
+  }));
+}
+
+/** Match package families within a part. Versions of one package may coexist. */
+function sbomEntities(sboms: VersionSide['sboms'], comparableParts: Set<string>): Entity[] {
+  const entries = new Map<string, { name: string; part: string; versions: Set<string>; licenses: Set<string>; direct: Set<string> }>();
+  for (const { part, components } of sboms) {
+    if (!comparableParts.has(part)) continue;
+    for (const component of components) {
+      const parsed = component.purl?.match(/^([^?#]+)(.*)$/);
+      const purlVersion = parsed?.[1].match(/@([^/]+)$/)?.[1];
+      const family = parsed ? parsed[1].replace(/@[^/]+$/, '') + parsed[2] : component.name;
+      const id = key(part, parsed ? 'purl' : 'name', family);
+      const entry = entries.get(id) ?? { name: component.name, part, versions: new Set<string>(), licenses: new Set<string>(), direct: new Set<string>() };
+      entry.versions.add(component.version || purlVersion || '—');
+      component.licenses.forEach((license) => entry.licenses.add(license));
+      entry.direct.add(component.direct === null ? '?' : String(component.direct));
+      entries.set(id, entry);
+    }
+  }
+  return [...entries].map(([id, entry]) => ({
+    id, label: entry.name, location: entry.part,
+    fields: { versions: [...entry.versions].sort().join(', '), licenses: [...entry.licenses].sort().join(', '), direct: [...entry.direct].sort().join(', ') },
+  }));
+}
+
+export function compareVersionSnapshots(before: VersionSide, after: VersionSide) {
+  const changes = compareEntities('requirements', requirementEntities(before.requirements), requirementEntities(after.requirements));
+  const review: { id: string; label: string; location: string; reasons: ReviewReason[] }[] = [];
+  if (before.diagrams && after.diagrams) {
+    const old = diagramEntities(before.diagrams);
+    const current = diagramEntities(after.diagrams);
+    for (const category of ['components', 'connections', 'threats', 'risks', 'measures', 'tests'] as const) {
+      changes.push(...compareEntities(category, old[category], current[category]));
+    }
+    const previous = new Map(old.review.map((item) => [item.id, item]));
+    for (const { id, label, location, context, connections, assessment } of current.review) {
+      const prior = previous.get(id);
+      if (!prior?.existingDecision) continue;
+      const reasons: ReviewReason[] = [];
+      if (!same(prior.context, context)) reasons.push('environment');
+      if (!same(prior.connections, connections)) reasons.push('connections');
+      if (!same(prior.assessment, assessment)) reasons.push('assessment');
+      if (reasons.length) review.push({ id, label, location, reasons });
+    }
+  }
+  const baseParts = new Set(before.sboms.map((sbom) => sbom.part));
+  const targetParts = new Set(after.sboms.map((sbom) => sbom.part));
+  const common = new Set([...baseParts].filter((part) => targetParts.has(part)));
+  changes.push(...compareEntities('sbom', sbomEntities(before.sboms, common), sbomEntities(after.sboms, common)));
+
+  return {
+    changes, review,
+    missingArchitecture: before.diagrams === null || after.diagrams === null,
+    sbomBaseOnly: [...baseParts].filter((part) => !targetParts.has(part)).sort(),
+    sbomTargetOnly: [...targetParts].filter((part) => !baseParts.has(part)).sort(),
+    sbomCompared: common.size > 0,
+  };
+}
+
+export type VersionComparison = ReturnType<typeof compareVersionSnapshots>;

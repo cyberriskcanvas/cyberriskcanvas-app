@@ -10,12 +10,13 @@ export async function readReleaseDiagrams(projectId: string) {
   // A buffer removed by a completed flush is already in PostgreSQL by the time we read it here.
   const diagrams = await prisma.diagram.findMany({
     where: { ...where, id: { in: ids } },
-    select: { id: true, nodes: true, edges: true, viewport: true },
+    select: { id: true, name: true, nodes: true, edges: true, viewport: true },
   });
   return diagrams.map((diagram) => {
     const patch = pending.get(diagram.id);
     return {
       id: diagram.id,
+      name: patch?.name ?? diagram.name,
       nodes: patch?.nodes ?? diagram.nodes,
       edges: patch?.edges ?? diagram.edges,
       viewport: patch?.viewport ?? diagram.viewport,

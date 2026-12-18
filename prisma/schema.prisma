@@ -192,6 +192,8 @@ model ProjectVersion {
   frozenAt     DateTime?
   frozenByName String?
   createdAt    DateTime  @default(now())
+  // Product security requirements are copied forward when this version is frozen.
+  securityRequirements Json @default("[]")
 
   sboms           ProjectSbom[]
   vulnerabilities ProjectVulnerability[]

@@ -6,6 +6,7 @@ import { assertProjectAccess, assertProjectWriteAccess } from '@/lib/access';
 import { audit } from '@/lib/audit';
 import { freezeActiveVersion } from '@/lib/freeze';
 import { revalidatePath } from 'next/cache';
+import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -16,7 +17,7 @@ export async function getActiveVersion(projectId: string) {
   return prisma.projectVersion.findFirst({
     where: { projectId, status: 'active' },
     orderBy: { number: 'desc' },
-    select: { id: true, number: true, status: true, label: true, frozenAt: true, frozenByName: true, createdAt: true },
+    select: { id: true, number: true, status: true, label: true, frozenAt: true, frozenByName: true, createdAt: true, securityRequirements: true },
   });
 }
 
@@ -98,6 +99,9 @@ export async function freezeVersion(projectId: string, label: string) {
   });
 
   revalidatePath('/');
-  return { ok: true, frozenVersionId, newVersionId: nextVersion.id, newVersionNumber: nextVersion.number };
+  return {
+    ok: true, frozenVersionId, newVersionId: nextVersion.id, newVersionNumber: nextVersion.number,
+    requirements: readSecurityRequirements(nextVersion.securityRequirements),
+  };
 }
 

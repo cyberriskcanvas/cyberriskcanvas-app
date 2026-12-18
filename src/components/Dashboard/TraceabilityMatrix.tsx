@@ -5,6 +5,8 @@ import { cn } from '@/utils/cn';
 import type { TraceabilityRow } from '@/utils/aggregateDiagram';
 import { useT } from '@/hooks/useT';
 import { useVerificationT } from '@/i18n/verification';
+import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
+import { requirementCode } from '@/utils/productSecurityRequirements';
 
 const RISK_LEVEL_COLORS: Record<string, string> = {
   critical: 'bg-red-100 text-red-700',
@@ -19,6 +21,7 @@ export function TraceabilityMatrix({ rows, projectId }: { rows: TraceabilityRow[
   const t = useT();
   const tm = t.traceability;
   const verificationT = useVerificationT();
+  const requirementT = useSecurityRequirementsT();
 
   const complete = rows.filter((r) => r.complete).length;
   const total = rows.length;
@@ -61,6 +64,7 @@ export function TraceabilityMatrix({ rows, projectId }: { rows: TraceabilityRow[
                   <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{tm.component}</th>
                   <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{tm.threat}</th>
                   <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{tm.riskLevel}</th>
+                  <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{requirementT.title}</th>
                   <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{tm.measure}</th>
                   <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{tm.resolution}</th>
                   <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{verificationT.title}</th>
@@ -95,6 +99,19 @@ export function TraceabilityMatrix({ rows, projectId }: { rows: TraceabilityRow[
                       ) : (
                         <span className="text-[#c8c0b0]">-</span>
                       )}
+                    </td>
+
+                    <td className="py-2.5 px-2">
+                      {row.requirements.length ? (
+                        <ul className="space-y-0.5">
+                          {row.requirements.map(({ id, requirement }) => (
+                            <li key={id} className={cn(!requirement && 'text-amber-800')}>
+                              {requirement ? `${requirementCode(requirement.number)} · ${requirement.title}` : requirementT.missing}
+                              {requirement?.archived && <> · {requirementT.archived}</>}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : '—'}
                     </td>
 
                     {/* Measure title */}

@@ -11,6 +11,7 @@ import { generateStatementOfApplicability } from '@/data/tr03183h';
 import { BRAND, MM, PAGE_WIDTH, WHITE, dataTable, downloadPdf, note, pdfDocument, section, type Cell } from './pdf';
 import { calcRiskLevel } from './riskAssessment';
 import { verificationEnglish } from '@/i18n/verification';
+import { requirementCode, type ProductSecurityRequirement } from './productSecurityRequirements';
 
 export interface PdfMethod {
   /** The project is also assessed against IEC 62443: scores, the IEC page and the SL column are part of the report. */
@@ -43,6 +44,7 @@ export async function exportPdf(
   modelCheck?: PdfModelCheck,
   annexVii?: AnnexViiRow[],
   operatingProfile?: OperatingProfile | null,
+  requirements: ProductSecurityRequirement[] = [],
 ): Promise<void> {
   const iec = method?.iec62443 === true;
   const date = new Date().toLocaleDateString('en', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -166,6 +168,18 @@ export async function exportPdf(
         ),
   ];
 
+  const requirementRegister: Content[] = requirements.length ? [
+    ...heading('Product Security Requirements'),
+    dataTable(
+      ['ID', 'Requirement', 'Rationale', 'Acceptance Criteria', 'References', 'Status'],
+      requirements.map((requirement) => [
+        requirementCode(requirement.number), requirement.title, requirement.rationale || '-',
+        requirement.acceptanceCriteria, requirement.references || '-', requirement.archived ? 'Archived' : 'Active',
+      ]),
+      { fontSize: 7.5, widths: { 0: 38, 3: 145, 5: 31 } },
+    ),
+  ] : [];
+
   const measures: Content[] = [
     ...heading('Security Measures'),
     summary.measures.length === 0
@@ -184,7 +198,10 @@ export async function exportPdf(
       : dataTable(
           ['Component', 'Threat', 'Risk Level', 'Measure', 'Evidence / Accepted By', 'Verification', 'Complete'],
           summary.traceabilityRows.map((r): Cell[] => [
-            r.componentLabel, r.threatName, r.riskLevel.toUpperCase(), r.measureTitle,
+            r.componentLabel, r.threatName, r.riskLevel.toUpperCase(),
+            [r.measureTitle, ...r.requirements.map(({ requirement }) => requirement
+              ? `${requirementCode(requirement.number)}${requirement.archived ? ' (archived)' : ''}`
+              : 'Unknown requirement')].join('\n'),
             r.riskAccepted ? `Risk accepted by ${r.acceptedBy ?? '-'}` : evidenceSummary(r),
             [
               verificationEnglish.statuses[r.verification.status],
@@ -266,7 +283,7 @@ export async function exportPdf(
   }
 
   const definition = pdfDocument(
-    [...cover, ...envSection, ...components, ...threats, ...risks, ...iecSection, ...cra, ...measures, ...traceability, ...assets, ...soa, ...annex, ...archCheck],
+    [...cover, ...envSection, ...components, ...threats, ...risks, ...iecSection, ...cra, ...requirementRegister, ...measures, ...traceability, ...assets, ...soa, ...annex, ...archCheck],
     {
       pageMargins: [40, 56, 40, 40],
       defaultStyle: { font: 'Roboto', fontSize: 10, color: '#111827' },

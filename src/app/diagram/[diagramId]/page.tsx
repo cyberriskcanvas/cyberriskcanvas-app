@@ -6,6 +6,7 @@ import { getDiagram } from '@/actions/diagrams';
 import { getActiveVersion } from '@/actions/baselines';
 import { getProjectNotes, getIec62443, getOperatingProfile } from '@/actions/projects';
 import DiagramEditorClient from '@/components/DiagramEditor/DiagramEditorClient';
+import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
 
 interface Props {
   params: Promise<{ diagramId: string }>;
@@ -40,6 +41,7 @@ export default async function DiagramEditorPage({ params }: Props) {
       iec62443={iec62443}
       operatingProfile={operatingProfile}
       canEdit={canEdit}
+      initialRequirements={readSecurityRequirements(activeVersion?.securityRequirements)}
       diagram={{
         id: diagram.id,
         name: diagram.project.name || diagram.name,

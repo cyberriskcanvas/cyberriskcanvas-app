@@ -8,7 +8,7 @@ export type ComponentEditTarget = { diagramId: string; versionId: string; compon
 
 export async function editActiveComponent<T>(
   target: ComponentEditTarget,
-  edit: (data: NodeData, user: User) => { result: T; patch?: Partial<NodeData> },
+  edit: (data: NodeData, user: User, securityRequirements: unknown) => { result: T; patch?: Partial<NodeData> },
 ): Promise<T | { status: 'missing' | 'version-changed' }> {
   const session = await requireSession();
   await assertDiagramWriteAccess(target.diagramId, session.user.id);
@@ -20,7 +20,7 @@ export async function editActiveComponent<T>(
     });
     const active = await tx.projectVersion.findFirst({
       where: { id: target.versionId, projectId: diagram.projectId, status: 'active' },
-      select: { id: true },
+      select: { securityRequirements: true },
     });
     if (!active) return { status: 'version-changed' };
 
@@ -30,7 +30,7 @@ export async function editActiveComponent<T>(
     const component = nodes.find((node) => node.id === target.componentId);
     if (!component) return { status: 'missing' };
 
-    const { result, patch } = edit(component.data, session.user);
+    const { result, patch } = edit(component.data, session.user, active.securityRequirements);
     if (patch) {
       const updated = nodes.map((node) => node === component ? { ...node, data: { ...node.data, ...patch } } : node);
       await bufferDiagram(target.diagramId, { nodes: updated }, session.user.id, tx, { strict: true });

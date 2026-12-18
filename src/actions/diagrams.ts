@@ -5,7 +5,7 @@ import { bufferDiagram, discardDiagramBuffer, readBufferedDiagramPatches, withDi
 import { assertDiagramAccess, assertDiagramWriteAccess, assertProjectWriteAccess } from '@/lib/access';
 import { prisma } from '@/lib/db';
 import type { DiagramNode } from '@/types';
-import { preserveTestState } from '@/utils/measureVerification';
+import { preserveTraceabilityState } from '@/utils/measureVerification';
 
 export async function getDiagram(id: string) {
   const session = await requireSession();
@@ -53,7 +53,7 @@ export async function saveDiagram(
       const pending = (await readBufferedDiagramPatches([id])).get(id);
       const saved = await tx.diagram.findUniqueOrThrow({ where: { id }, select: { nodes: true } });
       const current = pending?.nodes ?? saved.nodes;
-      if (Array.isArray(current)) patch.nodes = preserveTestState(incoming, current as unknown as DiagramNode[]);
+      if (Array.isArray(current)) patch.nodes = preserveTraceabilityState(incoming, current as unknown as DiagramNode[]);
       await bufferDiagram(id, patch, session.user.id, tx, { strict: true });
     });
   } else {

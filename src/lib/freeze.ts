@@ -25,11 +25,12 @@ export async function freezeActiveVersion(opts: {
 
   const diagrams = opts.releaseDiagrams ?? await readReleaseDiagrams(projectId);
   return prisma.$transaction(async (tx) => {
-    const updated = await tx.projectVersion.updateMany({
+    const [frozen] = await tx.projectVersion.updateManyAndReturn({
       where: { id: active.id, status: 'active' },
       data: { status: 'frozen', label, frozenAt: new Date(), frozenByName },
+      select: { securityRequirements: true },
     });
-    if (updated.count !== 1) throw new ActiveVersionChanged();
+    if (!frozen) throw new ActiveVersionChanged();
     if (diagrams.length) {
       await tx.diagramVersion.createMany({
         data: diagrams.map((d) => ({
@@ -43,7 +44,9 @@ export async function freezeActiveVersion(opts: {
         })),
       });
     }
-    const next = await tx.projectVersion.create({ data: { projectId, number: active.number + 1, label: '', status: 'active' } });
+    const next = await tx.projectVersion.create({
+      data: { projectId, number: active.number + 1, label: '', status: 'active', securityRequirements: frozen.securityRequirements as object },
+    });
     return { frozenVersionId: active.id, frozenNumber: active.number, nextVersion: next };
   });
 }

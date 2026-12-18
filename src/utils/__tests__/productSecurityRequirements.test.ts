@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import type { DiagramNode } from '@/types';
+import { aggregateDiagram } from '../aggregateDiagram';
+import { nextRequirementNumber, parseRequirementDraft, readSecurityRequirements, requirementCode } from '../productSecurityRequirements';
+
+const draft = { title: ' Verify MFA ', rationale: 'Administrators manage the gateway.', acceptanceCriteria: 'MFA is enforced.', references: 'CRA ER.5', archived: false };
+const archived = { ...draft, id: 'existing-id', number: 12, revision: 3, archived: true };
+
+describe('product security requirements', () => {
+  it('validates and normalizes drafts', () => {
+    expect(parseRequirementDraft(draft)?.title).toBe('Verify MFA');
+    expect(parseRequirementDraft({ ...draft, acceptanceCriteria: ' ' })).toBeNull();
+    expect(parseRequirementDraft({ ...draft, references: 'a'.repeat(501) })).toBeNull();
+  });
+
+  it('preserves stable numbers for archived entries and reads older versions with no register', () => {
+    const catalogue = readSecurityRequirements([archived, { ...draft, number: 0 }]);
+    expect(catalogue).toMatchObject([{ id: archived.id, number: 12, archived: true }]);
+    expect(nextRequirementNumber(catalogue)).toBe(13);
+    expect(requirementCode(catalogue[0].number)).toBe('SR-012');
+    expect(readSecurityRequirements(undefined)).toEqual([]);
+    expect(nextRequirementNumber([])).toBe(1);
+  });
+
+  it('shows archived links and flags links that do not belong to the supplied catalogue', () => {
+    const node: DiagramNode = {
+      id: 'component', type: 'software', position: { x: 0, y: 0 },
+      data: { label: 'Gateway', measures: [{
+        id: 'm1', title: 'Check MFA', status: 'mitigated', securityRequirementIds: [archived.id, 'external-id', archived.id],
+      }] },
+    };
+    const result = aggregateDiagram([node], [], readSecurityRequirements([archived]));
+    expect(result.traceabilityRows[0].requirements).toMatchObject([
+      { id: archived.id, requirement: { number: 12, archived: true } },
+      { id: 'external-id', requirement: undefined },
+    ]);
+  });
+});

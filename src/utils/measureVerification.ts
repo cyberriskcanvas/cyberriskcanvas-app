@@ -28,14 +28,14 @@ export function getMeasureVerification(
   return { status: verified ? 'verified' : 'pending', tests: linked };
 }
 
-export function parseTestIds(value: unknown): string[] | null {
+export function parseLinkedIds(value: unknown): string[] | null {
   if (!Array.isArray(value) || value.length > 1000) return null;
   if (value.some((id) => typeof id !== 'string' || id.length === 0 || id.length > 200)) return null;
   return [...new Set<string>(value)].sort();
 }
 
 /** Canvas autosaves can arrive with an older copy of fields saved through scoped actions. */
-export function preserveTestState(incoming: DiagramNode[], current: DiagramNode[]): DiagramNode[] {
+export function preserveTraceabilityState(incoming: DiagramNode[], current: DiagramNode[]): DiagramNode[] {
   const byId = new Map(current.map((node) => [node.id, node]));
   return incoming.map((node) => {
     const saved = byId.get(node.id);
@@ -43,7 +43,11 @@ export function preserveTestState(incoming: DiagramNode[], current: DiagramNode[
     const savedMeasures = new Map(saved.data.measures?.map((measure) => [measure.id, measure]));
     const measures = node.data.measures?.map((measure) => {
       const savedMeasure = savedMeasures.get(measure.id);
-      return savedMeasure ? { ...measure, securityTestIds: savedMeasure.securityTestIds } : measure;
+      return savedMeasure ? {
+        ...measure,
+        securityTestIds: savedMeasure.securityTestIds,
+        securityRequirementIds: savedMeasure.securityRequirementIds,
+      } : measure;
     });
     return { ...node, data: { ...node.data, measures, securityTests: saved.data.securityTests } };
   });

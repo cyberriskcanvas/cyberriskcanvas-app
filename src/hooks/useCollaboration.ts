@@ -9,7 +9,7 @@ const CURSOR_THROTTLE_MS = 50;
 
 export function useCollaboration(diagramId: string | null) {
   const { data: session } = useSession();
-  const { addCollaborator, removeCollaborator, setCollaborators, updateCursor, setNodes, setEdges, replaceRisk, setMeasureTestIds, updateNodeData } =
+  const { addCollaborator, removeCollaborator, setCollaborators, updateCursor, setNodes, setEdges, replaceRisk, setMeasureLinks, updateNodeData } =
     useDiagramStore();
   const { screenToFlowPosition } = useReactFlow();
   const lastCursorEmit = useRef(0);
@@ -51,8 +51,10 @@ export function useCollaboration(diagramId: string | null) {
       if (useDiagramStore.getState().diagramId === diagramId) replaceRisk(componentId, risk);
     });
 
-    socket.on('measure-tests-saved', ({ componentId, measureId, testIds }: { componentId: string; measureId: string; testIds: string[] }) => {
-      if (useDiagramStore.getState().diagramId === diagramId) setMeasureTestIds(componentId, measureId, testIds);
+    socket.on('measure-links-saved', ({ componentId, measureId, testIds, requirementIds }: {
+      componentId: string; measureId: string; testIds: string[]; requirementIds: string[];
+    }) => {
+      if (useDiagramStore.getState().diagramId === diagramId) setMeasureLinks(componentId, measureId, testIds, requirementIds);
     });
 
     socket.on('security-tests-saved', ({ componentId, tests }: { componentId: string; tests: SecurityTest[] }) => {
@@ -68,11 +70,11 @@ export function useCollaboration(diagramId: string | null) {
       socket.off('nodes-changed');
       socket.off('edges-changed');
       socket.off('risk-saved');
-      socket.off('measure-tests-saved');
+      socket.off('measure-links-saved');
       socket.off('security-tests-saved');
     };
   }, [diagramId, session?.user?.id, addCollaborator, removeCollaborator, setCollaborators, updateCursor,
-    setNodes, setEdges, replaceRisk, setMeasureTestIds, updateNodeData]);
+    setNodes, setEdges, replaceRisk, setMeasureLinks, updateNodeData]);
 
   const emitCursor = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {

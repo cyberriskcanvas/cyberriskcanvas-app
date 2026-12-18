@@ -26,6 +26,7 @@ import { useProjectStore } from '@/store/projectStore';
 import type { DiagramNode, DiagramEdge } from '@/types';
 import type { AttackPath } from '@/utils/attackPaths';
 import type { OperatingProfile } from '@/lib/protectionProfile';
+import type { ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 import { PenLine, ShieldAlert, FileCheck2, FileText, ListChecks, Table2 } from 'lucide-react';
 
 import { useT } from '@/hooks/useT';
@@ -63,11 +64,12 @@ interface Props {
   iec62443: boolean;
   operatingProfile: OperatingProfile | null;
   canEdit: boolean;
+  initialRequirements: ProductSecurityRequirement[];
 }
 
 type ProjectTab = 'tasks' | 'design' | 'assessment' | 'operations' | 'documents' | 'csaf';
 
-export default function DiagramEditorClient({ diagram, user, activeVersion, iec62443, operatingProfile, canEdit }: Props) {
+export default function DiagramEditorClient({ diagram, user, activeVersion, iec62443, operatingProfile, canEdit, initialRequirements }: Props) {
   const t = useT();
   const journeyT = useJourneyT();
   const riskAssessmentT = useRiskAssessmentT();
@@ -84,6 +86,7 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
   const [highlightedPath, setHighlightedPath] = useState<AttackPath | null>(null);
   // Track current versionId for operations/CSAF tabs - updates after a successful freeze
   const [currentVersionId, setCurrentVersionId] = useState<string | null>(activeVersion?.id ?? null);
+  const [requirements, setRequirements] = useState(initialRequirements);
   const editableVersionId = canEdit && activeVersion?.status !== 'frozen' ? currentVersionId : null;
 
   const { setNodes, setEdges, setViewport, setDiagramId } = useDiagramStore();
@@ -114,6 +117,7 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
   useEffect(() => {
     setProject({ projectId: diagram.projectId, activeVersion: activeVersion ?? null });
     setCurrentVersionId(activeVersion?.id ?? null);
+    setRequirements(initialRequirements);
   }, [diagram.projectId, activeVersion?.id]);
 
   const handleCloseAttackPaths = () => {
@@ -229,7 +233,10 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
         {activeTab === 'assessment' && (
           <RiskAssessmentView
             diagramId={diagram.id}
+            projectId={diagram.projectId}
             editableVersionId={editableVersionId}
+            requirements={requirements}
+            onRequirementsChange={setRequirements}
             onOpenComponent={(componentId, tab) => {
               useDiagramStore.getState().openNodeTab(componentId, tab);
               setSkipAutoTour(true);
@@ -361,12 +368,13 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
       {showFreezeModal && (
         <FreezeModal
           projectId={diagram.projectId}
-          onSuccess={(newVersionId, newVersionNumber) => {
+          onSuccess={(newVersionId, newVersionNumber, nextRequirements) => {
             setVersionFrozen(
               { id: activeVersion?.id ?? '', number: activeVersion?.number ?? 1, status: 'frozen', label: '', frozenAt: new Date().toISOString(), frozenByName: null },
               { id: newVersionId, number: newVersionNumber, status: 'active', label: '', frozenAt: null, frozenByName: null },
             );
             setCurrentVersionId(newVersionId);
+            setRequirements(nextRequirements);
             setShowFreezeModal(false);
           }}
           onClose={() => setShowFreezeModal(false)}

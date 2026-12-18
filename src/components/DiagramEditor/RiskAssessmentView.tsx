@@ -3,49 +3,58 @@
 import { Fragment, useMemo, useState } from 'react';
 import { ArrowUpRight, Link2, Pencil, Search } from 'lucide-react';
 import { saveRiskAssessment } from '@/actions/riskAssessment';
-import { saveMeasureTests } from '@/actions/measureVerification';
+import { saveMeasureLinks } from '@/actions/measureVerification';
 import { useCollaboration } from '@/hooks/useCollaboration';
 import { useRiskAssessmentT } from '@/i18n/riskAssessment';
 import { useVerificationT } from '@/i18n/verification';
+import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
 import { useDiagramStore } from '@/store/diagramStore';
 import { aggregateDiagram } from '@/utils/aggregateDiagram';
 import { cn } from '@/utils/cn';
 import { calcRiskLevel, type RiskEdit } from '@/utils/riskAssessment';
+import { requirementCode, type ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 import { RiskAssessmentForm } from './RiskAssessmentForm';
-import { MeasureTestsForm } from './MeasureTestsForm';
+import { MeasureLinksForm, type MeasureLinks } from './MeasureLinksForm';
+import { ProductRequirementsPanel } from './ProductRequirementsPanel';
 
-const views = ['risks', 'threats', 'measures', 'assets'] as const;
+const views = ['risks', 'threats', 'measures', 'assets', 'requirements'] as const;
 type View = (typeof views)[number];
+type TableView = Exclude<View, 'requirements'>;
 type Row = { id: string; componentId: string; componentLabel: string; cells: string[] };
 
-export function RiskAssessmentView({ diagramId, editableVersionId, onOpenComponent }: {
+export function RiskAssessmentView({ diagramId, projectId, editableVersionId, requirements, onRequirementsChange, onOpenComponent }: {
   diagramId: string;
+  projectId: string;
   editableVersionId: string | null;
-  onOpenComponent: (componentId: string, tab: View | 'security-tests') => void;
+  requirements: ProductSecurityRequirement[];
+  onRequirementsChange: (requirements: ProductSecurityRequirement[]) => void;
+  onOpenComponent: (componentId: string, tab: TableView | 'security-tests') => void;
 }) {
   const t = useRiskAssessmentT();
   const vt = useVerificationT();
+  const rt = useSecurityRequirementsT();
   useCollaboration(diagramId);
   const nodes = useDiagramStore((state) => state.nodes);
   const [view, setView] = useState<View>('risks');
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
-  const summary = useMemo(() => aggregateDiagram(nodes), [nodes]);
+  const summary = useMemo(() => aggregateDiagram(nodes, [], requirements), [nodes, requirements]);
   const risksByKey = new Map(summary.risks.map((risk) => [rowKey(risk), risk]));
   const measuresByKey = new Map(summary.measures.map((measure) => [rowKey(measure), measure]));
   const testsByComponent = new Map(summary.components.map((component) => [component.id, component.data.securityTests ?? []]));
-  const verificationByKey = new Map(summary.traceabilityRows.map((row) => [rowKey({ id: row.measureId, componentId: row.componentId }), row.verification]));
+  const traceabilityByKey = new Map(summary.traceabilityRows.map((row) => [rowKey({ id: row.measureId, componentId: row.componentId }), row]));
   const ratedThreats = new Set(summary.risks.map((risk) => JSON.stringify([risk.componentId, risk.threatId])));
 
+  const tableView = view === 'requirements' ? 'risks' : view;
   const columns = {
     risks: [t.columns.risk, t.original, t.residual, t.columns.status],
     threats: [t.columns.threat, 'STRIDE', t.columns.status],
-    measures: [t.columns.measure, t.columns.status, t.columns.owner, t.columns.dueDate, vt.tests],
+    measures: [t.columns.measure, t.columns.status, t.columns.owner, t.columns.dueDate, rt.title, vt.tests],
     assets: [t.columns.asset, t.columns.category],
-  }[view];
+  }[tableView];
 
-  const rowsByView: Record<View, Row[]> = {
+  const rowsByView: Record<TableView, Row[]> = {
     risks: [...summary.risks].sort((a, b) => b.likelihood * b.impact - a.likelihood * a.impact).map((risk) => ({
       ...risk,
       cells: [
@@ -62,12 +71,17 @@ export function RiskAssessmentView({ diagramId, editableVersionId, onOpenCompone
       cells: [threat.name, threat.stride, threat.draft ? t.draft : ratedThreats.has(JSON.stringify([id, threat.id])) ? t.assessed : t.needsRating],
     }))),
     measures: summary.measures.map((measure) => {
-      const links = verificationByKey.get(rowKey(measure))?.tests ?? [];
+      const trace = traceabilityByKey.get(rowKey(measure));
+      const tests = trace?.verification.tests ?? [];
+      const linkedRequirements = trace?.requirements ?? [];
       return {
         ...measure,
         cells: [
           measure.title, t.status[measure.status] ?? '—', measure.owner || '—', measure.dueDate || '—',
-          links.map((test) => test.status === 'missing' ? vt.deletedTest : test.title).join(' · ') || '—',
+          linkedRequirements.map(({ requirement }) => requirement
+            ? `${requirementCode(requirement.number)} ${requirement.title}`
+            : rt.missing).join(' · ') || '—',
+          tests.map((test) => test.status === 'missing' ? vt.deletedTest : test.title).join(' · ') || '—',
         ],
       };
     }),
@@ -77,7 +91,7 @@ export function RiskAssessmentView({ diagramId, editableVersionId, onOpenCompone
     })),
   };
   const query = search.trim().toLocaleLowerCase();
-  const visibleRows = rowsByView[view].filter((row) =>
+  const visibleRows = rowsByView[tableView].filter((row) =>
     rowKey(row) === editing || [row.componentLabel, ...row.cells].some((value) => value.toLocaleLowerCase().includes(query)),
   );
 
@@ -96,15 +110,16 @@ export function RiskAssessmentView({ diagramId, editableVersionId, onOpenCompone
     }
   }
 
-  async function saveLinks(row: Row, expected: string[], testIds: string[]) {
+  async function saveLinks(row: Row, expected: MeasureLinks, links: MeasureLinks) {
     if (!editableVersionId) return;
     setFeedback(null);
     try {
-      const result = await saveMeasureTests({
-        diagramId, versionId: editableVersionId, componentId: row.componentId, measureId: row.id, expected, testIds,
+      const result = await saveMeasureLinks({
+        diagramId, versionId: editableVersionId, componentId: row.componentId, measureId: row.id, expected, links,
       });
       if ('measure' in result && useDiagramStore.getState().diagramId === diagramId) {
-        useDiagramStore.getState().setMeasureTestIds(row.componentId, row.id, result.measure.securityTestIds ?? []);
+        useDiagramStore.getState().setMeasureLinks(row.componentId, row.id,
+          result.measure.securityTestIds ?? [], result.measure.securityRequirementIds ?? []);
       }
       if (result.status !== 'invalid') setEditing(null);
       setFeedback({ text: vt[result.status], error: result.status !== 'saved' });
@@ -128,7 +143,9 @@ export function RiskAssessmentView({ diagramId, editableVersionId, onOpenCompone
                 className={cn('rounded-md px-3 py-1.5 text-sm font-medium',
                   view === item ? 'bg-[#1e293b] text-white' : 'text-[#6b6460] hover:bg-[#eeeae4]')}
               >
-                {t.views[item]} <span className="ml-1 tabular-nums">{rowsByView[item].length}</span>
+                {item === 'requirements' ? rt.title : t.views[item]} <span className="ml-1 tabular-nums">
+                  {item === 'requirements' ? requirements.length : rowsByView[item].length}
+                </span>
               </button>
             ))}
           </div>
@@ -149,7 +166,10 @@ export function RiskAssessmentView({ diagramId, editableVersionId, onOpenCompone
             {feedback.text}
           </p>
         )}
-        <div className="overflow-x-auto rounded-lg border border-[#e5e1d8] bg-white">
+        {view === 'requirements' ? (
+          <ProductRequirementsPanel projectId={projectId} versionId={editableVersionId} requirements={requirements}
+            measures={summary.measures} query={query} onChange={onRequirementsChange} />
+        ) : <div className="overflow-x-auto rounded-lg border border-[#e5e1d8] bg-white">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-[#e5e1d8] bg-[#f4f1ec] text-xs text-[#6b6460]">
               <tr>
@@ -191,7 +211,7 @@ export function RiskAssessmentView({ diagramId, editableVersionId, onOpenCompone
                         )}
                         <button
                           type="button"
-                          onClick={() => onOpenComponent(row.componentId, view)}
+                          onClick={() => onOpenComponent(row.componentId, tableView)}
                           className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#1e293b] hover:bg-[#eeeae4]"
                         >
                           {t.openInCanvas} <ArrowUpRight size={14} />
@@ -208,9 +228,11 @@ export function RiskAssessmentView({ diagramId, editableVersionId, onOpenCompone
                     {linkable && editableVersionId && editing === key && (
                       <tr className="bg-[#faf9f7]">
                         <td colSpan={columns.length + 2}>
-                          <MeasureTestsForm
+                          <MeasureLinksForm
                             testIds={measure.securityTestIds ?? []}
                             tests={testsByComponent.get(row.componentId) ?? []}
+                            requirementIds={measure.securityRequirementIds ?? []}
+                            requirements={requirements}
                             onSave={(expected, selected) => saveLinks(row, expected, selected)}
                             onCancel={() => { setEditing(null); setFeedback(null); }}
                             onOpenTests={() => onOpenComponent(row.componentId, 'security-tests')}
@@ -224,13 +246,13 @@ export function RiskAssessmentView({ diagramId, editableVersionId, onOpenCompone
               {visibleRows.length === 0 && (
                 <tr>
                   <td colSpan={columns.length + 2} className="px-3 py-10 text-center text-[#6b6460]">
-                    {rowsByView[view].length === 0 ? t.empty : t.noMatches}
+                    {rowsByView[tableView].length === 0 ? t.empty : t.noMatches}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
-        </div>
+        </div>}
       </div>
     </main>
   );

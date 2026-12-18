@@ -3,6 +3,7 @@ import { getRequirementsForSL, calculateCompliance, type SLLevel, type IECPart }
 import { CRA_REQUIREMENTS, calculateCRACompliance } from '@/data/cra';
 import type { CiLatest } from '@/lib/ciTestStatus';
 import { getMeasureVerification } from './measureVerification';
+import type { ProductSecurityRequirement } from './productSecurityRequirements';
 
 // ─── Flat record types enriched with component context ───────────────────────
 
@@ -38,6 +39,7 @@ export interface TraceabilityRow {
   acceptedBy?: string;
   complete: boolean;
   verification: ReturnType<typeof getMeasureVerification>;
+  requirements: { id: string; requirement?: ProductSecurityRequirement }[];
 }
 
 export interface DiagramSummary {
@@ -55,7 +57,9 @@ export interface DiagramSummary {
   measureCounts: Record<string, number>;
 }
 
-export function aggregateDiagram(nodes: DiagramNode[], ciLatest: CiLatest[] = []): DiagramSummary {
+export function aggregateDiagram(
+  nodes: DiagramNode[], ciLatest: CiLatest[] = [], requirements: ProductSecurityRequirement[] = [],
+): DiagramSummary {
   const assets: FlatAsset[] = [];
   const threats: FlatThreat[] = [];
   const risks: FlatRisk[] = [];
@@ -125,6 +129,7 @@ export function aggregateDiagram(nodes: DiagramNode[], ciLatest: CiLatest[] = []
   for (const m of measures) measureCounts[m.status] = (measureCounts[m.status] ?? 0) + 1;
 
   const componentsById = new Map(components.map((component) => [component.id, component.data]));
+  const requirementsById = new Map(requirements.map((requirement) => [requirement.id, requirement]));
   const traceabilityRows: TraceabilityRow[] = measures.map((m) => {
     const data = componentsById.get(m.componentId);
     const linkedRisk = data?.risks?.find((r) => r.id === m.riskId);
@@ -146,6 +151,7 @@ export function aggregateDiagram(nodes: DiagramNode[], ciLatest: CiLatest[] = []
       acceptedBy: m.acceptedBy,
       complete,
       verification: getMeasureVerification(m, data?.securityTests ?? [], ciLatest),
+      requirements: [...new Set(m.securityRequirementIds)].map((id) => ({ id, requirement: requirementsById.get(id) })),
     };
   });
 

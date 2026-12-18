@@ -99,6 +99,7 @@ export interface Measure {
   evidenceFiles?: { id: string; name: string }[];
   /** Explicit links to security tests on the same component. */
   securityTestIds?: string[];
+  securityRequirementIds?: string[];
   riskAccepted?: boolean;
   acceptanceReason?: string;
   acceptedBy?: string;

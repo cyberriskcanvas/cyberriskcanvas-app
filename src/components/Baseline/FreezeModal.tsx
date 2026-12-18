@@ -4,10 +4,11 @@ import { useState } from 'react';
 import { Lock, X } from 'lucide-react';
 import { freezeVersion } from '@/actions/baselines';
 import { useChromeT } from '@/i18n/chrome';
+import type { ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 
 interface Props {
   projectId: string;
-  onSuccess: (newVersionId: string, newVersionNumber: number) => void;
+  onSuccess: (newVersionId: string, newVersionNumber: number, requirements: ProductSecurityRequirement[]) => void;
   onClose: () => void;
 }
 
@@ -27,7 +28,7 @@ export function FreezeModal({ projectId, onSuccess, onClose }: Props) {
     setError('');
     try {
       const result = await freezeVersion(projectId, label);
-      onSuccess(result.newVersionId, result.newVersionNumber);
+      onSuccess(result.newVersionId, result.newVersionNumber, result.requirements);
     } catch (err) {
       setError(err instanceof Error ? err.message : t.freeze.failed);
     } finally {

@@ -1,0 +1,134 @@
+'use client';
+
+import { useState } from 'react';
+import { Pencil, Plus } from 'lucide-react';
+import { saveProductSecurityRequirement } from '@/actions/productSecurityRequirements';
+import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
+import type { FlatMeasure } from '@/utils/aggregateDiagram';
+import { requirementCode, requirementLimits, type ProductSecurityRequirement, type SecurityRequirementDraft } from '@/utils/productSecurityRequirements';
+import { cn } from '@/utils/cn';
+
+const blank: SecurityRequirementDraft = { title: '', rationale: '', acceptanceCriteria: '', references: '', archived: false };
+const fieldClass = 'mt-1 block w-full rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm';
+const buttonClass = 'inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm font-medium hover:bg-[#f4f1ec] disabled:opacity-50';
+
+export function ProductRequirementsPanel({ projectId, versionId, requirements, measures, query, onChange }: {
+  projectId: string;
+  versionId: string | null;
+  requirements: ProductSecurityRequirement[];
+  measures: FlatMeasure[];
+  query: string;
+  onChange: (requirements: ProductSecurityRequirement[]) => void;
+}) {
+  const t = useSecurityRequirementsT();
+  const [form, setForm] = useState<{ existing: ProductSecurityRequirement | null; draft: SecurityRequirementDraft } | null>(null);
+  const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const visible = requirements.filter((requirement) => [requirementCode(requirement.number), requirement.title,
+    requirement.rationale, requirement.acceptanceCriteria, requirement.references].some((value) => value.toLocaleLowerCase().includes(query)));
+
+  function open(existing: ProductSecurityRequirement | null) {
+    setFeedback(null);
+    setForm({ existing, draft: existing ?? blank });
+  }
+
+  async function save() {
+    if (!versionId || !form || saving) return;
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const { existing, draft } = form;
+      const result = await saveProductSecurityRequirement({
+        projectId, versionId, draft, expected: existing ? { id: existing.id, revision: existing.revision } : null,
+      });
+      if ('requirements' in result) onChange(result.requirements);
+      if (result.status !== 'invalid') setForm(null);
+      setFeedback({ text: t[result.status], error: result.status !== 'saved' });
+    } catch {
+      setFeedback({ text: t.failed, error: true });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      {versionId && <button type="button" disabled={form !== null} onClick={() => open(null)} className={buttonClass}>
+        <Plus size={16} /> {t.new}
+      </button>}
+      {feedback && <p role={feedback.error ? 'alert' : 'status'} className={cn('text-sm', feedback.error ? 'text-red-700' : 'text-green-800')}>
+        {feedback.text}
+      </p>}
+      {form && versionId && (
+        <form className="rounded-lg border border-[#e5e1d8] bg-white p-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+          <fieldset disabled={saving} className="space-y-3">
+            <legend className="mb-2 text-sm font-semibold">
+              {form.existing ? `${t.edit} · ${requirementCode(form.existing.number)}` : t.new}
+            </legend>
+            <label className="block text-sm font-medium">{t.name}
+              <input required value={form.draft.title} maxLength={requirementLimits.title} className={fieldClass}
+                onChange={(event) => setForm({ ...form, draft: { ...form.draft, title: event.target.value } })} />
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-sm font-medium">{t.rationale}
+                <textarea rows={3} value={form.draft.rationale} maxLength={requirementLimits.rationale} className={fieldClass}
+                  onChange={(event) => setForm({ ...form, draft: { ...form.draft, rationale: event.target.value } })} />
+              </label>
+              <label className="block text-sm font-medium">{t.criteria}
+                <textarea required rows={3} value={form.draft.acceptanceCriteria} maxLength={requirementLimits.acceptanceCriteria} className={fieldClass}
+                  onChange={(event) => setForm({ ...form, draft: { ...form.draft, acceptanceCriteria: event.target.value } })} />
+              </label>
+            </div>
+            <label className="block text-sm font-medium">{t.references}
+              <input value={form.draft.references} maxLength={requirementLimits.references} placeholder={t.referenceExample} className={fieldClass}
+                onChange={(event) => setForm({ ...form, draft: { ...form.draft, references: event.target.value } })} />
+            </label>
+            {form.existing && <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={form.draft.archived}
+                onChange={(event) => setForm({ ...form, draft: { ...form.draft, archived: event.target.checked } })} />
+              {t.archive}
+            </label>}
+          </fieldset>
+          <div className="mt-4 flex justify-end gap-2">
+            <button type="button" disabled={saving} onClick={() => setForm(null)} className={buttonClass}>{t.cancel}</button>
+            <button type="submit" disabled={saving} className="rounded-md bg-[#1e293b] px-3 py-1.5 text-sm text-white disabled:opacity-50">
+              {saving ? t.saving : t.save}
+            </button>
+          </div>
+        </form>
+      )}
+      {visible.length === 0 && (
+        <p className="rounded-lg border border-[#e5e1d8] bg-white p-8 text-center text-sm text-[#6b6460]">
+          {requirements.length ? t.noMatches : t.empty}
+        </p>
+      )}
+      {visible.map((requirement) => {
+        const linked = measures.filter((measure) => measure.securityRequirementIds?.includes(requirement.id));
+        return (
+          <article key={requirement.id} className="rounded-lg border border-[#e5e1d8] bg-white p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <h2 className="text-sm font-semibold text-[#1a1917]">
+                <span className="mr-2 font-mono text-[#6b6460]">{requirementCode(requirement.number)}</span>{requirement.title}
+              </h2>
+              <div className="flex items-center gap-2">
+                {requirement.archived && <span className="text-xs text-[#6b6460]">{t.archived}</span>}
+                {versionId && <button type="button" disabled={form !== null} onClick={() => open(requirement)} className={buttonClass}>
+                  <Pencil size={14} /> {t.edit}
+                </button>}
+              </div>
+            </div>
+            <dl className="mt-3 space-y-2 text-sm">
+              {requirement.rationale && <div><dt className="font-medium">{t.rationale}</dt><dd className="whitespace-pre-wrap">{requirement.rationale}</dd></div>}
+              <div><dt className="font-medium">{t.criteria}</dt><dd className="whitespace-pre-wrap">{requirement.acceptanceCriteria}</dd></div>
+              {requirement.references && <div><dt className="font-medium">{t.references}</dt><dd>{requirement.references}</dd></div>}
+              <div>
+                <dt className="font-medium">{t.diagramMeasures}</dt>
+                <dd>{linked.length ? linked.map((measure) => `${measure.componentLabel} · ${measure.title}`).join(', ') : t.noLinks}</dd>
+              </div>
+            </dl>
+          </article>
+        );
+      })}
+    </div>
+  );
+}

@@ -10,6 +10,7 @@ import { getJourneyData, getDocContext } from '@/actions/productInfo';
 import { annexViiCoverage, generateAnnexII, generateDeclaration } from '@/utils/docGenerators';
 import { getModelCheckDismissed } from '@/actions/modelCheck';
 import DashboardClient from '@/components/Dashboard/DashboardClient';
+import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
 
 interface Props {
   params: Promise<{ diagramId: string }>;
@@ -44,6 +45,7 @@ export default async function DashboardPage({ params }: Props) {
       diagramName={diagram.project.name || diagram.name}
       initialNodes={nodes}
       ciLatest={ciLatest}
+      requirements={readSecurityRequirements(activeVersion?.securityRequirements)}
       iec62443={iec62443}
       craChecklist={journey.checklist}
       operatingProfile={journey.operatingProfile ?? null}

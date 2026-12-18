@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DiagramNode, Measure, SecurityTest } from '@/types';
-import { getMeasureVerification, parseTestIds, preserveTestState } from '../measureVerification';
+import { getMeasureVerification, parseLinkedIds, preserveTraceabilityState } from '../measureVerification';
 import { parseSecurityTests, securityTestsRevision } from '../securityTestEdits';
 
 const test: SecurityTest = {
@@ -32,14 +32,14 @@ describe('measure verification', () => {
   });
 
   it('normalizes duplicate selections and rejects invalid identifiers', () => {
-    expect(parseTestIds(['two', 'one', 'two'])).toEqual(['one', 'two']);
-    expect(parseTestIds(['one', 42])).toBeNull();
+    expect(parseLinkedIds(['two', 'one', 'two'])).toEqual(['one', 'two']);
+    expect(parseLinkedIds(['one', 42])).toBeNull();
   });
 
   it('keeps test results and links when a stale canvas autosave changes geometry and measure details', () => {
     const previous: DiagramNode = {
       id: 'api', type: 'software', position: { x: 0, y: 0 },
-      data: { label: 'Gateway', measures: [measure], securityTests: [test] },
+      data: { label: 'Gateway', measures: [{ ...measure, securityRequirementIds: ['requirement-1'] }], securityTests: [test] },
     };
     const incoming: DiagramNode = {
       ...previous, position: { x: 30, y: 0 },
@@ -49,9 +49,12 @@ describe('measure verification', () => {
         securityTests: [{ ...test, status: 'untested' }],
       },
     };
-    expect(preserveTestState([incoming], [previous])[0]).toMatchObject({
+    expect(preserveTraceabilityState([incoming], [previous])[0]).toMatchObject({
       position: { x: 30, y: 0 },
-      data: { measures: [{ owner: 'New owner', securityTestIds: [test.id] }], securityTests: [test] },
+      data: {
+        measures: [{ owner: 'New owner', securityTestIds: [test.id], securityRequirementIds: ['requirement-1'] }],
+        securityTests: [test],
+      },
     });
   });
 });

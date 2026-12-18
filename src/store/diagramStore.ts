@@ -24,7 +24,7 @@ interface DiagramStore {
   addNode: (node: DiagramNode) => void;
   updateNodeData: (id: string, data: Partial<NodeData>) => void;
   replaceRisk: (componentId: string, risk: Risk) => void;
-  setMeasureTestIds: (componentId: string, measureId: string, testIds: string[]) => void;
+  setMeasureLinks: (componentId: string, measureId: string, testIds: string[], requirementIds: string[]) => void;
   updateEdgeData: (id: string, patch: Partial<EdgeData> & { label?: string }) => void;
   duplicateNode: (id: string) => void;
   deleteNode: (id: string) => void;
@@ -90,12 +90,12 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
       }),
     })),
 
-  setMeasureTestIds: (componentId, measureId, testIds) =>
+  setMeasureLinks: (componentId, measureId, testIds, requirementIds) =>
     set((state) => ({
       nodes: state.nodes.map((node) => {
         if (node.id !== componentId || !node.data.measures?.some((measure) => measure.id === measureId)) return node;
         const measures = node.data.measures.map((measure) =>
-          measure.id === measureId ? { ...measure, securityTestIds: testIds } : measure,
+          measure.id === measureId ? { ...measure, securityTestIds: testIds, securityRequirementIds: requirementIds } : measure,
         );
         return { ...node, data: { ...node.data, measures } };
       }),

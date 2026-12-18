@@ -1,18 +1,13 @@
 'use server';
 
 import type { Server } from 'socket.io';
-import { assertDiagramWriteAccess } from '@/lib/access';
-import { requireSession } from '@/lib/auth';
-import { bufferDiagram, readBufferedDiagramPatches, withDiagramWriteLock } from '@/lib/redis';
-import type { DiagramNode, Risk } from '@/types';
+import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeComponentEdit';
+import type { Risk } from '@/types';
 import { applyRiskEdit, parseRiskEdit, riskEditValues } from '@/utils/riskAssessment';
 
 type Result = { status: 'saved' | 'conflict'; risk: Risk } | { status: 'invalid' | 'missing' | 'version-changed' };
 
-export async function saveRiskAssessment(input: {
-  diagramId: string;
-  versionId: string;
-  componentId: string;
+export async function saveRiskAssessment(input: ComponentEditTarget & {
   riskId: string;
   expected: unknown;
   edit: unknown;
@@ -24,40 +19,22 @@ export async function saveRiskAssessment(input: {
   const expected = parseRiskEdit(input.expected);
   if (!edit || !expected) return { status: 'invalid' };
 
-  const session = await requireSession();
-  await assertDiagramWriteAccess(input.diagramId, session.user.id);
-  const result = await withDiagramWriteLock(input.diagramId, async (tx): Promise<Result> => {
-    const pending = (await readBufferedDiagramPatches([input.diagramId])).get(input.diagramId);
-    const diagram = await tx.diagram.findUniqueOrThrow({
-      where: { id: input.diagramId },
-      select: { projectId: true, nodes: true },
-    });
-    const active = await tx.projectVersion.findFirst({
-      where: { id: input.versionId, projectId: diagram.projectId, status: 'active' },
-      select: { id: true },
-    });
-    if (!active) return { status: 'version-changed' };
-
-    const stored = pending?.nodes ?? diagram.nodes;
-    if (!Array.isArray(stored)) return { status: 'missing' };
-    const nodes = stored as unknown as DiagramNode[];
-    const component = nodes.find((node) => node.id === input.componentId);
-    const risks = component?.data.risks;
+  const result = await editActiveComponent<Result>(input, (data, user) => {
+    const risks = data.risks;
     const current = risks?.find((risk) => risk.id === input.riskId);
-    if (!component || !risks || !current) return { status: 'missing' };
+    if (!risks || !current) return { result: { status: 'missing' } };
     if (JSON.stringify(riskEditValues(current)) !== JSON.stringify(expected)) {
-      return { status: 'conflict', risk: current };
+      return { result: { status: 'conflict', risk: current } };
     }
 
     const risk = applyRiskEdit(current, edit, {
-      assessedBy: session.user.name || session.user.email || session.user.id,
+      assessedBy: user.name || user.email || user.id,
       assessedAt: new Date().toISOString(),
     });
-    const updated = nodes.map((node) => node.id === component.id
-      ? { ...node, data: { ...node.data, risks: risks.map((entry) => entry.id === risk.id ? risk : entry) } }
-      : node);
-    await bufferDiagram(input.diagramId, { nodes: updated }, session.user.id, tx, { strict: true });
-    return { status: 'saved', risk };
+    return {
+      result: { status: 'saved', risk },
+      patch: { risks: risks.map((entry) => entry.id === risk.id ? risk : entry) },
+    };
   });
 
   if (result.status === 'saved') {

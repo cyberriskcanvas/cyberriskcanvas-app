@@ -1,15 +1,18 @@
 'use client';
 
 import { Fragment, useMemo, useState } from 'react';
-import { ArrowUpRight, Pencil, Search } from 'lucide-react';
+import { ArrowUpRight, Link2, Pencil, Search } from 'lucide-react';
 import { saveRiskAssessment } from '@/actions/riskAssessment';
+import { saveMeasureTests } from '@/actions/measureVerification';
 import { useCollaboration } from '@/hooks/useCollaboration';
 import { useRiskAssessmentT } from '@/i18n/riskAssessment';
+import { useVerificationT } from '@/i18n/verification';
 import { useDiagramStore } from '@/store/diagramStore';
 import { aggregateDiagram } from '@/utils/aggregateDiagram';
 import { cn } from '@/utils/cn';
 import { calcRiskLevel, type RiskEdit } from '@/utils/riskAssessment';
 import { RiskAssessmentForm } from './RiskAssessmentForm';
+import { MeasureTestsForm } from './MeasureTestsForm';
 
 const views = ['risks', 'threats', 'measures', 'assets'] as const;
 type View = (typeof views)[number];
@@ -18,9 +21,10 @@ type Row = { id: string; componentId: string; componentLabel: string; cells: str
 export function RiskAssessmentView({ diagramId, editableVersionId, onOpenComponent }: {
   diagramId: string;
   editableVersionId: string | null;
-  onOpenComponent: (componentId: string, tab: View) => void;
+  onOpenComponent: (componentId: string, tab: View | 'security-tests') => void;
 }) {
   const t = useRiskAssessmentT();
+  const vt = useVerificationT();
   useCollaboration(diagramId);
   const nodes = useDiagramStore((state) => state.nodes);
   const [view, setView] = useState<View>('risks');
@@ -29,12 +33,15 @@ export function RiskAssessmentView({ diagramId, editableVersionId, onOpenCompone
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const summary = useMemo(() => aggregateDiagram(nodes), [nodes]);
   const risksByKey = new Map(summary.risks.map((risk) => [rowKey(risk), risk]));
+  const measuresByKey = new Map(summary.measures.map((measure) => [rowKey(measure), measure]));
+  const testsByComponent = new Map(summary.components.map((component) => [component.id, component.data.securityTests ?? []]));
+  const verificationByKey = new Map(summary.traceabilityRows.map((row) => [rowKey({ id: row.measureId, componentId: row.componentId }), row.verification]));
   const ratedThreats = new Set(summary.risks.map((risk) => JSON.stringify([risk.componentId, risk.threatId])));
 
   const columns = {
     risks: [t.columns.risk, t.original, t.residual, t.columns.status],
     threats: [t.columns.threat, 'STRIDE', t.columns.status],
-    measures: [t.columns.measure, t.columns.status, t.columns.owner, t.columns.dueDate],
+    measures: [t.columns.measure, t.columns.status, t.columns.owner, t.columns.dueDate, vt.tests],
     assets: [t.columns.asset, t.columns.category],
   }[view];
 
@@ -54,10 +61,16 @@ export function RiskAssessmentView({ diagramId, editableVersionId, onOpenCompone
       id: threat.id, componentId: id, componentLabel: label,
       cells: [threat.name, threat.stride, threat.draft ? t.draft : ratedThreats.has(JSON.stringify([id, threat.id])) ? t.assessed : t.needsRating],
     }))),
-    measures: summary.measures.map((measure) => ({
-      ...measure,
-      cells: [measure.title, t.status[measure.status] ?? '—', measure.owner || '—', measure.dueDate || '—'],
-    })),
+    measures: summary.measures.map((measure) => {
+      const links = verificationByKey.get(rowKey(measure))?.tests ?? [];
+      return {
+        ...measure,
+        cells: [
+          measure.title, t.status[measure.status] ?? '—', measure.owner || '—', measure.dueDate || '—',
+          links.map((test) => test.status === 'missing' ? vt.deletedTest : test.title).join(' · ') || '—',
+        ],
+      };
+    }),
     assets: summary.assets.map((asset) => ({
       ...asset,
       cells: [asset.name, asset.category ?? '—'],
@@ -80,6 +93,23 @@ export function RiskAssessmentView({ diagramId, editableVersionId, onOpenCompone
       setFeedback({ text: t[result.status], error: result.status !== 'saved' });
     } catch {
       setFeedback({ text: t.failed, error: true });
+    }
+  }
+
+  async function saveLinks(row: Row, expected: string[], testIds: string[]) {
+    if (!editableVersionId) return;
+    setFeedback(null);
+    try {
+      const result = await saveMeasureTests({
+        diagramId, versionId: editableVersionId, componentId: row.componentId, measureId: row.id, expected, testIds,
+      });
+      if ('measure' in result && useDiagramStore.getState().diagramId === diagramId) {
+        useDiagramStore.getState().setMeasureTestIds(row.componentId, row.id, result.measure.securityTestIds ?? []);
+      }
+      if (result.status !== 'invalid') setEditing(null);
+      setFeedback({ text: vt[result.status], error: result.status !== 'saved' });
+    } catch {
+      setFeedback({ text: vt.failed, error: true });
     }
   }
 
@@ -131,6 +161,8 @@ export function RiskAssessmentView({ diagramId, editableVersionId, onOpenCompone
               {visibleRows.map((row) => {
                 const key = rowKey(row);
                 const risk = view === 'risks' ? risksByKey.get(key) : undefined;
+                const measure = view === 'measures' ? measuresByKey.get(key) : undefined;
+                const linkable = measure && !measure.riskAccepted && measure.status !== 'risk-accepted';
                 return (
                   <Fragment key={key}>
                     <tr className="hover:bg-[#faf9f7]">
@@ -147,6 +179,16 @@ export function RiskAssessmentView({ diagramId, editableVersionId, onOpenCompone
                             <Pencil size={14} /> {t.edit}
                           </button>
                         )}
+                        {linkable && editableVersionId && (
+                          <button
+                            type="button"
+                            disabled={editing !== null}
+                            onClick={() => { setEditing(key); setFeedback(null); }}
+                            className="mr-1 inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#1e293b] hover:bg-[#eeeae4] disabled:opacity-50"
+                          >
+                            <Link2 size={14} /> {vt.edit}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onOpenComponent(row.componentId, view)}
@@ -160,6 +202,19 @@ export function RiskAssessmentView({ diagramId, editableVersionId, onOpenCompone
                       <tr className="bg-[#faf9f7]">
                         <td colSpan={columns.length + 2}>
                           <RiskAssessmentForm risk={risk} onSave={(expected, edit) => save(row, expected, edit)} onCancel={() => { setEditing(null); setFeedback(null); }} />
+                        </td>
+                      </tr>
+                    )}
+                    {linkable && editableVersionId && editing === key && (
+                      <tr className="bg-[#faf9f7]">
+                        <td colSpan={columns.length + 2}>
+                          <MeasureTestsForm
+                            testIds={measure.securityTestIds ?? []}
+                            tests={testsByComponent.get(row.componentId) ?? []}
+                            onSave={(expected, selected) => saveLinks(row, expected, selected)}
+                            onCancel={() => { setEditing(null); setFeedback(null); }}
+                            onOpenTests={() => onOpenComponent(row.componentId, 'security-tests')}
+                          />
                         </td>
                       </tr>
                     )}

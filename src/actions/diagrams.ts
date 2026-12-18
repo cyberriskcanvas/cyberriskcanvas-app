@@ -1,9 +1,11 @@
 'use server';
 
 import { requireSession } from '@/lib/auth';
-import { bufferDiagram, discardDiagramBuffer, readBufferedDiagramPatches } from '@/lib/redis';
+import { bufferDiagram, discardDiagramBuffer, readBufferedDiagramPatches, withDiagramWriteLock } from '@/lib/redis';
 import { assertDiagramAccess, assertDiagramWriteAccess, assertProjectWriteAccess } from '@/lib/access';
 import { prisma } from '@/lib/db';
+import type { DiagramNode } from '@/types';
+import { preserveTestState } from '@/utils/measureVerification';
 
 export async function getDiagram(id: string) {
   const session = await requireSession();
@@ -22,6 +24,7 @@ export async function getDiagram(id: string) {
 export async function saveDiagram(
   id: string,
   data: { nodes?: unknown; edges?: unknown; viewport?: unknown; name?: string },
+  { canvasAutosave = false } = {},
 ) {
   const session = await requireSession();
   await assertDiagramWriteAccess(id, session.user.id);
@@ -44,7 +47,18 @@ export async function saveDiagram(
   if (data.viewport !== undefined) patch.viewport = data.viewport;
   if (data.name !== undefined) patch.name = data.name;
 
-  await bufferDiagram(id, patch, session.user.id);
+  if (canvasAutosave && Array.isArray(data.nodes)) {
+    const incoming = data.nodes as DiagramNode[];
+    await withDiagramWriteLock(id, async (tx) => {
+      const pending = (await readBufferedDiagramPatches([id])).get(id);
+      const saved = await tx.diagram.findUniqueOrThrow({ where: { id }, select: { nodes: true } });
+      const current = pending?.nodes ?? saved.nodes;
+      if (Array.isArray(current)) patch.nodes = preserveTestState(incoming, current as unknown as DiagramNode[]);
+      await bufferDiagram(id, patch, session.user.id, tx, { strict: true });
+    });
+  } else {
+    await bufferDiagram(id, patch, session.user.id);
+  }
   return { id };
 }
 

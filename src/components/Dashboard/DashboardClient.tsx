@@ -28,6 +28,7 @@ import { ThreatsBreakdown } from '@/components/Dashboard/ThreatsBreakdown';
 import { ComplianceOverview } from '@/components/Dashboard/ComplianceOverview';
 import { MeasuresProgress } from '@/components/Dashboard/MeasuresProgress';
 import { TraceabilityMatrix } from '@/components/Dashboard/TraceabilityMatrix';
+import type { CiLatest } from '@/lib/ciTestStatus';
 import { NextSteps } from '@/components/Dashboard/NextSteps';
 import { CRAReadinessPanel } from '@/components/Dashboard/CRAReadinessPanel';
 import { MultiStandardMatrix } from '@/components/Dashboard/MultiStandardMatrix';
@@ -53,6 +54,7 @@ interface Props {
   projectId: string;
   diagramName: string;
   initialNodes: unknown[];
+  ciLatest: CiLatest[];
   iec62443: boolean;
   craChecklist: CraChecklist;
   operatingProfile: OperatingProfile | null;
@@ -62,7 +64,7 @@ interface Props {
   lockState: LockState;
 }
 
-export default function DashboardClient({ diagramId, projectId, diagramName, initialNodes, iec62443, craChecklist, operatingProfile, initialEdges, modelDismissed, annexVii, lockState }: Props) {
+export default function DashboardClient({ diagramId, projectId, diagramName, initialNodes, ciLatest, iec62443, craChecklist, operatingProfile, initialEdges, modelDismissed, annexVii, lockState }: Props) {
   const { t: pt } = usePanelsT();
   const [nodes] = useState<DiagramNode[]>(initialNodes as DiagramNode[]);
   const [exporting, setExporting] = useState<'pdf' | null>(null);
@@ -102,7 +104,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
     });
   }, [lockState.isLocked]);
 
-  const summary = useMemo(() => aggregateDiagram(nodes), [nodes]);
+  const summary = useMemo(() => aggregateDiagram(nodes, ciLatest), [nodes, ciLatest]);
 
   const handleExportPdf = () => {
     setExporting('pdf');

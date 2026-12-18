@@ -5,8 +5,7 @@ export interface CiLatest { source: string; result: string }
 /**
  * Status of a security test that is linked to a CI source: all newest runs ok -> passed,
  * any run with findings -> failed, no run yet -> untested.
- * ponytail: derived at view time, never written into the node JSON (avoids races with the
- * Redis save buffer and live collaboration). Persist it if the PDF dossier should include CI state.
+ * The editor and reports resolve CI results for the current version at read time.
  */
 export function effectiveTestStatus(test: Pick<SecurityTest, 'status' | 'ciSource'>, latest: CiLatest[]): SecurityTestStatus {
   if (!test.ciSource) return test.status;

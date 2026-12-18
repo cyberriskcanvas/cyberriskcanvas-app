@@ -3,13 +3,13 @@ import { useSession } from 'next-auth/react';
 import { useReactFlow } from '@xyflow/react';
 import { connectSocket, getSocket } from '@/services/socket';
 import { useDiagramStore } from '@/store/diagramStore';
-import type { CollabUser, DiagramNode, DiagramEdge, Risk } from '@/types';
+import type { CollabUser, DiagramNode, DiagramEdge, Risk, SecurityTest } from '@/types';
 
 const CURSOR_THROTTLE_MS = 50;
 
 export function useCollaboration(diagramId: string | null) {
   const { data: session } = useSession();
-  const { addCollaborator, removeCollaborator, setCollaborators, updateCursor, setNodes, setEdges, replaceRisk } =
+  const { addCollaborator, removeCollaborator, setCollaborators, updateCursor, setNodes, setEdges, replaceRisk, setMeasureTestIds, updateNodeData } =
     useDiagramStore();
   const { screenToFlowPosition } = useReactFlow();
   const lastCursorEmit = useRef(0);
@@ -51,6 +51,14 @@ export function useCollaboration(diagramId: string | null) {
       if (useDiagramStore.getState().diagramId === diagramId) replaceRisk(componentId, risk);
     });
 
+    socket.on('measure-tests-saved', ({ componentId, measureId, testIds }: { componentId: string; measureId: string; testIds: string[] }) => {
+      if (useDiagramStore.getState().diagramId === diagramId) setMeasureTestIds(componentId, measureId, testIds);
+    });
+
+    socket.on('security-tests-saved', ({ componentId, tests }: { componentId: string; tests: SecurityTest[] }) => {
+      if (useDiagramStore.getState().diagramId === diagramId) updateNodeData(componentId, { securityTests: tests });
+    });
+
     return () => {
       socket.emit('leave-diagram', { diagramId });
       socket.off('diagram-state');
@@ -60,8 +68,11 @@ export function useCollaboration(diagramId: string | null) {
       socket.off('nodes-changed');
       socket.off('edges-changed');
       socket.off('risk-saved');
+      socket.off('measure-tests-saved');
+      socket.off('security-tests-saved');
     };
-  }, [diagramId, session?.user?.id, addCollaborator, removeCollaborator, setCollaborators, updateCursor, setNodes, setEdges, replaceRisk]);
+  }, [diagramId, session?.user?.id, addCollaborator, removeCollaborator, setCollaborators, updateCursor,
+    setNodes, setEdges, replaceRisk, setMeasureTestIds, updateNodeData]);
 
   const emitCursor = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {

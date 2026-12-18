@@ -28,7 +28,7 @@ const MIN_WIDTH = 280;
 const MAX_WIDTH = 640;
 const DEFAULT_WIDTH = 380;
 
-export function DetailPanel() {
+export function DetailPanel({ editableVersionId }: { editableVersionId: string | null }) {
   const { selectedNodeId, selectedEdgeId, nodes, edges, closeDetailPanel } = useDiagramStore();
   const activeVersion = useProjectStore((s) => s.activeVersion);
   const iec62443 = useProjectStore((s) => s.iec62443);
@@ -263,7 +263,7 @@ export function DetailPanel() {
         {activeTab === 'assets' && <AssetsTab nodeId={selectedNodeId} data={data} />}
         {activeTab === 'risks' && <RiskFlowTab key={selectedNodeId} nodeId={selectedNodeId} nodeType={nodeType} data={data} readOnly={isLocked} />}
         {activeTab === 'iec62443' && iec62443 && <IEC62443Tab nodeId={selectedNodeId} nodeType={nodeType} data={data} />}
-        {activeTab === 'security-tests' && <SecurityTestsTab nodeId={selectedNodeId} data={data} />}
+        {activeTab === 'security-tests' && <SecurityTestsTab key={selectedNodeId} nodeId={selectedNodeId} data={data} editableVersionId={editableVersionId} />}
       </div>
 
     </div>

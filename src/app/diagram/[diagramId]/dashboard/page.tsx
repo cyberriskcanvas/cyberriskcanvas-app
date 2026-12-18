@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { auth } from '@/lib/auth';
+import { readCiTestRuns } from '@/lib/ciTestRuns';
+import type { DiagramNode } from '@/types';
 import { redirect } from 'next/navigation';
 import { getDiagram } from '@/actions/diagrams';
 import { getActiveVersion } from '@/actions/baselines';
@@ -30,6 +32,9 @@ export default async function DashboardPage({ params }: Props) {
   const { diagramId } = await params;
   const diagram = await getDiagram(diagramId);
   const [activeVersion, iec62443, journey, modelDismissed, docs] = await Promise.all([getActiveVersion(diagram.projectId), getIec62443(diagram.projectId), getJourneyData(diagram.projectId), getModelCheckDismissed(diagram.projectId), getDocContext(diagram.projectId)]);
+  const nodes = diagram.nodes as DiagramNode[];
+  const hasCiTests = nodes.some((node) => node.data.securityTests?.some((test) => test.ciSource));
+  const ciLatest = activeVersion && hasCiTests ? await readCiTestRuns(diagram.projectId, activeVersion.id) : [];
   const annexVii = annexViiCoverage(docs.data, docs.facts, generateAnnexII(docs.data, docs.facts, 'en').missing.length === 0, generateDeclaration(docs.data, docs.facts, 'en').missing.length === 0);
 
   return (
@@ -37,7 +42,8 @@ export default async function DashboardPage({ params }: Props) {
       diagramId={diagramId}
       projectId={diagram.projectId}
       diagramName={diagram.project.name || diagram.name}
-      initialNodes={diagram.nodes as unknown[]}
+      initialNodes={nodes}
+      ciLatest={ciLatest}
       iec62443={iec62443}
       craChecklist={journey.checklist}
       operatingProfile={journey.operatingProfile ?? null}

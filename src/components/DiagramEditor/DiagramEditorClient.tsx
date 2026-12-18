@@ -84,6 +84,7 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
   const [highlightedPath, setHighlightedPath] = useState<AttackPath | null>(null);
   // Track current versionId for operations/CSAF tabs - updates after a successful freeze
   const [currentVersionId, setCurrentVersionId] = useState<string | null>(activeVersion?.id ?? null);
+  const editableVersionId = canEdit && activeVersion?.status !== 'frozen' ? currentVersionId : null;
 
   const { setNodes, setEdges, setViewport, setDiagramId } = useDiagramStore();
   const { setProject, setVersionFrozen } = useProjectStore();
@@ -228,7 +229,7 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
         {activeTab === 'assessment' && (
           <RiskAssessmentView
             diagramId={diagram.id}
-            editableVersionId={canEdit && activeVersion?.status !== 'frozen' ? currentVersionId : null}
+            editableVersionId={editableVersionId}
             onOpenComponent={(componentId, tab) => {
               useDiagramStore.getState().openNodeTab(componentId, tab);
               setSkipAutoTour(true);
@@ -257,7 +258,7 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
               <div data-tour="risk-matrix" className="absolute right-full top-[48%] w-1 h-1 pointer-events-none" />
               <div data-tour="measures-tracker" className="absolute right-full top-[65%] w-1 h-1 pointer-events-none" />
             </div>
-            <DetailPanel />
+            <DetailPanel editableVersionId={editableVersionId} />
             {showVersions && (
               <VersionPanel
                 diagramId={diagram.id}

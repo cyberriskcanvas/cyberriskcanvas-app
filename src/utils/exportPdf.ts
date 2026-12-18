@@ -10,6 +10,7 @@ import type { Measure } from '@/types';
 import { generateStatementOfApplicability } from '@/data/tr03183h';
 import { BRAND, MM, PAGE_WIDTH, WHITE, dataTable, downloadPdf, note, pdfDocument, section, type Cell } from './pdf';
 import { calcRiskLevel } from './riskAssessment';
+import { verificationEnglish } from '@/i18n/verification';
 
 export interface PdfMethod {
   /** The project is also assessed against IEC 62443: scores, the IEC page and the SL column are part of the report. */
@@ -181,14 +182,21 @@ export async function exportPdf(
     summary.traceabilityRows.length === 0
       ? note('No measures defined.')
       : dataTable(
-          ['Component', 'Threat', 'Risk Level', 'Measure', 'Resolution', 'Evidence / Accepted By', 'Complete'],
+          ['Component', 'Threat', 'Risk Level', 'Measure', 'Evidence / Accepted By', 'Verification', 'Complete'],
           summary.traceabilityRows.map((r): Cell[] => [
             r.componentLabel, r.threatName, r.riskLevel.toUpperCase(), r.measureTitle,
-            r.riskAccepted ? 'Risk Accepted' : 'Measure',
-            r.riskAccepted ? (r.acceptedBy ?? '-') : evidenceSummary(r),
+            r.riskAccepted ? `Risk accepted by ${r.acceptedBy ?? '-'}` : evidenceSummary(r),
+            [
+              verificationEnglish.statuses[r.verification.status],
+              ...r.verification.tests.map((test) => [
+                test.status === 'missing' ? verificationEnglish.deletedTest : test.title,
+                verificationEnglish.testStatuses[test.status],
+                test.requirementId, test.ciSource ? `CI ${test.ciSource.toUpperCase()}` : undefined,
+              ].filter(Boolean).join(' · ')),
+            ].join('\n'),
             { text: r.complete ? 'Yes' : 'No', color: r.complete ? '#22c55e' : '#ef4444', bold: true, alignment: 'center' },
           ]),
-          { fontSize: 7, widths: { 5: 40 } },
+          { fontSize: 7, widths: { 4: 75, 5: 110, 6: 33 } },
         ),
   ];
 

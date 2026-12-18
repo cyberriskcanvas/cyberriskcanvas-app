@@ -11,6 +11,9 @@ import { effectiveTestStatus, type CiLatest } from '@/lib/ciTestStatus';
 import type { NodeData, Threat, IEC62443Mapping, SecurityTest, SecurityTestStatus } from '@/types';
 import { generateSecurityTests } from '@/data/securityTestMappings';
 import { cn } from '@/utils/cn';
+import { saveSecurityTests } from '@/actions/securityTests';
+import { useVerificationT } from '@/i18n/verification';
+import { securityTestsRevision } from '@/utils/securityTestEdits';
 
 const STATUS_CONFIG: Record<SecurityTestStatus, { label: string; color: string; icon: React.ElementType }> = {
   untested: { label: 'Not Tested', color: 'bg-[#f4f1ec] text-[#6b6460]', icon: Circle },
@@ -31,10 +34,13 @@ const outlineBtn = 'flex items-center gap-1.5 rounded border border-[#e5e1d8] bg
 interface Props {
   nodeId: string;
   data: NodeData;
+  editableVersionId: string | null;
 }
 
-export function SecurityTestsTab({ nodeId, data }: Props) {
+export function SecurityTestsTab({ nodeId, data, editableVersionId }: Props) {
   const { updateNodeData } = useDiagramStore();
+  const diagramId = useDiagramStore((state) => state.diagramId);
+  const text = useVerificationT();
   const tests = (data.securityTests ?? []) as SecurityTest[];
   const threats = (data.threats ?? []) as Threat[];
   const iecMappings = (data.iec62443 ?? []) as IEC62443Mapping[];
@@ -45,21 +51,48 @@ export function SecurityTestsTab({ nodeId, data }: Props) {
   const [formPrecondition, setFormPrecondition] = useState('');
   const [formSteps, setFormSteps] = useState('');
   const [formExpected, setFormExpected] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<{ message: string; error: boolean } | null>(null);
+  const readOnly = !editableVersionId;
 
   // Newest CI run per source/part: linked tests take their status from it
   const projectId = useProjectStore((st) => st.projectId);
+  const versionNumber = useProjectStore((st) => st.activeVersion?.number);
   const [ciLatest, setCiLatest] = useState<CiLatest[]>([]);
   const hasLinked = tests.some((t) => t.ciSource);
   useEffect(() => {
-    if (!projectId || !hasLinked) return;
-    fetch(`/api/projects/${projectId}/ci/runs`)
+    setCiLatest([]);
+    if (!projectId || !versionNumber || !hasLinked) return;
+    const request = new AbortController();
+    fetch(`/api/projects/${projectId}/ci/runs?version=${versionNumber}`, { signal: request.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { latest?: CiLatest[] } | null) => setCiLatest(d?.latest ?? []))
       .catch(() => {});
-  }, [projectId, hasLinked]);
+    return () => request.abort();
+  }, [projectId, versionNumber, hasLinked]);
   const statusOf = (t: SecurityTest) => effectiveTestStatus(t, ciLatest);
 
-  const save = (updated: SecurityTest[]) => updateNodeData(nodeId, { securityTests: updated });
+  const save = async (updated: SecurityTest[]) => {
+    if (saving || !diagramId || !editableVersionId) return false;
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const result = await saveSecurityTests({
+        diagramId, versionId: editableVersionId, componentId: nodeId,
+        expected: securityTestsRevision(tests), tests: updated,
+      });
+      if ('tests' in result && useDiagramStore.getState().diagramId === diagramId) {
+        updateNodeData(nodeId, { securityTests: result.tests });
+      }
+      setFeedback({ message: result.status === 'saved' ? text.testsSaved : text[result.status], error: result.status !== 'saved' });
+      return result.status === 'saved';
+    } catch {
+      setFeedback({ message: text.failed, error: true });
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const handleGenerate = () => {
     const generated = generateSecurityTests(String(data.label), threats, iecMappings);
@@ -79,16 +112,17 @@ export function SecurityTestsTab({ nodeId, data }: Props) {
 
   const remove = (id: string) => save(tests.filter((t) => t.id !== id));
 
-  const addManual = () => {
+  const addManual = async () => {
     if (!formTitle.trim()) return;
     const steps = formSteps.split('\n').map((s) => s.trim()).filter(Boolean);
-    save([...tests, {
+    const saved = await save([...tests, {
       id: crypto.randomUUID(), title: formTitle.trim(), targetComponent: String(data.label),
       precondition: formPrecondition.trim() || 'No specific precondition.',
       testSteps: steps.length > 0 ? steps : ['Describe the test steps.'],
       expectedResult: formExpected.trim() || 'Describe the expected outcome.',
       status: 'untested', source: 'manual',
     }]);
+    if (!saved) return;
     setFormTitle(''); setFormPrecondition(''); setFormSteps(''); setFormExpected('');
     setShowAddForm(false);
   };
@@ -140,17 +174,21 @@ export function SecurityTestsTab({ nodeId, data }: Props) {
     <div className="flex flex-col gap-4 p-4">
       {/* Action bar */}
       <div className="flex flex-wrap gap-2">
-        <button
-          onClick={handleGenerate}
-          disabled={threats.length === 0}
-          title={threats.length === 0 ? 'Add threats first to auto-generate test cases' : undefined}
-          className="flex items-center gap-1.5 rounded bg-[#1e293b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#374151] disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Zap size={12} /> Auto-Generate
-        </button>
-        <button onClick={() => setShowAddForm((v) => !v)} className={outlineBtn}>
-          <Plus size={12} /> Add Manual
-        </button>
+        {!readOnly && (
+          <>
+            <button
+              onClick={handleGenerate}
+              disabled={saving || threats.length === 0}
+              title={threats.length === 0 ? 'Add threats first to auto-generate test cases' : undefined}
+              className="flex items-center gap-1.5 rounded bg-[#1e293b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#374151] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Zap size={12} /> Auto-Generate
+            </button>
+            <button onClick={() => setShowAddForm((v) => !v)} disabled={saving} className={outlineBtn}>
+              <Plus size={12} /> Add Manual
+            </button>
+          </>
+        )}
         {tests.length > 0 && (
           <>
             <button onClick={exportMarkdown} className={outlineBtn}><Download size={12} /> MD</button>
@@ -158,6 +196,11 @@ export function SecurityTestsTab({ nodeId, data }: Props) {
           </>
         )}
       </div>
+      {feedback && (
+        <p role={feedback.error ? 'alert' : 'status'} className={cn('text-xs', feedback.error ? 'text-red-700' : 'text-green-700')}>
+          {feedback.message}
+        </p>
+      )}
 
       {/* Stats */}
       {tests.length > 0 && (
@@ -177,8 +220,8 @@ export function SecurityTestsTab({ nodeId, data }: Props) {
       )}
 
       {/* Manual add form */}
-      {showAddForm && (
-        <div className="rounded-lg border border-[#e5e1d8] bg-[#faf9f7] p-3 space-y-2">
+      {showAddForm && !readOnly && (
+        <fieldset disabled={saving} className="rounded-lg border border-[#e5e1d8] bg-[#faf9f7] p-3 space-y-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-[#6b6460]">Manual Test Case</p>
           <input value={formTitle} onChange={(e) => setFormTitle(e.target.value)} placeholder="Test case title" className={inputClass} />
           <input value={formPrecondition} onChange={(e) => setFormPrecondition(e.target.value)} placeholder="Precondition" className={inputClass} />
@@ -192,7 +235,7 @@ export function SecurityTestsTab({ nodeId, data }: Props) {
               Cancel
             </button>
           </div>
-        </div>
+        </fieldset>
       )}
 
       {/* Empty state */}
@@ -219,8 +262,10 @@ export function SecurityTestsTab({ nodeId, data }: Props) {
 
             return (
               <div key={t.id} className="rounded-lg border border-[#e5e1d8] bg-white overflow-hidden">
-                <div
-                  className="flex items-center gap-2 px-3 py-2.5 cursor-pointer hover:bg-[#faf9f7]"
+                <button
+                  type="button"
+                  aria-expanded={isExpanded}
+                  className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-[#faf9f7]"
                   onClick={() => setExpandedId(isExpanded ? null : t.id)}
                 >
                   {isExpanded ? <ChevronDown size={13} className="text-[#6b6460] shrink-0" /> : <ChevronRight size={13} className="text-[#6b6460] shrink-0" />}
@@ -229,7 +274,7 @@ export function SecurityTestsTab({ nodeId, data }: Props) {
                   <span className={cn('shrink-0 flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium', cfg.color)}>
                     <Icon size={10} />{cfg.label}
                   </span>
-                </div>
+                </button>
 
                 {isExpanded && (
                   <div className="border-t border-[#e5e1d8] px-3 py-3 space-y-3">
@@ -264,13 +309,14 @@ export function SecurityTestsTab({ nodeId, data }: Props) {
                       <div className="flex flex-wrap items-center gap-1">
                         {t.ciSource ? (
                           <span className="text-[10px] text-[#6b6460]">Status comes from the latest CI run</span>
-                        ) : (Object.keys(STATUS_CONFIG) as SecurityTestStatus[]).map((s) => (
-                          <button key={s} onClick={() => updateStatus(t.id, s)}
+                        ) : !readOnly && (Object.keys(STATUS_CONFIG) as SecurityTestStatus[]).map((s) => (
+                          <button key={s} disabled={saving} onClick={() => updateStatus(t.id, s)}
                             className={cn('rounded px-2 py-0.5 text-[10px] font-medium transition-all', t.status === s ? STATUS_CONFIG[s].color : inactiveBtn)}>
                             {STATUS_CONFIG[s].label}
                           </button>
                         ))}
-                        <select
+                        {!readOnly && <select
+                          disabled={saving}
                           value={t.ciSource ?? ''}
                           onChange={(e) => linkCi(t.id, (e.target.value || undefined) as SecurityTest['ciSource'])}
                           className="rounded border border-[#e5e1d8] bg-white px-1.5 py-0.5 text-[10px] text-[#6b6460]"
@@ -278,11 +324,11 @@ export function SecurityTestsTab({ nodeId, data }: Props) {
                         >
                           <option value="">Manual</option>
                           {CI_SOURCES.map((c) => <option key={c.value} value={c.value}>CI: {c.label}</option>)}
-                        </select>
+                        </select>}
                       </div>
-                      <button onClick={() => remove(t.id)} className="text-[#c8c0b0] hover:text-red-600">
+                      {!readOnly && <button type="button" aria-label={text.deleteTest} disabled={saving} onClick={() => remove(t.id)} className="text-[#c8c0b0] hover:text-red-600">
                         <Trash2 size={13} />
-                      </button>
+                      </button>}
                     </div>
                   </div>
                 )}

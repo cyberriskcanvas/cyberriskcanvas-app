@@ -161,8 +161,9 @@ export function DiagramCanvas({ diagramId, highlightedPath }: DiagramCanvasProps
   const scheduleSave = useCallback(() => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
-      const { nodes: n, edges: e, viewport: vp } = useDiagramStore.getState();
-      saveDiagram(diagramId, { nodes: n, edges: e, viewport: vp })
+      const { diagramId: currentId, nodes: n, edges: e, viewport: vp } = useDiagramStore.getState();
+      if (currentId !== diagramId) return;
+      saveDiagram(diagramId, { nodes: n, edges: e, viewport: vp }, { canvasAutosave: true })
         .then(() => setSaveError(null))
         .catch((err: unknown) => {
           const msg = err instanceof Error ? err.message : 'Save failed';
@@ -175,6 +176,8 @@ export function DiagramCanvas({ diagramId, highlightedPath }: DiagramCanvasProps
   const handleNodesChange: OnNodesChange<DiagramNode> = useCallback(
     (changes) => {
       onNodesChange(changes);
+      // React Flow measures nodes on mount. A measurement without attributes to persist is local UI state.
+      if (!changes.some((change) => change.type !== 'dimensions' || change.setAttributes)) return;
       const updated = useDiagramStore.getState().nodes;
       broadcastNodes(updated);
       scheduleSave();

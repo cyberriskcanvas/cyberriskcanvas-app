@@ -1,6 +1,8 @@
 import type { DiagramNode, NodeData, Asset, Threat, Risk, Measure, IEC62443Mapping, CRAMapping } from '@/types';
 import { getRequirementsForSL, calculateCompliance, type SLLevel, type IECPart } from '@/data/iec62443';
 import { CRA_REQUIREMENTS, calculateCRACompliance } from '@/data/cra';
+import type { CiLatest } from '@/lib/ciTestStatus';
+import { getMeasureVerification } from './measureVerification';
 
 // ─── Flat record types enriched with component context ───────────────────────
 
@@ -23,6 +25,7 @@ export interface ComponentCRACompliance {
 }
 
 export interface TraceabilityRow {
+  componentId: string;
   measureId: string;
   componentLabel: string;
   threatName: string;
@@ -34,6 +37,7 @@ export interface TraceabilityRow {
   acceptanceReason?: string;
   acceptedBy?: string;
   complete: boolean;
+  verification: ReturnType<typeof getMeasureVerification>;
 }
 
 export interface DiagramSummary {
@@ -51,7 +55,7 @@ export interface DiagramSummary {
   measureCounts: Record<string, number>;
 }
 
-export function aggregateDiagram(nodes: DiagramNode[]): DiagramSummary {
+export function aggregateDiagram(nodes: DiagramNode[], ciLatest: CiLatest[] = []): DiagramSummary {
   const assets: FlatAsset[] = [];
   const threats: FlatThreat[] = [];
   const risks: FlatRisk[] = [];
@@ -120,13 +124,16 @@ export function aggregateDiagram(nodes: DiagramNode[]): DiagramSummary {
   const measureCounts = { open: 0, 'in-progress': 0, mitigated: 0, 'risk-accepted': 0 };
   for (const m of measures) measureCounts[m.status] = (measureCounts[m.status] ?? 0) + 1;
 
+  const componentsById = new Map(components.map((component) => [component.id, component.data]));
   const traceabilityRows: TraceabilityRow[] = measures.map((m) => {
-    const linkedRisk = risks.find((r) => r.id === m.riskId);
-    const linkedThreat = linkedRisk ? threats.find((t) => t.id === linkedRisk.threatId) : undefined;
+    const data = componentsById.get(m.componentId);
+    const linkedRisk = data?.risks?.find((r) => r.id === m.riskId);
+    const linkedThreat = linkedRisk ? data?.threats?.find((t) => !t.draft && t.id === linkedRisk.threatId) : undefined;
     const complete = m.riskAccepted
       ? !!(m.acceptanceReason?.trim() && m.acceptedBy?.trim())
       : !!(m.title.trim() && (m.evidenceLink?.trim() || m.evidenceFiles?.length));
     return {
+      componentId: m.componentId,
       measureId: m.id,
       componentLabel: m.componentLabel,
       threatName: linkedThreat?.name ?? '-',
@@ -138,6 +145,7 @@ export function aggregateDiagram(nodes: DiagramNode[]): DiagramSummary {
       acceptanceReason: m.acceptanceReason,
       acceptedBy: m.acceptedBy,
       complete,
+      verification: getMeasureVerification(m, data?.securityTests ?? [], ciLatest),
     };
   });
 

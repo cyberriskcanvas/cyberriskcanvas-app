@@ -225,6 +225,26 @@ describe('aggregateDiagram - traceability rows', () => {
     expect(aggregateDiagram(nodes).traceabilityRows[0].complete).toBe(false);
   });
 
+  it('keeps test links and risk IDs scoped to their component', () => {
+    const test = {
+      id: 'shared-test', title: 'Verify protection', targetComponent: 'n1', precondition: '',
+      testSteps: [], expectedResult: '', source: 'manual' as const, status: 'passed' as const,
+    };
+    const nodes = [
+      makeNode('n1', 'hardware', {
+        threats: [makeThreat('t1')], risks: [makeRisk('shared-risk', 't1', 'high')], securityTests: [test],
+        measures: [{ ...makeMeasure('m1', 'shared-risk'), status: 'mitigated', securityTestIds: [test.id] }],
+      }),
+      makeNode('n2', 'hardware', {
+        threats: [makeThreat('t2')], risks: [makeRisk('shared-risk', 't2', 'low')],
+        measures: [{ ...makeMeasure('m2', 'shared-risk'), status: 'mitigated', securityTestIds: [test.id] }],
+      }),
+    ];
+    const [first, second] = aggregateDiagram(nodes).traceabilityRows;
+    expect(first).toMatchObject({ threatName: 'Threat t1', complete: false, verification: { status: 'verified' } });
+    expect(second).toMatchObject({ threatName: 'Threat t2', verification: { status: 'missing' } });
+  });
+
   it('marks risk-accepted measure complete when acceptanceReason + acceptedBy set', () => {
     const nodes = [
       makeNode('n1', 'hardware', {

@@ -4,6 +4,7 @@ import { Link, Paperclip, CheckCircle2, XCircle, AlertTriangle, ShieldCheck } fr
 import { cn } from '@/utils/cn';
 import type { TraceabilityRow } from '@/utils/aggregateDiagram';
 import { useT } from '@/hooks/useT';
+import { useVerificationT } from '@/i18n/verification';
 
 const RISK_LEVEL_COLORS: Record<string, string> = {
   critical: 'bg-red-100 text-red-700',
@@ -17,6 +18,7 @@ const RISK_LEVEL_COLORS: Record<string, string> = {
 export function TraceabilityMatrix({ rows, projectId }: { rows: TraceabilityRow[]; projectId: string }) {
   const t = useT();
   const tm = t.traceability;
+  const verificationT = useVerificationT();
 
   const complete = rows.filter((r) => r.complete).length;
   const total = rows.length;
@@ -61,13 +63,14 @@ export function TraceabilityMatrix({ rows, projectId }: { rows: TraceabilityRow[
                   <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{tm.riskLevel}</th>
                   <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{tm.measure}</th>
                   <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{tm.resolution}</th>
-                  <th className="text-center py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{tm.status}</th>
+                  <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{verificationT.title}</th>
+                  <th className="text-center py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{tm.documentation}</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
                   <tr
-                    key={row.measureId}
+                    key={JSON.stringify([row.componentId, row.measureId])}
                     className={cn(
                       'border-b border-[#e5e1d8]/60 transition-colors hover:bg-[#f4f1ec]/50',
                       row.complete ? 'bg-green-50/40' : 'bg-red-50/20',
@@ -139,8 +142,29 @@ export function TraceabilityMatrix({ rows, projectId }: { rows: TraceabilityRow[
                       )}
                     </td>
 
-                    {/* Ampel status */}
+                    <td className="py-2.5 px-2">
+                      <p className={cn('font-medium',
+                        row.verification.status === 'verified' && 'text-green-700',
+                        ['failed', 'missing'].includes(row.verification.status) && 'text-red-700')}>
+                        {verificationT.statuses[row.verification.status]}
+                      </p>
+                      {row.verification.tests.length > 0 && (
+                        <ul className="mt-1 space-y-0.5 text-[#6b6460]">
+                          {row.verification.tests.map((test) => (
+                            <li key={test.id}>
+                              {test.status === 'missing' ? verificationT.deletedTest : test.title}
+                              {' · '}{verificationT.testStatuses[test.status]}
+                              {test.requirementId && <> · {test.requirementId}</>}
+                              {test.ciSource && <> · CI {test.ciSource.toUpperCase()}</>}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+
+                    {/* Evidence completeness */}
                     <td className="py-2.5 px-2 text-center">
+                      <span className="sr-only">{row.complete ? tm.complete : tm.incomplete}</span>
                       {row.complete ? (
                         <CheckCircle2 size={16} className="mx-auto text-green-600" />
                       ) : (

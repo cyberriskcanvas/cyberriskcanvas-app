@@ -15,7 +15,9 @@ import { AIAnalysisModal, Art14Banner, AttackPathPanel, CsafWizardView, Operatio
 import { ProjectNotesPanel } from '@/components/Canvas/ProjectNotesPanel';
 import { JourneyView } from '@/components/Tasks/JourneyView';
 import { useJourneyT } from '@/i18n/journey';
+import { useRiskAssessmentT } from '@/i18n/riskAssessment';
 import { NextStepBar } from './NextStepBar';
+import { RiskAssessmentView } from './RiskAssessmentView';
 import { useJourneyStore } from '@/store/journeyStore';
 import { BaselineBanner } from '@/components/Baseline/BaselineBanner';
 import { FreezeModal } from '@/components/Baseline/FreezeModal';
@@ -24,7 +26,7 @@ import { useProjectStore } from '@/store/projectStore';
 import type { DiagramNode, DiagramEdge } from '@/types';
 import type { AttackPath } from '@/utils/attackPaths';
 import type { OperatingProfile } from '@/lib/protectionProfile';
-import { PenLine, ShieldAlert, FileCheck2, FileText, ListChecks } from 'lucide-react';
+import { PenLine, ShieldAlert, FileCheck2, FileText, ListChecks, Table2 } from 'lucide-react';
 
 import { useT } from '@/hooks/useT';
 import { OnboardingTour, resetOnboardingTour } from '@/components/Onboarding/OnboardingTour';
@@ -62,11 +64,12 @@ interface Props {
   operatingProfile: OperatingProfile | null;
 }
 
-type ProjectTab = 'tasks' | 'design' | 'operations' | 'documents' | 'csaf';
+type ProjectTab = 'tasks' | 'design' | 'assessment' | 'operations' | 'documents' | 'csaf';
 
 export default function DiagramEditorClient({ diagram, user, activeVersion, iec62443, operatingProfile }: Props) {
   const t = useT();
   const journeyT = useJourneyT();
+  const riskAssessmentT = useRiskAssessmentT();
   // A project always opens on the roadmap
   const [activeTab, setActiveTab] = useState<ProjectTab>('tasks');
   const [showTemplates, setShowTemplates] = useState(false);
@@ -137,7 +140,7 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
         />
 
         {/* ── Project-level tab bar ─────────────────────────────────────────── */}
-        <div className="flex shrink-0 items-center gap-1 border-b border-[#e5e1d8] bg-white px-4">
+        <div className="flex shrink-0 items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-[#e5e1d8] bg-white px-4">
           <button
             onClick={() => setActiveTab('tasks')}
             className={[
@@ -161,6 +164,20 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
           >
             <PenLine className="h-3.5 w-3.5" />
             {journeyT.tabs.design}
+          </button>
+          <button
+            type="button"
+            onClick={() => openTab('assessment')}
+            aria-pressed={activeTab === 'assessment'}
+            className={[
+              'flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors',
+              activeTab === 'assessment'
+                ? 'border-[#1a1714] text-[#1a1714]'
+                : 'border-transparent text-[#9b9590] hover:text-[#3d3a36]',
+            ].join(' ')}
+          >
+            <Table2 className="h-3.5 w-3.5" />
+            {riskAssessmentT.title}
           </button>
           <button
             onClick={() => openTab('operations')}
@@ -204,6 +221,13 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
         {activeTab !== 'tasks' && <NextStepBar currentTab={activeTab} onNavigate={openTab} onOpenRoadmap={() => setActiveTab('tasks')} />}
 
         {activeTab === 'design' && <BaselineBanner />}
+
+        {activeTab === 'assessment' && (
+          <RiskAssessmentView onOpenComponent={(componentId, tab) => {
+            useDiagramStore.getState().openNodeTab(componentId, tab);
+            openTab('design');
+          }} />
+        )}
 
         {/* ── Design & TARA tab content ─────────────────────────────────────── */}
         {activeTab === 'design' && (

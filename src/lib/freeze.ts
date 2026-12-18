@@ -1,18 +1,38 @@
 import { prisma } from './db';
+import { readReleaseDiagrams, type ReleaseDiagrams } from './releaseDiagrams';
+
+export class ActiveVersionChanged extends Error {
+  constructor() {
+    super('The active version changed. Reload the product and try again.');
+  }
+}
 
 /** Freezes the active version (snapshot of all diagrams) and opens the next one. */
-export async function freezeActiveVersion(opts: { projectId: string; label: string; frozenByName: string; userId?: string | null }) {
+export async function freezeActiveVersion(opts: {
+  projectId: string;
+  label: string;
+  frozenByName: string;
+  userId?: string | null;
+  expectedVersionId?: string;
+  releaseDiagrams?: ReleaseDiagrams;
+}) {
   const { projectId } = opts;
   const label = opts.label.trim();
   const frozenByName = opts.frozenByName.trim();
   const active = await prisma.projectVersion.findFirst({ where: { projectId, status: 'active' }, orderBy: { number: 'desc' } });
+  if (opts.expectedVersionId && active?.id !== opts.expectedVersionId) throw new ActiveVersionChanged();
   if (!active) throw new Error('No active version found for this project.');
 
+  const diagrams = opts.releaseDiagrams ?? await readReleaseDiagrams(projectId);
   return prisma.$transaction(async (tx) => {
-    const diagrams = await tx.diagram.findMany({ where: { projectId, deletedAt: null }, select: { id: true, nodes: true, edges: true, viewport: true } });
-    await Promise.all(diagrams.map((d) =>
-      tx.diagramVersion.create({
-        data: {
+    const updated = await tx.projectVersion.updateMany({
+      where: { id: active.id, status: 'active' },
+      data: { status: 'frozen', label, frozenAt: new Date(), frozenByName },
+    });
+    if (updated.count !== 1) throw new ActiveVersionChanged();
+    if (diagrams.length) {
+      await tx.diagramVersion.createMany({
+        data: diagrams.map((d) => ({
           diagramId: d.id,
           projectVersionId: active.id,
           userId: opts.userId ?? null,
@@ -20,10 +40,9 @@ export async function freezeActiveVersion(opts: { projectId: string; label: stri
           edges: d.edges as object,
           viewport: d.viewport as object,
           message: `Version ${active.number}: ${label} - ${frozenByName}`,
-        },
-      }),
-    ));
-    await tx.projectVersion.update({ where: { id: active.id }, data: { status: 'frozen', label, frozenAt: new Date(), frozenByName } });
+        })),
+      });
+    }
     const next = await tx.projectVersion.create({ data: { projectId, number: active.number + 1, label: '', status: 'active' } });
     return { frozenVersionId: active.id, frozenNumber: active.number, nextVersion: next };
   });

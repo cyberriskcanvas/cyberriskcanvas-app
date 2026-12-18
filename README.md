@@ -246,6 +246,8 @@ Pipelines upload SBOMs and scan results and can fail the build when the release 
 
 The gate fails (HTTP 422) when an untriaged vulnerability at or above `failOn` (default `high`) exists, the newest run of any source/part has findings, or a required source has no run. Multi-part products upload once per `part` (e.g. `frontend`, `backend`, `image`).
 
+With `require=model`, the gate also checks for open high-severity architecture findings across the product's diagrams. CI releases freeze the diagram content evaluated by the gate. A gate request for a frozen version checks its diagram snapshots.
+
 ```bash
 export CRC_URL=https://canvas.example.com CRC_TOKEN=crci_...
 curl -fsS "$CRC_URL/ci/crc.sh" -o crc.sh

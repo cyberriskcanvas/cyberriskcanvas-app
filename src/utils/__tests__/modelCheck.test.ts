@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyDismissals, checkModel, zonesOf } from '../modelCheck';
+import { applyDismissals, checkModel, countOpenHighModelFindings, zonesOf } from '../modelCheck';
 import { sanitizeDismissed } from '@/lib/modelCheckDismissed';
 import { presetOperatingProfile, presetZoneOverride } from '@/lib/protectionProfile';
 import type { DiagramEdge, DiagramNode } from '@/types';
@@ -17,6 +17,16 @@ describe('zonesOf', () => {
     const nodes = [zone('outer', 0, 0, 1000, 1000), zone('inner', 100, 100, 300, 300), comp('a', {}, { x: 120, y: 120 }), comp('b', {}, { x: 600, y: 600 }), comp('c', {}, { x: 5000, y: 5000 }), { ...comp('d', {}, { x: 10, y: 10 }), parentId: 'outer' } as DiagramNode];
     const z = zonesOf(nodes);
     expect([z.get('a'), z.get('b'), z.get('c'), z.get('d')]).toEqual(['inner', 'outer', null, 'outer']);
+  });
+});
+
+describe('countOpenHighModelFindings', () => {
+  it('counts an open high finding in another diagram and respects dismissals', () => {
+    const unsafe = { nodes: [comp('api', { exposure: 'internet', authentication: 'none' })], edges: [] };
+    const safe = { nodes: [comp('worker', { exposure: 'none' })], edges: [] };
+    const [finding] = checkModel(unsafe);
+    expect(countOpenHighModelFindings([safe, unsafe], {}, {})).toBe(1);
+    expect(countOpenHighModelFindings([safe, unsafe], {}, { [finding.id]: 'Accepted for this product' })).toBe(0);
   });
 });
 

@@ -282,3 +282,14 @@ export function applyDismissals(findings: Finding[], dismissed: Record<string, s
   const done = findings.filter((f) => f.id in dismissed).map((f) => ({ finding: f, reason: dismissed[f.id] }));
   return { open, covered, dismissed: done };
 }
+
+export function countOpenHighModelFindings(
+  diagrams: readonly Pick<ModelCheckInput, 'nodes' | 'edges'>[],
+  context: Omit<ModelCheckInput, 'nodes' | 'edges'>,
+  dismissed: Record<string, string>,
+): number {
+  return diagrams.reduce((total, diagram) => {
+    const { open } = applyDismissals(checkModel({ ...context, ...diagram }), dismissed);
+    return total + open.filter((finding) => finding.severity === 'high').length;
+  }, 0);
+}

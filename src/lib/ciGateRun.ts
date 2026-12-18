@@ -2,11 +2,12 @@ import { prisma } from './db';
 import { CI_SOURCES } from './ciEval';
 import { loadGateFindings } from './policyRun';
 import { blockingVulns, evaluateGate, GATE_SEVERITIES, latestRunsPerSourcePart, runFails, type GateSeverity } from './ciGate';
-import { applyDismissals, checkModel } from '@/utils/modelCheck';
+import { countOpenHighModelFindings } from '@/utils/modelCheck';
 import { sanitizeDismissed } from './modelCheckDismissed';
 import { sanitizeOperatingProfile } from './protectionProfile';
 import { mergeChecklist } from './organisation';
 import { getOrg } from './organisationStore';
+import { readReleaseDiagrams, type ReleaseDiagrams } from './releaseDiagrams';
 import type { DiagramEdge, DiagramNode } from '@/types';
 
 /** failOn null = the project's setting. */
@@ -34,7 +35,13 @@ export async function projectFailOn(projectId: string): Promise<GateSeverity> {
   return isGateSeverity(p?.gateFailOn) ? p.gateFailOn : 'high';
 }
 
-export async function computeGate(projectId: string, versionId: string, p: GateParams) {
+export async function computeGate(
+  projectId: string,
+  version: { id: string; status: string },
+  p: GateParams,
+  releaseDiagrams?: ReleaseDiagrams,
+) {
+  const versionId = version.id;
   const failOn = p.failOn ?? (await projectFailOn(projectId));
   const [{ vulns, policyViolations }, runs] = await Promise.all([
     loadGateFindings(versionId),
@@ -46,18 +53,20 @@ export async function computeGate(projectId: string, versionId: string, p: GateP
 
   let modelHighFindings: number | undefined;
   if (p.checkModel) {
-    const [project, diagram, org] = await Promise.all([
+    const [project, diagrams, org] = await Promise.all([
       prisma.project.findUnique({ where: { id: projectId }, select: { modelCheckDismissed: true, craChecklist: true, operatingProfile: true } }),
-      prisma.diagram.findFirst({ where: { projectId, deletedAt: null }, orderBy: { updatedAt: 'desc' }, select: { nodes: true, edges: true } }),
+      version.status === 'frozen'
+        ? prisma.diagramVersion.findMany({ where: { projectVersionId: versionId }, select: { nodes: true, edges: true } })
+        : releaseDiagrams ?? readReleaseDiagrams(projectId),
       getOrg(),
     ]);
-    const findings = checkModel({
-      nodes: (diagram?.nodes ?? []) as unknown as DiagramNode[],
-      edges: (diagram?.edges ?? []) as unknown as DiagramEdge[],
+    modelHighFindings = countOpenHighModelFindings(diagrams.map((diagram) => ({
+      nodes: (diagram.nodes ?? []) as unknown as DiagramNode[],
+      edges: (diagram.edges ?? []) as unknown as DiagramEdge[],
+    })), {
       decidedRequirements: new Set(Object.keys(mergeChecklist(org.craChecklist, project?.craChecklist))),
       operatingProfile: sanitizeOperatingProfile(project?.operatingProfile),
-    });
-    modelHighFindings = applyDismissals(findings, sanitizeDismissed(project?.modelCheckDismissed)).open.filter((f) => f.severity === 'high').length;
+    }, sanitizeDismissed(project?.modelCheckDismissed));
   }
 
   return { ...evaluateGate({ vulns, policyViolations, runs, require: p.require, failOn, modelHighFindings }), failOn };

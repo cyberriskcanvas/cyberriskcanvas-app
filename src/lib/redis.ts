@@ -22,6 +22,24 @@ const TTL_SECONDS = 3600;
 type DiagramPatch = { nodes?: unknown; edges?: unknown; viewport?: unknown; name?: string };
 type DiagramBuffer = { patch: DiagramPatch; userId: string };
 
+export async function readBufferedDiagramPatches(ids: string[]): Promise<Map<string, DiagramPatch>> {
+  const patches = new Map<string, DiagramPatch>();
+  if (!ids.length) return patches;
+  let entries: (string | null)[];
+  try {
+    if (redis.status === 'wait') await redis.connect();
+    entries = await redis.mget(...ids.map((id) => `diagram:${id}`));
+  } catch (error) {
+    // Installations without Redis persist edits directly to PostgreSQL.
+    if (!process.env.REDIS_URL) return patches;
+    throw new Error('Pending diagram edits could not be read from Redis.', { cause: error });
+  }
+  entries.forEach((entry, index) => {
+    if (entry) patches.set(ids[index], (JSON.parse(entry) as DiagramBuffer).patch);
+  });
+  return patches;
+}
+
 export async function bufferDiagram(id: string, patch: DiagramPatch, userId: string): Promise<void> {
   const key = `diagram:${id}`;
   try {
@@ -58,7 +76,14 @@ export async function flushDiagram(id: string): Promise<void> {
     if (!raw) return;
     const { patch }: DiagramBuffer = JSON.parse(raw);
     await prisma.diagram.updateMany({ where: { id, deletedAt: null }, data: patch as Record<string, unknown> });
-    await redis.pipeline().del(key).srem(DIRTY_SET, id).exec();
+    await redis.eval(
+      `if redis.call('GET', KEYS[1]) == ARGV[1] then
+         redis.call('DEL', KEYS[1])
+         redis.call('SREM', KEYS[2], ARGV[2])
+       end
+       return 0`,
+      2, key, DIRTY_SET, raw, id,
+    );
   } catch (err) {
     console.error(`[redis] flush failed for diagram ${id}:`, err);
   }

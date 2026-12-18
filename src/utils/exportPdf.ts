@@ -9,6 +9,7 @@ import type { DiagramSummary } from './aggregateDiagram';
 import type { Measure } from '@/types';
 import { generateStatementOfApplicability } from '@/data/tr03183h';
 import { BRAND, MM, PAGE_WIDTH, WHITE, dataTable, downloadPdf, note, pdfDocument, section, type Cell } from './pdf';
+import { calcRiskLevel } from './riskAssessment';
 
 export interface PdfMethod {
   /** The project is also assessed against IEC 62443: scores, the IEC page and the SL column are part of the report. */
@@ -128,6 +129,21 @@ export async function exportPdf(
           { fontSize: 7.5 },
         ),
   ];
+
+  const assessedResidualRisks = summary.risks.flatMap((risk) => risk.residualRisk
+    ? [{ risk, assessment: risk.residualRisk }]
+    : []);
+  if (assessedResidualRisks.length) {
+    risks.push(...heading('Residual Risk'), dataTable(
+      ['Component', 'Linked Threat', 'Rating', 'Justification', 'Assessment'],
+      assessedResidualRisks.map(({ risk, assessment }) => [
+        risk.componentLabel, risk.threatName ?? '-',
+        `${calcRiskLevel(assessment.likelihood, assessment.impact).toUpperCase()} (L${assessment.likelihood} × I${assessment.impact})`,
+        assessment.rationale, `${assessment.assessedBy}\n${assessment.assessedAt.slice(0, 10)}`,
+      ]),
+      { fontSize: 7.5, widths: { 3: 150 } },
+    ));
+  }
 
   const iecSection: Content[] = iec ? [
     ...heading('IEC 62443 Compliance'),

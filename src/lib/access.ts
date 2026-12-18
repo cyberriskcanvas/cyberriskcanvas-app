@@ -46,10 +46,10 @@ export async function assertProjectAccess(projectId: string, userId: string): Pr
 }
 
 /**
- * Throws if the user cannot *write* to the project.
+ * Returns whether the user can write to the project.
  * Review-team members have read-only cross-project visibility and are explicitly excluded.
  */
-export async function assertProjectWriteAccess(projectId: string, userId: string): Promise<void> {
+export async function canWriteProject(projectId: string, userId: string): Promise<boolean> {
   const memberships = await prisma.teamMember.findMany({
     where: { userId, team: { type: { not: 'review' } } },
     select: { teamId: true },
@@ -63,7 +63,11 @@ export async function assertProjectWriteAccess(projectId: string, userId: string
     },
     select: { id: true },
   });
-  if (!p) throw new Error('Project not found');
+  return !!p;
+}
+
+export async function assertProjectWriteAccess(projectId: string, userId: string): Promise<void> {
+  if (!await canWriteProject(projectId, userId)) throw new Error('Project not found');
 }
 
 /** Throws if the user cannot access the diagram's project. */

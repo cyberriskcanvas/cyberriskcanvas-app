@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { auth } from '@/lib/auth';
+import { canWriteProject } from '@/lib/access';
 import { redirect } from 'next/navigation';
 import { getDiagram } from '@/actions/diagrams';
 import { getActiveVersion } from '@/actions/baselines';
@@ -26,17 +27,19 @@ export default async function DiagramEditorPage({ params }: Props) {
 
   const { diagramId } = await params;
   const diagram = await getDiagram(diagramId);
-  const [activeVersion, projectNotes, iec62443, operatingProfile] = await Promise.all([
+  const [activeVersion, projectNotes, iec62443, operatingProfile, canEdit] = await Promise.all([
     getActiveVersion(diagram.projectId),
     getProjectNotes(diagram.projectId),
     getIec62443(diagram.projectId),
     getOperatingProfile(diagram.projectId),
+    canWriteProject(diagram.projectId, session.user.id),
   ]);
 
   return (
     <DiagramEditorClient
       iec62443={iec62443}
       operatingProfile={operatingProfile}
+      canEdit={canEdit}
       diagram={{
         id: diagram.id,
         name: diagram.project.name || diagram.name,

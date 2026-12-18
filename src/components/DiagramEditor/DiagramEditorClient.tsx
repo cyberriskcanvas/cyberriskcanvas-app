@@ -62,16 +62,18 @@ interface Props {
   activeVersion: VersionState | null;
   iec62443: boolean;
   operatingProfile: OperatingProfile | null;
+  canEdit: boolean;
 }
 
 type ProjectTab = 'tasks' | 'design' | 'assessment' | 'operations' | 'documents' | 'csaf';
 
-export default function DiagramEditorClient({ diagram, user, activeVersion, iec62443, operatingProfile }: Props) {
+export default function DiagramEditorClient({ diagram, user, activeVersion, iec62443, operatingProfile, canEdit }: Props) {
   const t = useT();
   const journeyT = useJourneyT();
   const riskAssessmentT = useRiskAssessmentT();
   // A project always opens on the roadmap
   const [activeTab, setActiveTab] = useState<ProjectTab>('tasks');
+  const [skipAutoTour, setSkipAutoTour] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
   const [showAI, setShowAI] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
@@ -90,6 +92,7 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
   useEffect(() => { loadJourney(diagram.projectId); }, [loadJourney, diagram.projectId, activeTab]);
   const [csafStep, setCsafStep] = useState<'gate' | 'reporting'>('gate');
   const openTab = (tab: ProjectTab, step?: 'reporting') => {
+    setSkipAutoTour(false);
     if (tab === 'csaf') setCsafStep(step ?? 'gate');
     setActiveTab(tab);
   };
@@ -154,7 +157,7 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
             {journeyT.tab}
           </button>
           <button
-            onClick={() => setActiveTab('design')}
+            onClick={() => openTab('design')}
             className={[
               'flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors',
               activeTab === 'design'
@@ -223,10 +226,15 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
         {activeTab === 'design' && <BaselineBanner />}
 
         {activeTab === 'assessment' && (
-          <RiskAssessmentView onOpenComponent={(componentId, tab) => {
-            useDiagramStore.getState().openNodeTab(componentId, tab);
-            openTab('design');
-          }} />
+          <RiskAssessmentView
+            diagramId={diagram.id}
+            editableVersionId={canEdit && activeVersion?.status !== 'frozen' ? currentVersionId : null}
+            onOpenComponent={(componentId, tab) => {
+              useDiagramStore.getState().openNodeTab(componentId, tab);
+              setSkipAutoTour(true);
+              setActiveTab('design');
+            }}
+          />
         )}
 
         {/* ── Design & TARA tab content ─────────────────────────────────────── */}
@@ -283,8 +291,8 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
               productName={diagram.name}
               onNavigate={openTab}
               userId={user.id}
-              onStartTour={() => { resetOnboardingTour(user.id); setActiveTab('design'); }}
-              onOpenModelCheck={() => { setShowAttackPaths(false); setShowModelCheck(true); setActiveTab('design'); }}
+              onStartTour={() => { resetOnboardingTour(user.id); openTab('design'); }}
+              onOpenModelCheck={() => { setShowAttackPaths(false); setShowModelCheck(true); openTab('design'); }}
             />
           </div>
         )}
@@ -347,7 +355,7 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
           onClose={() => setShowNotes(false)}
         />
       )}
-      <OnboardingTour userId={user.id} active={activeTab === 'design'} />
+      <OnboardingTour userId={user.id} active={activeTab === 'design' && !skipAutoTour} />
 
       {showFreezeModal && (
         <FreezeModal

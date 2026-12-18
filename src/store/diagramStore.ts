@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { applyNodeChanges, applyEdgeChanges, type NodeChange, type EdgeChange, type Viewport } from '@xyflow/react';
-import type { DiagramNode, DiagramEdge, CollabUser, CollabCursor, NodeData, EdgeData } from '@/types';
+import type { DiagramNode, DiagramEdge, CollabUser, CollabCursor, NodeData, EdgeData, Risk } from '@/types';
 
 interface DiagramStore {
   diagramId: string | null;
@@ -23,6 +23,7 @@ interface DiagramStore {
   onEdgesChange: (changes: EdgeChange<DiagramEdge>[]) => void;
   addNode: (node: DiagramNode) => void;
   updateNodeData: (id: string, data: Partial<NodeData>) => void;
+  replaceRisk: (componentId: string, risk: Risk) => void;
   updateEdgeData: (id: string, patch: Partial<EdgeData> & { label?: string }) => void;
   duplicateNode: (id: string) => void;
   deleteNode: (id: string) => void;
@@ -77,6 +78,15 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
   updateNodeData: (id, data) =>
     set((state) => ({
       nodes: state.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...data } } : n)),
+    })),
+
+  replaceRisk: (componentId, risk) =>
+    set((state) => ({
+      nodes: state.nodes.map((node) => {
+        if (node.id !== componentId || !node.data.risks?.some((entry) => entry.id === risk.id)) return node;
+        const risks = node.data.risks.map((entry) => entry.id === risk.id ? risk : entry);
+        return { ...node, data: { ...node.data, risks } };
+      }),
     })),
 
   updateEdgeData: (id, patch) =>

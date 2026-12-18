@@ -1,5 +1,6 @@
 import Redis from 'ioredis';
 import { prisma } from './db';
+import type { Prisma } from '../generated/prisma/client';
 
 declare global {
   var redisGlobal: Redis | undefined;
@@ -22,7 +23,7 @@ const TTL_SECONDS = 3600;
 type DiagramPatch = { nodes?: unknown; edges?: unknown; viewport?: unknown; name?: string };
 type DiagramBuffer = { patch: DiagramPatch; userId: string };
 
-export async function readBufferedDiagramPatches(ids: string[]): Promise<Map<string, DiagramPatch>> {
+export async function readBufferedDiagramPatches(ids: string[], { strict = true } = {}): Promise<Map<string, DiagramPatch>> {
   const patches = new Map<string, DiagramPatch>();
   if (!ids.length) return patches;
   let entries: (string | null)[];
@@ -31,7 +32,7 @@ export async function readBufferedDiagramPatches(ids: string[]): Promise<Map<str
     entries = await redis.mget(...ids.map((id) => `diagram:${id}`));
   } catch (error) {
     // Installations without Redis persist edits directly to PostgreSQL.
-    if (!process.env.REDIS_URL) return patches;
+    if (!strict || !process.env.REDIS_URL) return patches;
     throw new Error('Pending diagram edits could not be read from Redis.', { cause: error });
   }
   entries.forEach((entry, index) => {
@@ -40,7 +41,19 @@ export async function readBufferedDiagramPatches(ids: string[]): Promise<Map<str
   return patches;
 }
 
-export async function bufferDiagram(id: string, patch: DiagramPatch, userId: string): Promise<void> {
+export async function withDiagramWriteLock<T>(id: string, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    // Serialize full canvas saves, scoped edits, and buffer flushes for this diagram.
+    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM diagrams WHERE id = ${id} AND "deletedAt" IS NULL FOR UPDATE`;
+    if (!rows.length) throw new Error('Diagram not found');
+    return write(tx);
+  });
+}
+
+export async function bufferDiagram(
+  id: string, patch: DiagramPatch, userId: string, tx?: Prisma.TransactionClient, { strict = false } = {},
+): Promise<void> {
+  if (!tx) return withDiagramWriteLock(id, (locked) => bufferDiagram(id, patch, userId, locked, { strict }));
   const key = `diagram:${id}`;
   try {
     const existing = await redis.get(key);
@@ -50,13 +63,15 @@ export async function bufferDiagram(id: string, patch: DiagramPatch, userId: str
     if (patch.edges !== undefined) merged.edges = patch.edges;
     if (patch.viewport !== undefined) merged.viewport = patch.viewport;
     if (patch.name !== undefined) merged.name = patch.name;
-    await redis.pipeline()
+    const results = await redis.multi()
       .set(key, JSON.stringify({ patch: merged, userId }), 'EX', TTL_SECONDS)
       .sadd(DIRTY_SET, id)
       .exec();
-  } catch {
+    if (!results || results.some(([error]) => error)) throw new Error('Diagram buffer write failed.');
+  } catch (error) {
+    if (strict && process.env.REDIS_URL) throw error;
     // Redis unavailable - write directly to Postgres as fallback
-    await prisma.diagram.update({ where: { id, deletedAt: null }, data: patch as Record<string, unknown> });
+    await tx.diagram.update({ where: { id, deletedAt: null }, data: patch as Record<string, unknown> });
   }
 }
 
@@ -72,10 +87,15 @@ export async function discardDiagramBuffer(id: string): Promise<void> {
 export async function flushDiagram(id: string): Promise<void> {
   const key = `diagram:${id}`;
   try {
-    const raw = await redis.get(key);
+    if (await redis.exists(key) === 0) return;
+    const raw = await withDiagramWriteLock(id, async (tx) => {
+      const current = await redis.get(key);
+      if (!current) return null;
+      const { patch }: DiagramBuffer = JSON.parse(current);
+      await tx.diagram.update({ where: { id, deletedAt: null }, data: patch as Record<string, unknown> });
+      return current;
+    });
     if (!raw) return;
-    const { patch }: DiagramBuffer = JSON.parse(raw);
-    await prisma.diagram.updateMany({ where: { id, deletedAt: null }, data: patch as Record<string, unknown> });
     await redis.eval(
       `if redis.call('GET', KEYS[1]) == ARGV[1] then
          redis.call('DEL', KEYS[1])

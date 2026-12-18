@@ -1,7 +1,7 @@
 'use server';
 
 import { requireSession } from '@/lib/auth';
-import { bufferDiagram, discardDiagramBuffer } from '@/lib/redis';
+import { bufferDiagram, discardDiagramBuffer, readBufferedDiagramPatches } from '@/lib/redis';
 import { assertDiagramAccess, assertDiagramWriteAccess, assertProjectWriteAccess } from '@/lib/access';
 import { prisma } from '@/lib/db';
 
@@ -10,12 +10,13 @@ export async function getDiagram(id: string) {
   // Access is verified before diagram data is fetched - avoids reading
   // sensitive node/edge data prior to the authorization check.
   await assertDiagramAccess(id, session.user.id);
+  const pending = (await readBufferedDiagramPatches([id], { strict: false })).get(id);
   const diagram = await prisma.diagram.findUnique({
     where: { id, deletedAt: null },
     include: { project: { select: { name: true, teamId: true } } },
   });
   if (!diagram) throw new Error('Diagram not found');
-  return diagram;
+  return { ...diagram, ...pending };
 }
 
 export async function saveDiagram(

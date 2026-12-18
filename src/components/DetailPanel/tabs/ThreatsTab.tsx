@@ -2,11 +2,12 @@ import { useState, useRef, useEffect, useTransition } from 'react';
 import { Plus, Trash2, AlertTriangle, Search, Pencil, X, Sparkles, Info, BookMarked, Bookmark, Library, ChevronDown, Globe } from 'lucide-react';
 import { useDiagramStore } from '@/store/diagramStore';
 import { useProjectStore } from '@/store/projectStore';
-import type { NodeData, Threat, Risk, RiskLevel } from '@/types';
+import type { NodeData, Threat, Risk } from '@/types';
 import { useT } from '@/hooks/useT';
 import { AISuggestCwe } from '@/features/ui';
 import { searchCwe, type CweEntry } from '@/data/cwe';
 import { cn } from '@/utils/cn';
+import { calcRiskLevel } from '@/utils/riskAssessment';
 import {
   getLibraryEntries,
   saveToLibrary,
@@ -54,15 +55,6 @@ export const STRIDE_RISK_DEFAULTS: Record<Threat['stride'], { likelihood: 1|2|3|
   D: { likelihood: 4, impact: 3 }, // DoS           → HIGH
   E: { likelihood: 2, impact: 5 }, // EoP           → HIGH
 };
-
-function calcRiskLevel(likelihood: number, impact: number): RiskLevel {
-  const score = likelihood * impact;
-  if (score >= 20) return 'critical';
-  if (score >= 12) return 'high';
-  if (score >= 6) return 'medium';
-  if (score >= 2) return 'low';
-  return 'negligible';
-}
 
 interface Props {
   nodeId: string;

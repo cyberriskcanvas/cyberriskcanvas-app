@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import type { Risk } from '@/types';
+import { applyRiskEdit, calcRiskLevel, parseRiskEdit, riskEditValues } from '../riskAssessment';
+
+const original: Risk = {
+  id: 'risk-1', threatId: 'threat-1', likelihood: 4, impact: 4, level: 'high', status: 'open',
+  acceptedBy: 'Reviewer', acceptanceDate: '2026-01-01', acceptanceReason: 'Prior decision', acceptedByProfile: true,
+};
+const assessor = { assessedBy: 'Engineer', assessedAt: '2026-07-12T10:00:00Z' };
+
+describe('parseRiskEdit', () => {
+  it('accepts existing risks without a residual assessment', () => {
+    const edit = riskEditValues(original);
+    expect(parseRiskEdit(edit)).toEqual({ likelihood: 4, impact: 4, status: 'open', residualRisk: null });
+  });
+
+  it('rejects invalid ratings, statuses, and a missing residual rationale', () => {
+    const edit = riskEditValues(original);
+    expect(parseRiskEdit({ ...edit, likelihood: 2.5 })).toBeNull();
+    expect(parseRiskEdit({ ...edit, status: 'risk-accepted' })).toBeNull();
+    expect(parseRiskEdit({ ...edit, residualRisk: { likelihood: 1, impact: 4, rationale: '  ' } })).toBeNull();
+  });
+
+  it('normalizes the rationale and ignores client-supplied assessment metadata', () => {
+    const edit = riskEditValues(original);
+    expect(parseRiskEdit({
+      ...edit, residualRisk: { likelihood: 1, impact: 4, rationale: ' Verified controls. ', assessedBy: 'Other user' },
+    })?.residualRisk).toEqual({ likelihood: 1, impact: 4, rationale: 'Verified controls.' });
+  });
+});
+
+describe('applyRiskEdit', () => {
+  it('records a residual rating separately and clears the previous acceptance', () => {
+    const edit = { ...riskEditValues(original), residualRisk: { likelihood: 1 as const, impact: 4 as const, rationale: 'Controls tested.' } };
+    const updated = applyRiskEdit(original, edit, assessor);
+    expect(updated).toMatchObject({ likelihood: 4, impact: 4, level: 'high', residualRisk: { ...edit.residualRisk, ...assessor } });
+    expect(updated).not.toHaveProperty('acceptedBy');
+    expect(updated).not.toHaveProperty('acceptedByProfile');
+    expect(calcRiskLevel(updated.residualRisk!.likelihood, updated.residualRisk!.impact)).toBe('low');
+  });
+
+  it('recomputes the initial rating and permits removing the residual assessment', () => {
+    const previous: Risk = { ...original, residualRisk: { likelihood: 1, impact: 3, rationale: 'Initial test', ...assessor } };
+    const updated = applyRiskEdit(previous, { ...riskEditValues(previous), likelihood: 5, residualRisk: null }, assessor);
+    expect(updated.level).toBe('critical');
+    expect(updated).not.toHaveProperty('residualRisk');
+    expect(updated).not.toHaveProperty('acceptanceReason');
+  });
+
+  it('preserves assessment metadata and acceptance when only the status changes', () => {
+    const previous: Risk = { ...original, residualRisk: { likelihood: 1, impact: 3, rationale: 'Initial test', ...assessor } };
+    const updated = applyRiskEdit(previous, { ...riskEditValues(previous), status: 'in-progress' }, { ...assessor, assessedAt: 'later' });
+    expect(updated).toEqual({ ...previous, status: 'in-progress' });
+  });
+});

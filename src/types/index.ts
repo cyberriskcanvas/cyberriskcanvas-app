@@ -60,6 +60,13 @@ export interface Risk {
   mitigation?: string;
   status: 'open' | 'in-progress' | 'mitigated';
   bsiEnvironment?: BSIEnvironmentParameters;
+  residualRisk?: {
+    likelihood: Risk['likelihood'];
+    impact: Risk['impact'];
+    rationale: string;
+    assessedBy: string;
+    assessedAt: string;
+  };
   acceptanceReason?: string;
   acceptedBy?: string;
   acceptanceDate?: string;

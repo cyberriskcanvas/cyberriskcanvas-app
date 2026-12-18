@@ -3,13 +3,13 @@ import { useSession } from 'next-auth/react';
 import { useReactFlow } from '@xyflow/react';
 import { connectSocket, getSocket } from '@/services/socket';
 import { useDiagramStore } from '@/store/diagramStore';
-import type { CollabUser, DiagramNode, DiagramEdge } from '@/types';
+import type { CollabUser, DiagramNode, DiagramEdge, Risk } from '@/types';
 
 const CURSOR_THROTTLE_MS = 50;
 
 export function useCollaboration(diagramId: string | null) {
   const { data: session } = useSession();
-  const { addCollaborator, removeCollaborator, setCollaborators, updateCursor, setNodes, setEdges } =
+  const { addCollaborator, removeCollaborator, setCollaborators, updateCursor, setNodes, setEdges, replaceRisk } =
     useDiagramStore();
   const { screenToFlowPosition } = useReactFlow();
   const lastCursorEmit = useRef(0);
@@ -47,6 +47,10 @@ export function useCollaboration(diagramId: string | null) {
       setEdges(edges);
     });
 
+    socket.on('risk-saved', ({ componentId, risk }: { componentId: string; risk: Risk }) => {
+      if (useDiagramStore.getState().diagramId === diagramId) replaceRisk(componentId, risk);
+    });
+
     return () => {
       socket.emit('leave-diagram', { diagramId });
       socket.off('diagram-state');
@@ -55,8 +59,9 @@ export function useCollaboration(diagramId: string | null) {
       socket.off('cursor-update');
       socket.off('nodes-changed');
       socket.off('edges-changed');
+      socket.off('risk-saved');
     };
-  }, [diagramId, session?.user?.id, addCollaborator, removeCollaborator, setCollaborators, updateCursor, setNodes, setEdges]);
+  }, [diagramId, session?.user?.id, addCollaborator, removeCollaborator, setCollaborators, updateCursor, setNodes, setEdges, replaceRisk]);
 
   const emitCursor = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {

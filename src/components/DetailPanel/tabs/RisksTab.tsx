@@ -20,7 +20,9 @@ import {
   calculateBSILikelihood,
 } from '@/data/bsiEnvironment';
 import { useT } from '@/hooks/useT';
+import { useRiskAssessmentT } from '@/i18n/riskAssessment';
 import { cn } from '@/utils/cn';
+import { calcRiskLevel } from '@/utils/riskAssessment';
 
 type ExampleEntry = { threat: Omit<Threat, 'id'>; risk: Omit<Risk, 'id' | 'threatId' | 'level'> };
 
@@ -38,15 +40,6 @@ const EXAMPLE_ENTRIES: ExampleEntry[] = [
     risk: { likelihood: 3, impact: 3, status: 'in-progress', mitigation: 'Restrict OBD-II access; require authenticated sessions' },
   },
 ];
-
-export function calcRiskLevel(likelihood: number, impact: number): RiskLevel {
-  const score = likelihood * impact;
-  if (score >= 20) return 'critical';
-  if (score >= 12) return 'high';
-  if (score >= 6) return 'medium';
-  if (score >= 2) return 'low';
-  return 'negligible';
-}
 
 export const LEVEL_COLORS: Record<RiskLevel, string> = {
   critical: 'bg-red-100 text-red-800 border-red-300',
@@ -127,6 +120,7 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
   const threats = (data.threats ?? []) as Threat[];
   const assets = (data.assets ?? []) as Asset[];
   const t = useT();
+  const assessmentT = useRiskAssessmentT();
 
   const effectiveProfile = useMemo(() => {
     const zoneId = zonesOf(nodes).get(nodeId) ?? null;
@@ -304,6 +298,15 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
                     )}
 
                     {r.mitigation && <p className="mt-1 text-xs text-[#6b6460] line-clamp-2">{r.mitigation}</p>}
+                    {r.residualRisk && (
+                      <div className="mt-1 rounded bg-white/70 p-1.5 text-xs text-[#3d3a36]">
+                        <p className="font-semibold">
+                          {assessmentT.residual} · {assessmentT.levels[calcRiskLevel(r.residualRisk.likelihood, r.residualRisk.impact)]}
+                          {' '}({r.residualRisk.likelihood} × {r.residualRisk.impact})
+                        </p>
+                        <p className="mt-0.5 whitespace-pre-wrap break-words">{r.residualRisk.rationale}</p>
+                      </div>
+                    )}
                     {r.acceptedByProfile && (
                       <div className="mt-1.5 flex flex-wrap items-center gap-2">
                         <span className={cn(

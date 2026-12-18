@@ -210,7 +210,15 @@ describe('aggregateDiagram - traceability rows', () => {
     expect(result.traceabilityRows[0].complete).toBe(true);
   });
 
-  it('marks measure incomplete when evidenceLink is missing', () => {
+  it('marks a measure with an uploaded file and no link complete', () => {
+    const evidenceFiles = [{ id: 'file-1', name: 'TLS test report.pdf' }];
+    const nodes = [
+      makeNode('n1', 'hardware', { measures: [{ ...makeMeasure('m1'), evidenceFiles }] }),
+    ];
+    expect(aggregateDiagram(nodes).traceabilityRows[0]).toMatchObject({ complete: true, evidenceFiles });
+  });
+
+  it('marks a measure incomplete when it has no evidence', () => {
     const nodes = [
       makeNode('n1', 'hardware', { measures: [makeMeasure('m1')] }),
     ];

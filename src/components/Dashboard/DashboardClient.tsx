@@ -285,7 +285,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
         {validTab === 'risks' && (
           <div className="grid gap-6 xl:grid-cols-2">
             <div className="xl:col-span-2"><ThreatsBreakdown threats={summary.threats} /></div>
-            <div className="xl:col-span-2"><TraceabilityMatrix rows={summary.traceabilityRows} /></div>
+            <div className="xl:col-span-2"><TraceabilityMatrix rows={summary.traceabilityRows} projectId={projectId} /></div>
           </div>
         )}
 

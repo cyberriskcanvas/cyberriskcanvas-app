@@ -6,6 +6,7 @@ import { renderOperatingProfileText, type OperatingProfile } from '@/lib/protect
 import { modelCheckTranslations } from '@/i18n/modelCheck';
 import type { Finding } from './modelCheck';
 import type { DiagramSummary } from './aggregateDiagram';
+import type { Measure } from '@/types';
 import { generateStatementOfApplicability } from '@/data/tr03183h';
 import { BRAND, MM, PAGE_WIDTH, WHITE, dataTable, downloadPdf, note, pdfDocument, section, type Cell } from './pdf';
 
@@ -27,6 +28,10 @@ export interface PdfModelCheck {
 const RISK_COLOR: Record<string, string> = { critical: '#dc2626', high: '#f97316', medium: '#eab308', low: '#22c55e', negligible: '#6b7280' };
 const pct = (v: number | null, empty = 'N/A') => (v !== null ? `${v}%` : empty);
 const count = (v: unknown) => String((v as unknown[] | undefined)?.length ?? 0);
+
+function evidenceSummary({ evidenceLink, evidenceFiles }: Pick<Measure, 'evidenceLink' | 'evidenceFiles'>): string {
+  return [evidenceLink?.trim(), ...(evidenceFiles ?? []).map((file) => file.name)].filter(Boolean).join('\n') || '-';
+}
 
 export async function exportPdf(
   diagramName: string,
@@ -150,7 +155,7 @@ export async function exportPdf(
       ? note('No measures defined.')
       : dataTable(
           ['Component', 'Measure', 'Status', 'Owner', 'Due Date', 'Evidence / Accepted By'],
-          summary.measures.map((m) => [m.componentLabel, m.title, m.status, m.owner ?? '-', m.dueDate ?? '-', m.riskAccepted ? `Accepted by: ${m.acceptedBy ?? '-'}` : (m.evidenceLink ?? '-')]),
+          summary.measures.map((m) => [m.componentLabel, m.title, m.status, m.owner ?? '-', m.dueDate ?? '-', m.riskAccepted ? `Accepted by: ${m.acceptedBy ?? '-'}` : evidenceSummary(m)]),
           { fontSize: 7.5, widths: { 5: 50 } },
         ),
   ];
@@ -164,7 +169,7 @@ export async function exportPdf(
           summary.traceabilityRows.map((r): Cell[] => [
             r.componentLabel, r.threatName, r.riskLevel.toUpperCase(), r.measureTitle,
             r.riskAccepted ? 'Risk Accepted' : 'Measure',
-            r.riskAccepted ? (r.acceptedBy ?? '-') : (r.evidenceLink ?? '-'),
+            r.riskAccepted ? (r.acceptedBy ?? '-') : evidenceSummary(r),
             { text: r.complete ? 'Yes' : 'No', color: r.complete ? '#22c55e' : '#ef4444', bold: true, alignment: 'center' },
           ]),
           { fontSize: 7, widths: { 5: 40 } },

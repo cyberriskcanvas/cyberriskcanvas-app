@@ -29,6 +29,7 @@ export interface TraceabilityRow {
   riskLevel: string;
   measureTitle: string;
   evidenceLink?: string;
+  evidenceFiles?: Measure['evidenceFiles'];
   riskAccepted: boolean;
   acceptanceReason?: string;
   acceptedBy?: string;
@@ -124,7 +125,7 @@ export function aggregateDiagram(nodes: DiagramNode[]): DiagramSummary {
     const linkedThreat = linkedRisk ? threats.find((t) => t.id === linkedRisk.threatId) : undefined;
     const complete = m.riskAccepted
       ? !!(m.acceptanceReason?.trim() && m.acceptedBy?.trim())
-      : !!(m.title.trim() && m.evidenceLink?.trim());
+      : !!(m.title.trim() && (m.evidenceLink?.trim() || m.evidenceFiles?.length));
     return {
       measureId: m.id,
       componentLabel: m.componentLabel,
@@ -132,6 +133,7 @@ export function aggregateDiagram(nodes: DiagramNode[]): DiagramSummary {
       riskLevel: linkedRisk?.level ?? '-',
       measureTitle: m.title,
       evidenceLink: m.evidenceLink,
+      evidenceFiles: m.evidenceFiles,
       riskAccepted: m.riskAccepted ?? false,
       acceptanceReason: m.acceptanceReason,
       acceptedBy: m.acceptedBy,

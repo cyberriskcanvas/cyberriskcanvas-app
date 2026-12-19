@@ -333,7 +333,8 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
             versionId={measureVersionId} onVersionChange={setMeasureVersion} />
         )}
 
-        {validTab === 'compare' && <VersionComparisonPanel key={projectId} projectId={projectId} dashboardDiagramId={diagramId} />}
+        {validTab === 'compare' && <VersionComparisonPanel key={projectId}
+          projectId={projectId} projectName={diagramName} dashboardDiagramId={diagramId} />}
       </main>
 
       <SecurityTxtModal

@@ -44,7 +44,13 @@ export interface VersionChange {
   label: string;
   location?: string;
   measure?: MeasureTarget;
-  fields: { name: string; before: string; after: string }[];
+  fields: { name: string; before: string; after: string; truncated?: true }[];
+}
+
+export type VersionComparisonFilters = { category: ChangeCategory | ''; kind: ChangeKind | '' };
+
+export function filterVersionChanges(changes: readonly VersionChange[], { category, kind }: VersionComparisonFilters) {
+  return changes.filter((change) => (!category || change.category === category) && (!kind || change.kind === kind));
 }
 
 type ReviewCandidate = {
@@ -73,8 +79,16 @@ const unavailableResult = Symbol('unavailable test result');
 
 function display(value: unknown): string {
   if (value === undefined || value === null || value === '' || value === unavailableResult) return '';
-  const content = typeof value === 'object' ? stable(value) : String(value);
-  return content.length > 240 ? `${content.slice(0, 237)}…` : content;
+  return typeof value === 'object' ? stable(value) : String(value);
+}
+
+function changeField(name: string, previous: unknown, current: unknown): VersionChange['fields'][number] {
+  const before = display(previous);
+  const after = display(current);
+  const preview = (value: string) => value.length > 240 ? `${value.slice(0, 237)}…` : value;
+  return before.length > 240 || after.length > 240
+    ? { name, before: preview(before), after: preview(after), truncated: true }
+    : { name, before, after };
 }
 
 function compareEntities(category: ChangeCategory, before: Entity[], after: Entity[]): VersionChange[] {
@@ -88,9 +102,8 @@ function compareEntities(category: ChangeCategory, before: Entity[], after: Enti
     if (!visible) continue;
     const base = { id, category, label: visible.label, location: visible.location, ...(visible.measure && { measure: visible.measure }) };
     if (!old || !current) {
-      const fields = Object.keys(visible.fields).map((name) => ({
-        name, before: display(old?.fields[name]), after: display(current?.fields[name]),
-      })).filter(({ before, after }) => before || after);
+      const fields = Object.keys(visible.fields).map((name) => changeField(name, old?.fields[name], current?.fields[name]))
+        .filter(({ before, after }) => before || after);
       changes.push({ ...base, kind: current ? 'added' : 'removed', fields });
       continue;
     }
@@ -100,7 +113,7 @@ function compareEntities(category: ChangeCategory, before: Entity[], after: Enti
         const right = current.fields[name];
         return left !== unavailableResult && right !== unavailableResult && !same(left, right);
       })
-      .map((name) => ({ name, before: display(old.fields[name]), after: display(current.fields[name]) }));
+      .map((name) => changeField(name, old.fields[name], current.fields[name]));
     if (fields.length) changes.push({ ...base, kind: 'modified', fields });
   }
   return changes.sort((a, b) => a.label.localeCompare(b.label) || (a.location ?? '').localeCompare(b.location ?? '') || a.id.localeCompare(b.id));

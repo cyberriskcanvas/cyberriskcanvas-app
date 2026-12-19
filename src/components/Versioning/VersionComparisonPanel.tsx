@@ -8,13 +8,13 @@ import { compareProjectVersions } from '@/actions/versionComparison';
 import { useVersionComparisonT, type VersionComparisonT } from '@/i18n/versionComparison';
 import { useVerificationT } from '@/i18n/verification';
 import { measureWorklistHref } from '@/utils/measurePlanning';
-import type { VerificationStatus } from '@/utils/measureVerification';
-import type { SecurityTestStatus } from '@/types';
-import { changeCategories, changeKinds, type ChangeCategory, type ChangeKind, type VersionChange } from '@/utils/projectVersionDiff';
+import { changeCategories, changeKinds, filterVersionChanges, type ChangeCategory, type ChangeKind, type VersionChange } from '@/utils/projectVersionDiff';
+import { comparisonVersionLabel, comparisonWarnings, presentVersionField } from '@/utils/versionComparisonPresentation';
 import { cn } from '@/utils/cn';
+import { VersionComparisonPdfButton } from './VersionComparisonPdfButton';
 
 type Version = Awaited<ReturnType<typeof getProjectVersions>>[number];
-type Result = Extract<Awaited<ReturnType<typeof compareProjectVersions>>, { status: 'ok' }>;
+type Result = Extract<Awaited<ReturnType<typeof compareProjectVersions>>, { status: 'ok' }> & { comparedAt: Date };
 const pageSize = 25;
 const fieldClass = 'mt-1 block w-full rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm';
 const buttonClass = 'rounded-md border border-[#ded9cf] bg-white px-3 py-1.5 text-sm font-medium hover:bg-[#f4f1ec] disabled:opacity-50';
@@ -22,25 +22,11 @@ const kindColor: Record<ChangeKind, string> = {
   added: 'bg-green-100 text-green-800', removed: 'bg-red-100 text-red-800', modified: 'bg-amber-100 text-amber-800',
 };
 
-function displayValue(value: string, t: VersionComparisonT): string {
-  if (value === 'true') return t.yes;
-  if (value === 'false') return t.no;
-  return value || '—';
-}
-
 function ChangeRow({ change, t, verification, dashboardDiagramId, base, target }: {
   change: VersionChange; t: VersionComparisonT; verification: ReturnType<typeof useVerificationT>;
   dashboardDiagramId: string; base: Result['base']; target: Result['target'];
 }) {
   const { measure } = change;
-
-  function displayField(name: string, value: string) {
-    if (name === 'verification') return verification.statuses[value as VerificationStatus] ?? displayValue(value, t);
-    if (change.category === 'tests' && name === 'status' && Object.hasOwn(verification.testStatuses, value)) {
-      return verification.testStatuses[value as SecurityTestStatus];
-    }
-    return displayValue(value, t);
-  }
 
   return (
     <details className="border-b border-[#eeeae4] last:border-0">
@@ -52,19 +38,19 @@ function ChangeRow({ change, t, verification, dashboardDiagramId, base, target }
         <span className="ml-2 text-xs text-[#6b6460]">{t.categories[change.category]}{change.location && <> · {change.location}</>}</span>
       </summary>
       <dl className="grid gap-2 bg-[#faf9f7] px-4 py-3 text-xs sm:grid-cols-2">
-        {change.fields.map((field) => (
-          <div key={field.name} className="min-w-0">
-            <dt className="font-semibold">
-              {change.category === 'tests' && field.name === 'status' ? verification.details.result
-                : t.fields[field.name as keyof typeof t.fields] ?? field.name}
-            </dt>
-            <dd className="mt-0.5 break-words">
-              {change.kind !== 'added' && displayField(field.name, field.before)}
-              {change.kind === 'modified' && <span className="px-1 text-[#6b6460]">→</span>}
-              {change.kind !== 'removed' && displayField(field.name, field.after)}
-            </dd>
-          </div>
-        ))}
+        {change.fields.map((field) => {
+          const { label, before, after } = presentVersionField(change.category, field, t, verification);
+          return (
+            <div key={field.name} className="min-w-0">
+              <dt className="font-semibold">{label}</dt>
+              <dd className="mt-0.5 break-words">
+                {change.kind !== 'added' && before}
+                {change.kind === 'modified' && <span className="px-1 text-[#6b6460]">→</span>}
+                {change.kind !== 'removed' && after}
+              </dd>
+            </div>
+          );
+        })}
       </dl>
       {measure && (
         <div className="flex flex-wrap gap-x-4 gap-y-2 bg-[#faf9f7] px-4 pb-3 text-xs">
@@ -81,7 +67,9 @@ function ChangeRow({ change, t, verification, dashboardDiagramId, base, target }
   );
 }
 
-export function VersionComparisonPanel({ projectId, dashboardDiagramId }: { projectId: string; dashboardDiagramId: string }) {
+export function VersionComparisonPanel({ projectId, projectName, dashboardDiagramId }: {
+  projectId: string; projectName: string; dashboardDiagramId: string;
+}) {
   const t = useVersionComparisonT();
   const verification = useVerificationT();
   const searchParams = useSearchParams();
@@ -130,7 +118,7 @@ export function VersionComparisonPanel({ projectId, dashboardDiagramId }: { proj
     setError(null);
     compareProjectVersions(projectId, savedBase, savedTarget).then((selected) => {
       if (ignore) return;
-      if (selected.status === 'ok') setResult(selected);
+      if (selected.status === 'ok') setResult({ ...selected, comparedAt: new Date() });
       else setError(selected.status === 'version-changed' ? 'changed' : 'invalid');
     }).catch(() => {
       if (!ignore) setError('failed');
@@ -156,16 +144,12 @@ export function VersionComparisonPanel({ projectId, dashboardDiagramId }: { proj
   }
 
   const available = result?.comparison;
-  const missingCiVersions = result ? [
-    result.comparison.missingCi.base ? `v${result.base.number}` : '',
-    result.comparison.missingCi.target ? `v${result.target.number}` : '',
-  ].filter(Boolean) : [];
+  const warnings = result ? comparisonWarnings(result.comparison, result.base, result.target, t) : [];
   const changes = available?.changes ?? [];
-  const filtered = changes.filter((change) => (!category || change.category === category) && (!kind || change.kind === kind));
+  const filters = { category, kind };
+  const filtered = filterVersionChanges(changes, filters);
   const start = page * pageSize;
   const shown = filtered.slice(start, start + pageSize);
-  const option = (version: Version) => `v${version.number}${version.label ? ` · ${version.label}` : ''} · ${version.status === 'active' ? t.active : t.frozen}`;
-  const parts = (values: string[]) => values.map((value) => value || t.defaultPart).join(', ');
 
   return (
     <section className="space-y-4">
@@ -180,14 +164,14 @@ export function VersionComparisonPanel({ projectId, dashboardDiagramId }: { proj
             <label htmlFor={`${fieldId}-base`} className="text-sm font-medium">{t.base}</label>
             <select id={`${fieldId}-base`} className={fieldClass} value={baseId} disabled={comparing}
               onChange={(event) => { setDraft({ baseId: event.target.value, targetId }); setResult(null); }}>
-              {versions.map((version) => <option key={version.id} value={version.id}>{option(version)}</option>)}
+              {versions.map((version) => <option key={version.id} value={version.id}>{comparisonVersionLabel(version, t)}</option>)}
             </select>
           </div>
           <div>
             <label htmlFor={`${fieldId}-target`} className="text-sm font-medium">{t.target}</label>
             <select id={`${fieldId}-target`} className={fieldClass} value={targetId} disabled={comparing}
               onChange={(event) => { setDraft({ baseId, targetId: event.target.value }); setResult(null); }}>
-              {versions.map((version) => <option key={version.id} value={version.id}>{option(version)}</option>)}
+              {versions.map((version) => <option key={version.id} value={version.id}>{comparisonVersionLabel(version, t)}</option>)}
             </select>
           </div>
           <button type="submit" disabled={comparing || baseId === targetId}
@@ -200,7 +184,11 @@ export function VersionComparisonPanel({ projectId, dashboardDiagramId }: { proj
         <button type="button" onClick={() => setReload((count) => count + 1)} className={buttonClass}>{t.reload}</button>
       )}
       {result && available && <>
-        <h3 className="text-base font-semibold">{t.compareLabel(result.base.number, result.target.number)}</h3>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <h3 className="text-base font-semibold">{t.compareLabel(result.base.number, result.target.number)}</h3>
+          <VersionComparisonPdfButton report={{ ...result, projectName, filters }}
+            className={cn(buttonClass, 'inline-flex items-center gap-1.5')} />
+        </div>
         <div className="grid grid-cols-3 gap-2">
           {changeKinds.map((value) => (
             <div key={value} className={cn('rounded-lg px-3 py-2 sm:px-4', kindColor[value])}>
@@ -209,14 +197,9 @@ export function VersionComparisonPanel({ projectId, dashboardDiagramId }: { proj
             </div>
           ))}
         </div>
-        {(available.missingArchitecture || missingCiVersions.length > 0 || !available.sbomCompared ||
-          available.sbomBaseOnly.length > 0 || available.sbomTargetOnly.length > 0) && (
+        {warnings.length > 0 && (
           <ul className="space-y-1 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-            {available.missingArchitecture && <li>{t.missingArchitecture}</li>}
-            {missingCiVersions.length > 0 && <li>{t.missingCi(missingCiVersions.join(', '))}</li>}
-            {!available.sbomCompared && <li>{t.noSboms}</li>}
-            {available.sbomBaseOnly.length > 0 && <li>{t.baseOnly} · {parts(available.sbomBaseOnly)}</li>}
-            {available.sbomTargetOnly.length > 0 && <li>{t.targetOnly} · {parts(available.sbomTargetOnly)}</li>}
+            {warnings.map((warning) => <li key={warning}>{warning}</li>)}
           </ul>
         )}
         {available.review.length > 0 && (

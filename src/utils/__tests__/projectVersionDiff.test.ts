@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DiagramEdge, DiagramNode, Risk, SecurityTest } from '@/types';
-import { compareVersionSnapshots, type VersionSide } from '../projectVersionDiff';
+import { compareVersionSnapshots, filterVersionChanges, type VersionSide } from '../projectVersionDiff';
 
 const risk: Risk = {
   id: 'r1', threatId: 'threat', level: 'medium', likelihood: 3, impact: 3, status: 'open', acceptedBy: 'Reviewer',
@@ -91,6 +91,36 @@ describe('compareVersionSnapshots', () => {
     for (const [kind, diagramId] of [['modified', 'diagram'], ['removed', 'archived-diagram'], ['added', 'new-diagram']]) {
       expect(changes.find((item) => item.kind === kind)?.measure).toEqual({ diagramId, componentId: 'server', measureId: 'm' });
     }
+  });
+
+  it('marks clipped values even when the visible excerpts are identical', () => {
+    const shared = 'Description '.repeat(24);
+    const old = component('server', 10);
+    const current = component('server', 10);
+    old.data.description = shared + 'original';
+    current.data.description = shared + 'new';
+    const { changes } = compareVersionSnapshots(side([old]), side([current]));
+    const excerpt = shared.slice(0, 237) + '…';
+    expect(changes).toMatchObject([{
+      category: 'components', kind: 'modified',
+      fields: [{ name: 'description', before: excerpt, after: excerpt, truncated: true }],
+    }]);
+  });
+
+  it('applies both comparison filters to the full change list', () => {
+    const old = component('server', 10);
+    const current = component('server', 10);
+    const measures = Array.from({ length: 28 }, (_, index) => ({ id: `m${index}`, title: `Measure ${index}`, status: 'open' as const }));
+    old.data.measures = measures;
+    current.data.measures = [
+      ...measures.map((measure) => ({ ...measure, owner: 'New owner' })),
+      { id: 'new', title: 'Added measure', status: 'open' },
+    ];
+    current.data.description = 'Updated component';
+    const { changes } = compareVersionSnapshots(side([old]), side([current]));
+    const selected = filterVersionChanges(changes, { category: 'measures', kind: 'modified' });
+    expect(selected).toHaveLength(28);
+    expect(selected.every(({ category, kind }) => category === 'measures' && kind === 'modified')).toBe(true);
   });
 
   it('compares effective CI outcomes for linked tests and their measures', () => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, Link2, Pencil, Search } from 'lucide-react';
 import { saveRiskAssessment } from '@/actions/riskAssessment';
 import { saveMeasureLinks } from '@/actions/measureVerification';
@@ -11,7 +11,7 @@ import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
 import { useDiagramStore } from '@/store/diagramStore';
 import { aggregateDiagram } from '@/utils/aggregateDiagram';
 import { cn } from '@/utils/cn';
-import { calcRiskLevel, type RiskEdit } from '@/utils/riskAssessment';
+import { calcRiskLevel, type RiskAssessmentTarget, type RiskEdit } from '@/utils/riskAssessment';
 import { requirementCode, type ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 import { RiskAssessmentForm } from './RiskAssessmentForm';
 import { MeasureLinksForm, type MeasureLinks } from './MeasureLinksForm';
@@ -22,10 +22,12 @@ type View = (typeof views)[number];
 type TableView = Exclude<View, 'requirements'>;
 type Row = { id: string; componentId: string; componentLabel: string; cells: string[] };
 
-export function RiskAssessmentView({ diagramId, projectId, editableVersionId, requirements, onRequirementsChange, onOpenComponent }: {
+export function RiskAssessmentView({ diagramId, projectId, currentVersionId, editableVersionId, target, requirements, onRequirementsChange, onOpenComponent }: {
   diagramId: string;
   projectId: string;
+  currentVersionId: string | null;
   editableVersionId: string | null;
+  target: RiskAssessmentTarget | null;
   requirements: ProductSecurityRequirement[];
   onRequirementsChange: (requirements: ProductSecurityRequirement[]) => void;
   onOpenComponent: (componentId: string, tab: TableView | 'security-tests') => void;
@@ -35,12 +37,17 @@ export function RiskAssessmentView({ diagramId, projectId, editableVersionId, re
   const rt = useSecurityRequirementsT();
   useCollaboration(diagramId);
   const nodes = useDiagramStore((state) => state.nodes);
+  const diagramReady = useDiagramStore((state) => state.diagramId === diagramId);
   const [view, setView] = useState<View>('risks');
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
+  const linkedRow = useRef<HTMLTableRowElement>(null);
   const summary = useMemo(() => aggregateDiagram(nodes, [], requirements), [nodes, requirements]);
   const risksByKey = new Map(summary.risks.map((risk) => [rowKey(risk), risk]));
+  const requestedKey = diagramReady && target && target.versionId === currentVersionId
+    ? rowKey({ componentId: target.componentId, id: target.riskId }) : null;
+  const linkedKey = requestedKey && risksByKey.has(requestedKey) ? requestedKey : null;
   const measuresByKey = new Map(summary.measures.map((measure) => [rowKey(measure), measure]));
   const testsByComponent = new Map(summary.components.map((component) => [component.id, component.data.securityTests ?? []]));
   const traceabilityByKey = new Map(summary.traceabilityRows.map((row) => [rowKey({ id: row.measureId, componentId: row.componentId }), row]));
@@ -94,6 +101,12 @@ export function RiskAssessmentView({ diagramId, projectId, editableVersionId, re
   const visibleRows = rowsByView[tableView].filter((row) =>
     rowKey(row) === editing || [row.componentLabel, ...row.cells].some((value) => value.toLocaleLowerCase().includes(query)),
   );
+
+  useEffect(() => {
+    if (view !== 'risks' || !linkedKey) return;
+    linkedRow.current?.focus({ preventScroll: true });
+    linkedRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [view, linkedKey]);
 
   async function save(row: Row, expected: RiskEdit, edit: RiskEdit) {
     if (!editableVersionId) return;
@@ -166,6 +179,11 @@ export function RiskAssessmentView({ diagramId, projectId, editableVersionId, re
             {feedback.text}
           </p>
         )}
+        {view === 'risks' && diagramReady && target && !linkedKey && (
+          <p role="status" className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            {target.versionId === currentVersionId ? t.linkedMissing : t.linkedVersionChanged}
+          </p>
+        )}
         {view === 'requirements' ? (
           <ProductRequirementsPanel projectId={projectId} versionId={editableVersionId} requirements={requirements}
             measures={summary.measures} query={query} onChange={onRequirementsChange} />
@@ -180,12 +198,14 @@ export function RiskAssessmentView({ diagramId, projectId, editableVersionId, re
             <tbody className="divide-y divide-[#eeeae4]">
               {visibleRows.map((row) => {
                 const key = rowKey(row);
+                const linked = view === 'risks' && key === linkedKey;
                 const risk = view === 'risks' ? risksByKey.get(key) : undefined;
                 const measure = view === 'measures' ? measuresByKey.get(key) : undefined;
                 const linkable = measure && !measure.riskAccepted && measure.status !== 'risk-accepted';
                 return (
                   <Fragment key={key}>
-                    <tr className="hover:bg-[#faf9f7]">
+                    <tr ref={linked ? linkedRow : undefined} tabIndex={linked ? -1 : undefined} aria-current={linked ? true : undefined}
+                      className={cn('hover:bg-[#faf9f7]', linked && 'bg-indigo-50 hover:bg-indigo-50')}>
                       <th scope="row" className="px-3 py-2.5 font-medium">{row.componentLabel}</th>
                       {row.cells.map((cell, index) => <td key={columns[index]} className="px-3 py-2.5">{cell}</td>)}
                       <td className="whitespace-nowrap px-3 py-2.5 text-right">

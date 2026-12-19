@@ -1,12 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import type { Risk } from '@/types';
-import { applyRiskEdit, calcRiskLevel, parseRiskEdit, riskEditValues } from '../riskAssessment';
+import { applyRiskEdit, calcRiskLevel, parseRiskEdit, readRiskAssessmentTarget, riskAssessmentHref, riskEditValues } from '../riskAssessment';
 
 const original: Risk = {
   id: 'risk-1', threatId: 'threat-1', likelihood: 4, impact: 4, level: 'high', status: 'open',
   acceptedBy: 'Reviewer', acceptanceDate: '2026-01-01', acceptanceReason: 'Prior decision', acceptedByProfile: true,
 };
 const assessor = { assessedBy: 'Engineer', assessedAt: '2026-07-12T10:00:00Z' };
+
+describe('risk assessment links', () => {
+  it('round-trips the exact component, risk and working version', () => {
+    const target = { diagramId: 'diagram/a', componentId: 'Wächter / 1', riskId: 'risk & #1' };
+    const url = new URL(riskAssessmentHref(target, 'version+2'), 'https://example.test');
+    expect(url.pathname).toBe('/diagram/diagram%2Fa');
+    expect(url.searchParams.get('tab')).toBe('assessment');
+    expect(readRiskAssessmentTarget(url.searchParams.get('component'), url.searchParams.get('risk'), url.searchParams.get('version')))
+      .toEqual({ componentId: target.componentId, riskId: target.riskId, versionId: 'version+2' });
+  });
+
+  it('requires a single valid ID for each selection', () => {
+    expect(readRiskAssessmentTarget('component', ['risk', 'other'], 'version')).toBeNull();
+    expect(readRiskAssessmentTarget('component', 'risk', null)).toBeNull();
+    expect(readRiskAssessmentTarget('x'.repeat(201), 'risk', 'version')).toBeNull();
+  });
+});
 
 describe('parseRiskEdit', () => {
   it('accepts existing risks without a residual assessment', () => {

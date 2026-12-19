@@ -38,7 +38,10 @@ describe('compareVersionSnapshots', () => {
     expect(compareVersionSnapshots(baseline, side([zone, component('service', 100)])).changes).toEqual([]);
     const shifted = compareVersionSnapshots(baseline, side([zone, component('service', 500)]));
     expect(shifted.changes).toMatchObject([{ category: 'components', kind: 'modified', fields: [{ name: 'zone' }] }]);
-    expect(shifted.review).toMatchObject([{ label: 'Unintended access', reasons: ['environment'] }]);
+    expect(shifted.review).toMatchObject([{
+      label: 'Unintended access', reasons: ['environment'],
+      target: { diagramId: 'diagram', componentId: 'service', riskId: 'r1' },
+    }]);
   });
 
   it('assigns a connection review to both affected components when encryption changes', () => {

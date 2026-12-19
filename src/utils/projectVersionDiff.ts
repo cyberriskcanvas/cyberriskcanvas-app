@@ -1,6 +1,7 @@
 import { effectiveTestStatus, type CiLatest } from '@/lib/ciTestStatus';
 import type { DiagramEdge, DiagramNode, Risk, SecurityTestStatus } from '@/types';
 import { readMeasureTarget, type MeasureTarget } from './measurePlanning';
+import type { RiskTarget } from './riskAssessment';
 import { getMeasureVerification } from './measureVerification';
 import { zonesOf } from './modelCheck';
 import { requirementCode, type ProductSecurityRequirement } from './productSecurityRequirements';
@@ -51,6 +52,7 @@ type ReviewCandidate = {
   id: string;
   label: string;
   location: string;
+  target: RiskTarget | null;
   existingDecision: boolean;
   context: unknown;
   connections: unknown;
@@ -204,6 +206,7 @@ function diagramEntities(diagrams: VersionDiagram[], ciLatest: VersionSide['ciLa
         risks.push({ id, label, location, fields });
         review.push({
           id, label, location, context,
+          target: node.type === 'boundary' ? null : { diagramId: diagram.id, componentId: node.id, riskId: risk.id },
           existingDecision: !!(risk.acceptedBy || risk.acceptedByProfile || risk.residualRisk),
           connections: (linksByNode.get(node.id) ?? []).sort((a, b) => a.id.localeCompare(b.id)),
           assessment: [fields.initialRating, fields.residualRating, fields.threat, fields.bsiEnvironment],
@@ -282,7 +285,7 @@ function sbomEntities(sboms: VersionSide['sboms'], comparableParts: Set<string>)
 
 export function compareVersionSnapshots(before: VersionSide, after: VersionSide) {
   const changes = compareEntities('requirements', requirementEntities(before.requirements), requirementEntities(after.requirements));
-  const review: { id: string; label: string; location: string; reasons: ReviewReason[] }[] = [];
+  const review: (Pick<ReviewCandidate, 'id' | 'label' | 'location' | 'target'> & { reasons: ReviewReason[] })[] = [];
   const missingCi = { base: false, target: false };
   if (before.diagrams && after.diagrams) {
     const old = diagramEntities(before.diagrams, before.ciLatest);
@@ -293,14 +296,14 @@ export function compareVersionSnapshots(before: VersionSide, after: VersionSide)
       changes.push(...compareEntities(category, old[category], current[category]));
     }
     const previous = new Map(old.review.map((item) => [item.id, item]));
-    for (const { id, label, location, context, connections, assessment } of current.review) {
+    for (const { id, label, location, target, context, connections, assessment } of current.review) {
       const prior = previous.get(id);
       if (!prior?.existingDecision) continue;
       const reasons: ReviewReason[] = [];
       if (!same(prior.context, context)) reasons.push('environment');
       if (!same(prior.connections, connections)) reasons.push('connections');
       if (!same(prior.assessment, assessment)) reasons.push('assessment');
-      if (reasons.length) review.push({ id, label, location, reasons });
+      if (reasons.length) review.push({ id, label, location, target, reasons });
     }
   }
   const baseParts = new Set(before.sboms.map((sbom) => sbom.part));

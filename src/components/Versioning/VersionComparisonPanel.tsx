@@ -8,6 +8,7 @@ import { compareProjectVersions } from '@/actions/versionComparison';
 import { useVersionComparisonT, type VersionComparisonT } from '@/i18n/versionComparison';
 import { useVerificationT } from '@/i18n/verification';
 import { measureWorklistHref } from '@/utils/measurePlanning';
+import { riskAssessmentHref } from '@/utils/riskAssessment';
 import { changeCategories, changeKinds, type ChangeKind, type VersionChange } from '@/utils/projectVersionDiff';
 import {
   comparisonVersionLabel, comparisonWarnings, filterVersionChanges, presentVersionField,
@@ -167,6 +168,7 @@ export function VersionComparisonPanel({ projectId, projectName, dashboardDiagra
   }
 
   const available = result?.comparison;
+  const workingVersion = result && [result.base, result.target].find((version) => version.status === 'active');
   const warnings = result ? comparisonWarnings(result.comparison, result.base, result.target, t) : [];
   const changes = available?.changes ?? emptyChanges;
   const { category, kind, query } = filters;
@@ -234,6 +236,12 @@ export function VersionComparisonPanel({ projectId, projectName, dashboardDiagra
               {available.review.map((risk) => <li key={risk.id}>
                 <strong>{risk.label}</strong> · {risk.location}
                 <p className="text-xs text-[#6b6460]">{risk.reasons.map((reason) => t.reasons[reason]).join(' · ')}</p>
+                {risk.target && workingVersion && (
+                  <Link href={riskAssessmentHref(risk.target, workingVersion.id)}
+                    className="text-xs font-medium text-indigo-700 hover:underline">
+                    {t.openRiskAssessment(workingVersion.number)}
+                  </Link>
+                )}
               </li>)}
             </ul>
           </details>

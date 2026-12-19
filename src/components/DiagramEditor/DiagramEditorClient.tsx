@@ -26,6 +26,7 @@ import { useProjectStore } from '@/store/projectStore';
 import type { DiagramNode, DiagramEdge } from '@/types';
 import type { AttackPath } from '@/utils/attackPaths';
 import type { OperatingProfile } from '@/lib/protectionProfile';
+import type { RiskAssessmentTarget } from '@/utils/riskAssessment';
 import type { ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 import { PenLine, ShieldAlert, FileCheck2, FileText, ListChecks, Table2 } from 'lucide-react';
 
@@ -68,19 +69,20 @@ interface Props {
   initialComponentId: string | null;
   initialComponentTab: 'overview' | 'measures';
   initialMeasureId: string | null;
-  initialOperations: boolean;
+  initialProjectTab: 'assessment' | 'operations' | null;
+  riskAssessmentTarget: RiskAssessmentTarget | null;
 }
 
 type ProjectTab = 'tasks' | 'design' | 'assessment' | 'operations' | 'documents' | 'csaf';
 
 export default function DiagramEditorClient({
   diagram, user, activeVersion, iec62443, operatingProfile, canEdit, initialRequirements,
-  initialComponentId, initialComponentTab, initialMeasureId, initialOperations,
+  initialComponentId, initialComponentTab, initialMeasureId, initialProjectTab, riskAssessmentTarget,
 }: Props) {
   const t = useT();
   const journeyT = useJourneyT();
   const riskAssessmentT = useRiskAssessmentT();
-  const [activeTab, setActiveTab] = useState<ProjectTab>(initialComponentId ? 'design' : initialOperations ? 'operations' : 'tasks');
+  const [activeTab, setActiveTab] = useState<ProjectTab>(initialComponentId ? 'design' : initialProjectTab ?? 'tasks');
   const [skipAutoTour, setSkipAutoTour] = useState(!!initialComponentId);
   const [showTemplates, setShowTemplates] = useState(false);
   const [showAI, setShowAI] = useState(false);
@@ -121,9 +123,9 @@ export default function DiagramEditorClient({
       setActiveTab('design');
     } else {
       useDiagramStore.setState({ focusedMeasureId: null });
-      if (initialOperations) setActiveTab('operations');
+      if (initialProjectTab) setActiveTab(initialProjectTab);
     }
-  }, [diagram.id, initialComponentId, initialComponentTab, initialMeasureId, initialOperations]);
+  }, [diagram.id, initialComponentId, initialComponentTab, initialMeasureId, initialProjectTab]);
 
   // The IEC option and operating profile only come from the server when a project is opened:
   // a freeze or a new version must not undo a change made in the product data
@@ -249,9 +251,12 @@ export default function DiagramEditorClient({
 
         {activeTab === 'assessment' && (
           <RiskAssessmentView
+            key={JSON.stringify([diagram.id, currentVersionId, riskAssessmentTarget])}
             diagramId={diagram.id}
             projectId={diagram.projectId}
+            currentVersionId={currentVersionId}
             editableVersionId={editableVersionId}
+            target={riskAssessmentTarget}
             requirements={requirements}
             onRequirementsChange={setRequirements}
             onOpenComponent={(componentId, tab) => {

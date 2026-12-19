@@ -8,11 +8,12 @@ import { getProjectNotes, getIec62443, getOperatingProfile } from '@/actions/pro
 import DiagramEditorClient from '@/components/DiagramEditor/DiagramEditorClient';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
 import { readMeasureTarget } from '@/utils/measurePlanning';
+import { readRiskAssessmentTarget } from '@/utils/riskAssessment';
 import type { DiagramNode } from '@/types';
 
 interface Props {
   params: Promise<{ diagramId: string }>;
-  searchParams: Promise<{ component?: string | string[]; tab?: string | string[]; view?: string | string[]; measure?: string | string[] }>;
+  searchParams: Promise<Partial<Record<'component' | 'tab' | 'view' | 'measure' | 'risk' | 'version', string | string[]>>>;
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -33,7 +34,8 @@ export default async function DiagramEditorPage({ params, searchParams }: Props)
   const diagram = await getDiagram(diagramId);
   const search = await searchParams;
   const nodes = diagram.nodes as DiagramNode[];
-  const initialComponentId = typeof search.component === 'string' &&
+  const initialProjectTab = search.tab === 'assessment' || search.tab === 'operations' ? search.tab : null;
+  const initialComponentId = initialProjectTab !== 'assessment' && typeof search.component === 'string' &&
     nodes.some((node) => node.id === search.component && node.type !== 'note') ? search.component : null;
   const initialMeasureId = search.view === 'measures'
     ? readMeasureTarget(diagramId, initialComponentId, search.measure)?.measureId ?? null : null;
@@ -54,7 +56,9 @@ export default async function DiagramEditorPage({ params, searchParams }: Props)
       initialComponentId={initialComponentId}
       initialComponentTab={search.view === 'measures' ? 'measures' : 'overview'}
       initialMeasureId={initialMeasureId}
-      initialOperations={search.tab === 'operations'}
+      initialProjectTab={initialProjectTab}
+      riskAssessmentTarget={initialProjectTab === 'assessment'
+        ? readRiskAssessmentTarget(search.component, search.risk, search.version) : null}
       diagram={{
         id: diagram.id,
         name: diagram.project.name || diagram.name,

@@ -13,20 +13,25 @@ import { useLanguageStore } from '@/store/languageStore';
 import { aggregateDiagram } from '@/utils/aggregateDiagram';
 import { cn } from '@/utils/cn';
 import { calcRiskLevel, type RiskAssessmentTarget, type RiskEdit } from '@/utils/riskAssessment';
-import { assessmentRowKey as rowKey, defaultAssessmentFilters, riskAssessmentRows, type AssessmentRow as Row } from '@/utils/riskAssessmentTable';
+import {
+  assessmentRowKey as rowKey, assessmentTableViews, defaultAssessmentFilters, riskAssessmentRows,
+  type AssessmentRow as Row, type AssessmentTableView as TableView,
+} from '@/utils/riskAssessmentTable';
+import { assessmentViewStoragePrefix } from '@/utils/assessmentSavedViews';
 import { requirementCode, type ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 import { RiskAssessmentForm } from './RiskAssessmentForm';
 import { MeasureLinksForm, type MeasureLinks } from './MeasureLinksForm';
 import { ProductRequirementsPanel } from './ProductRequirementsPanel';
 import { AssessmentTableFilters } from './AssessmentTableFilters';
+import { AssessmentSavedViews } from './AssessmentSavedViews';
 
-const views = ['risks', 'threats', 'measures', 'assets', 'requirements'] as const;
+const views = [...assessmentTableViews, 'requirements'] as const;
 type View = (typeof views)[number];
-type TableView = Exclude<View, 'requirements'>;
 
-export function RiskAssessmentView({ diagramId, projectId, currentVersionId, editableVersionId, target, requirements, onRequirementsChange, onOpenComponent }: {
+export function RiskAssessmentView({ diagramId, projectId, userId, currentVersionId, editableVersionId, target, requirements, onRequirementsChange, onOpenComponent }: {
   diagramId: string;
   projectId: string;
+  userId: string;
   currentVersionId: string | null;
   editableVersionId: string | null;
   target: RiskAssessmentTarget | null;
@@ -194,6 +199,11 @@ export function RiskAssessmentView({ diagramId, projectId, currentVersionId, edi
             />
           </label>
         </div>
+        {view !== 'requirements' && (
+          <AssessmentSavedViews key={view} prefix={assessmentViewStoragePrefix(userId, diagramId, view)}
+            labels={t.savedViews} selection={{ search, filters }}
+            onApply={(saved) => { setFilters(saved.filters); setSearch(saved.search); }} />
+        )}
         {view !== 'requirements' && (rows.length > 0 || filtered) && (
           <>
             <AssessmentTableFilters rows={rows} view={view} t={t} filters={filters} locale={locale} onChange={setFilters} />

@@ -2,6 +2,10 @@ import type { RiskLevel } from '@/types';
 
 type Facet = readonly [id: string, label: string];
 
+export const assessmentTableViews = ['risks', 'threats', 'measures', 'assets'] as const;
+export type AssessmentTableView = (typeof assessmentTableViews)[number];
+export const assessmentSorts = ['default', 'risk-low', 'component', 'name'] as const;
+
 export type AssessmentRow = {
   id: string;
   componentId: string;
@@ -18,7 +22,7 @@ export type AssessmentFilters = {
   status: string;
   owner: string;
   level: string;
-  sort: 'default' | 'risk-low' | 'component' | 'name';
+  sort: (typeof assessmentSorts)[number];
 };
 
 export const defaultAssessmentFilters: AssessmentFilters = { component: '', status: '', owner: '', level: '', sort: 'default' };

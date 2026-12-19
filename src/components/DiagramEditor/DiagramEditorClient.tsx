@@ -254,6 +254,7 @@ export default function DiagramEditorClient({
             key={JSON.stringify([diagram.id, currentVersionId, riskAssessmentTarget])}
             diagramId={diagram.id}
             projectId={diagram.projectId}
+            userId={user.id}
             currentVersionId={currentVersionId}
             editableVersionId={editableVersionId}
             target={riskAssessmentTarget}

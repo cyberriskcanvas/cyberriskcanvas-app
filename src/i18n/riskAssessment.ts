@@ -77,6 +77,7 @@ const en = {
   'version-changed': 'The product version changed. Reload the diagram to continue editing.',
   invalid: 'Check the ratings and dates. Enter a justification for the residual risk.',
   'invalid-assignee': 'Choose a current project member as the risk owner.',
+  'requirements-changed': 'A selected requirement was archived or removed. Reload the diagram and update the links.',
   failed: 'The assessment could not be saved. Try again.',
 };
 
@@ -157,6 +158,7 @@ const de: typeof en = {
   'version-changed': 'Die Produktversion hat sich geändert. Lade das Diagramm neu, um weiterzuarbeiten.',
   invalid: 'Prüfe die Bewertungen und Termine. Begründe das Restrisiko, falls du eines erfasst hast.',
   'invalid-assignee': 'Wähle ein aktuelles Projektmitglied als Risikoeigentümer.',
+  'requirements-changed': 'Eine ausgewählte Anforderung wurde archiviert oder entfernt. Lade das Diagramm neu und aktualisiere die Verknüpfungen.',
   failed: 'Die Bewertung konnte nicht gespeichert werden. Versuche es erneut.',
 };
 

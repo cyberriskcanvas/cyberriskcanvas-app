@@ -66,6 +66,8 @@ export interface Risk {
     rationale: string;
   };
   targetRiskRevision?: number;
+  securityRequirementIds?: string[];
+  requirementLinksRevision?: number;
   ownerUserId?: string;
   owner?: string;
   acceptanceExpiresOn?: string;

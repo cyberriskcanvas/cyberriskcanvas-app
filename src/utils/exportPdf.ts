@@ -13,7 +13,7 @@ import { calcRiskLevel } from './riskAssessment';
 import { riskAcceptanceState } from './riskPlanning';
 import { verificationEnglish } from '@/i18n/verification';
 import { securityRequirementsEnglish } from '@/i18n/securityRequirements';
-import { requirementCode, type ProductSecurityRequirement } from './productSecurityRequirements';
+import { requirementCode, risksByRequirement, type ProductSecurityRequirement } from './productSecurityRequirements';
 
 export interface PdfMethod {
   /** The project is also assessed against IEC 62443: scores, the IEC page and the SL column are part of the report. */
@@ -172,6 +172,7 @@ export async function exportPdf(
         ),
   ];
 
+  const linkedRisks = risksByRequirement(summary.risks);
   const requirementRegister: Content[] = requirements.length ? [
     ...heading('Product Security Requirements'),
     dataTable(
@@ -181,7 +182,12 @@ export async function exportPdf(
         [
           requirement.title,
           `${securityRequirementsEnglish.owner} · ${requirement.owner || securityRequirementsEnglish.unassigned}`,
+          securityRequirementsEnglish.implementationStatuses[requirement.implementationStatus],
           requirement.archived ? 'Archived' : 'Active',
+          ...(linkedRisks.has(requirement.id) ? [
+            securityRequirementsEnglish.diagramRisks,
+            ...(linkedRisks.get(requirement.id) ?? []).map((risk) => `${risk.componentLabel} · ${risk.threatName ?? risk.id}`),
+          ] : []),
         ].join('\n'),
         [requirement.rationale, requirement.references].filter(Boolean).join('\n') || '-',
         requirement.acceptanceCriteria,

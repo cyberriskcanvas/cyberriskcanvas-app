@@ -3,7 +3,7 @@
 import type { Server } from 'socket.io';
 import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeComponentEdit';
 import { parseLinkedIds } from '@/utils/measureVerification';
-import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
+import { linkableRequirements, readSecurityRequirements } from '@/utils/productSecurityRequirements';
 import type { Measure } from '@/types';
 
 type Result = { status: 'saved' | 'conflict'; measure: Measure } |
@@ -36,8 +36,7 @@ export async function saveMeasureLinks(input: ComponentEditTarget & {
     }
     const known = new Set((data.securityTests ?? []).map((test) => test.id));
     if (testIds.some((id) => !known.has(id))) return { result: { status: 'tests-changed' } };
-    const linkable = new Set(readSecurityRequirements(catalogue)
-      .filter((entry) => !entry.archived || expectedRequirements.includes(entry.id)).map((entry) => entry.id));
+    const linkable = new Set(linkableRequirements(readSecurityRequirements(catalogue), expectedRequirements).map(({ id }) => id));
     if (requirementIds.some((id) => !linkable.has(id))) return { result: { status: 'requirements-changed' } };
     const measure = { ...current, securityTestIds: testIds, securityRequirementIds: requirementIds };
     return {

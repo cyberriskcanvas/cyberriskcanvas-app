@@ -28,11 +28,19 @@ describe('product security requirements', () => {
   });
 
   it('reads legacy entries without planning details and retains the owner name in releases', () => {
-    expect(readSecurityRequirements([archived])[0]).toMatchObject({ ownerUserId: null, owner: '', verificationMethod: '' });
+    expect(readSecurityRequirements([archived])[0]).toMatchObject({
+      ownerUserId: null, owner: '', verificationMethod: '', implementationStatus: 'open',
+    });
     const assigned = { ...archived, ownerUserId: 'owner', owner: 'Engineer', verificationMethod: 'Review the test report.' };
     expect(readSecurityRequirements([assigned])[0]).toMatchObject({
       ownerUserId: 'owner', owner: 'Engineer', verificationMethod: 'Review the test report.',
     });
+  });
+
+  it('distinguishes explicit implementation status changes from older drafts', () => {
+    expect(parseRequirementDraft(draft)).not.toHaveProperty('implementationStatus');
+    expect(parseRequirementDraft({ ...draft, implementationStatus: 'implemented' })).toMatchObject({ implementationStatus: 'implemented' });
+    expect(parseRequirementDraft({ ...draft, implementationStatus: 'verified' })).toBeNull();
   });
 
   it('preserves stable numbers for archived entries and reads older versions with no register', () => {

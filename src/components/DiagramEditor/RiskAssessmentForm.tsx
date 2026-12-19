@@ -2,7 +2,9 @@
 
 import { Fragment, useId, useState } from 'react';
 import { useRiskAssessmentT } from '@/i18n/riskAssessment';
+import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
 import type { Risk } from '@/types';
+import { linkableRequirements, requirementCode, type ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 import { calcRiskLevel, maxRiskRationaleLength, riskEditValues, riskRatings, riskStatuses, type RiskEdit } from '@/utils/riskAssessment';
 import { hasRiskAcceptance } from '@/utils/riskPlanning';
 import { ProjectAssigneeField } from './ProjectAssigneeField';
@@ -21,13 +23,15 @@ function RatingField({ label, value, onChange }: { label: string; value: Risk['l
   );
 }
 
-export function RiskAssessmentForm({ risk, projectId, onSave, onCancel }: {
+export function RiskAssessmentForm({ risk, projectId, requirements, onSave, onCancel }: {
   risk: Risk;
   projectId: string;
+  requirements: ProductSecurityRequirement[];
   onSave: (expected: RiskEdit, edit: RiskEdit) => Promise<void>;
   onCancel: () => void;
 }) {
   const t = useRiskAssessmentT();
+  const rt = useSecurityRequirementsT();
   const statusId = useId();
   const rationaleId = useId();
   const planningId = useId();
@@ -38,6 +42,15 @@ export function RiskAssessmentForm({ risk, projectId, onSave, onCancel }: {
   const dateFields = hasAcceptance ? (['acceptanceExpiresOn', 'reviewDueOn'] as const) : (['reviewDueOn'] as const);
   const scoreText = (likelihood: number, impact: number) => `${t.levels[calcRiskLevel(likelihood, impact)]} (${likelihood * impact})`;
   const hasChanges = JSON.stringify(edit) !== JSON.stringify(expected);
+  const linkable = linkableRequirements(requirements, expected.requirementIds);
+  const knownIds = new Set(requirements.map(({ id }) => id));
+  const missingIds = expected.requirementIds.filter((id) => !knownIds.has(id));
+  const requirementOptions = [
+    ...linkable.map(({ id, number, title, archived }) => ({
+      id, label: [`${requirementCode(number)} · ${title}`, archived && rt.archived].filter(Boolean).join(' · '),
+    })),
+    ...missingIds.map((id) => ({ id, label: `${rt.missing} (${id})` })),
+  ];
   const optionalRatings = [
     { key: 'targetRisk', heading: t.targetRisk, toggle: t.recordTargetRisk, rationale: t.targetRationale, required: false },
     { key: 'residualRisk', heading: t.residual, toggle: t.recordResidual, rationale: t.rationale, required: true },
@@ -116,6 +129,22 @@ export function RiskAssessmentForm({ risk, projectId, onSave, onCancel }: {
           ))}
         </div>
         {hasAcceptance && <p className="text-xs text-[#6b6460]">{t.acceptanceReset}</p>}
+      </fieldset>
+      <fieldset disabled={saving} className="space-y-2">
+        <legend className="mb-2 text-sm font-semibold">{rt.title}</legend>
+        {requirementOptions.length === 0 && <p className="text-sm text-[#6b6460]">{rt.noLinkable}</p>}
+        {requirementOptions.map(({ id, label }) => (
+          <label key={id} className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={edit.requirementIds.includes(id)}
+              onChange={(event) => {
+                const requirementIds = event.target.checked
+                  ? [...edit.requirementIds, id].sort()
+                  : edit.requirementIds.filter((selected) => selected !== id);
+                setEdit({ ...edit, requirementIds });
+              }} />
+            {label}
+          </label>
+        ))}
       </fieldset>
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} disabled={saving} className="rounded-md border border-[#ded9cf] px-3 py-1.5 text-sm">

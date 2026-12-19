@@ -1,4 +1,5 @@
 import { useLanguageStore } from '@/store/languageStore';
+import { securityRequirementsEnglish, securityRequirementsGerman } from './securityRequirements';
 
 const en = {
   title: 'Version comparison',
@@ -80,9 +81,11 @@ const en = {
     evidence: 'Evidence', verification: 'Verification', ciSource: 'CI source', steps: 'Test steps', precondition: 'Precondition', expectedResult: 'Expected result',
     rationale: 'Rationale', acceptanceCriteria: 'Acceptance criteria', references: 'References', archived: 'Archived',
     verificationMethod: 'Verification method',
+    implementationStatus: securityRequirementsEnglish.implementationStatus,
     sbomLinks: 'SBOM package links',
     versions: 'Versions', licenses: 'Licenses', direct: 'Direct dependency',
   },
+  implementationStatuses: securityRequirementsEnglish.implementationStatuses,
 };
 
 const de: typeof en = {
@@ -165,9 +168,11 @@ const de: typeof en = {
     evidence: 'Nachweise', verification: 'Verifizierung', ciSource: 'CI-Quelle', steps: 'Testschritte', precondition: 'Vorbedingung', expectedResult: 'Erwartetes Ergebnis',
     rationale: 'Begründung', acceptanceCriteria: 'Akzeptanzkriterien', references: 'Referenzen', archived: 'Archiviert',
     verificationMethod: 'Verifikationsmethode',
+    implementationStatus: securityRequirementsGerman.implementationStatus,
     sbomLinks: 'Verknüpfte SBOM-Pakete',
     versions: 'Versionen', licenses: 'Lizenzen', direct: 'Direkte Abhängigkeit',
   },
+  implementationStatuses: securityRequirementsGerman.implementationStatuses,
 };
 
 export function useVersionComparisonT() {

@@ -49,6 +49,7 @@ export async function saveProductSecurityRequirement(input: {
     const values = {
       ...draft, ownerUserId, owner,
       verificationMethod: draft.verificationMethod ?? current?.verificationMethod ?? '',
+      implementationStatus: draft.implementationStatus ?? current?.implementationStatus ?? 'open',
     };
     const updated = current
       ? requirements.map((requirement) => requirement.id === current.id

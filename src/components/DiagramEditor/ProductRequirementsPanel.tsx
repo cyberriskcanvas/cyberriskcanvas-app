@@ -4,33 +4,42 @@ import { useId, useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import { saveProductSecurityRequirement } from '@/actions/productSecurityRequirements';
 import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
-import type { FlatMeasure } from '@/utils/aggregateDiagram';
-import { requirementCode, requirementLimits, type ProductSecurityRequirement, type SecurityRequirementDraft } from '@/utils/productSecurityRequirements';
+import type { FlatMeasure, FlatRisk } from '@/utils/aggregateDiagram';
+import {
+  readRequirementImplementationStatus, requirementCode, requirementImplementationStatuses, requirementLimits,
+  risksByRequirement, type ProductSecurityRequirement, type SecurityRequirementDraft,
+} from '@/utils/productSecurityRequirements';
+import { assessmentRowKey } from '@/utils/riskAssessmentTable';
 import { cn } from '@/utils/cn';
 import { ProjectAssigneeField } from './ProjectAssigneeField';
 
 const blank: SecurityRequirementDraft = {
   title: '', rationale: '', acceptanceCriteria: '', references: '', archived: false,
-  ownerUserId: null, verificationMethod: '',
+  ownerUserId: null, verificationMethod: '', implementationStatus: 'open',
 };
 const fieldClass = 'mt-1 block w-full rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm';
 const buttonClass = 'inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm font-medium hover:bg-[#f4f1ec] disabled:opacity-50';
 
-export function ProductRequirementsPanel({ projectId, versionId, requirements, measures, query, onChange }: {
+export function ProductRequirementsPanel({ projectId, versionId, requirements, measures, risks, query, onChange, onOpenRisk }: {
   projectId: string;
   versionId: string | null;
   requirements: ProductSecurityRequirement[];
   measures: FlatMeasure[];
+  risks: FlatRisk[];
   query: string;
   onChange: (requirements: ProductSecurityRequirement[]) => void;
+  onOpenRisk: (risk: FlatRisk) => void;
 }) {
   const t = useSecurityRequirementsT();
   const methodId = useId();
+  const statusId = useId();
   const [form, setForm] = useState<{ existing: ProductSecurityRequirement | null; draft: SecurityRequirementDraft } | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
+  const linkedRisksByRequirement = risksByRequirement(risks);
   const visible = requirements.filter((requirement) => [requirementCode(requirement.number), requirement.title,
     requirement.rationale, requirement.acceptanceCriteria, requirement.references, requirement.owner, requirement.verificationMethod,
+    t.implementationStatuses[requirement.implementationStatus],
   ].some((value) => value.toLocaleLowerCase().includes(query)));
 
   function open(existing: ProductSecurityRequirement | null) {
@@ -94,11 +103,20 @@ export function ProductRequirementsPanel({ projectId, versionId, requirements, m
                 assigned={{ id: form.existing?.ownerUserId ?? null, label: form.existing?.owner }}
                 onChange={(ownerUserId) => setForm((current) => current && ({ ...current, draft: { ...current.draft, ownerUserId } }))} />
               <div>
-                <label htmlFor={methodId} className="text-sm font-medium">{t.verificationMethod}</label>
-                <textarea id={methodId} rows={2} value={form.draft.verificationMethod} maxLength={requirementLimits.verificationMethod}
-                  placeholder={t.verificationExample} className={fieldClass}
-                  onChange={(event) => setForm({ ...form, draft: { ...form.draft, verificationMethod: event.target.value } })} />
+                <label htmlFor={statusId} className="text-sm font-medium">{t.implementationStatus}</label>
+                <select id={statusId} value={form.draft.implementationStatus} className={fieldClass} onChange={(event) => {
+                  const implementationStatus = readRequirementImplementationStatus(event.target.value);
+                  if (implementationStatus) setForm({ ...form, draft: { ...form.draft, implementationStatus } });
+                }}>
+                  {requirementImplementationStatuses.map((status) => <option key={status} value={status}>{t.implementationStatuses[status]}</option>)}
+                </select>
               </div>
+            </div>
+            <div>
+              <label htmlFor={methodId} className="text-sm font-medium">{t.verificationMethod}</label>
+              <textarea id={methodId} rows={2} value={form.draft.verificationMethod} maxLength={requirementLimits.verificationMethod}
+                placeholder={t.verificationExample} className={fieldClass}
+                onChange={(event) => setForm({ ...form, draft: { ...form.draft, verificationMethod: event.target.value } })} />
             </div>
             {form.existing && <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={form.draft.archived}
@@ -121,6 +139,7 @@ export function ProductRequirementsPanel({ projectId, versionId, requirements, m
       )}
       {visible.map((requirement) => {
         const linked = measures.filter((measure) => measure.securityRequirementIds?.includes(requirement.id));
+        const linkedRisks = linkedRisksByRequirement.get(requirement.id) ?? [];
         return (
           <article key={requirement.id} className="rounded-lg border border-[#e5e1d8] bg-white p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
@@ -128,6 +147,7 @@ export function ProductRequirementsPanel({ projectId, versionId, requirements, m
                 <span className="mr-2 font-mono text-[#6b6460]">{requirementCode(requirement.number)}</span>{requirement.title}
               </h2>
               <div className="flex items-center gap-2">
+                <span className="rounded bg-[#f4f1ec] px-2 py-1 text-xs text-[#3d3a36]">{t.implementationStatuses[requirement.implementationStatus]}</span>
                 {requirement.archived && <span className="text-xs text-[#6b6460]">{t.archived}</span>}
                 {versionId && <button type="button" disabled={form !== null} onClick={() => open(requirement)} className={buttonClass}>
                   <Pencil size={14} /> {t.edit}
@@ -143,6 +163,20 @@ export function ProductRequirementsPanel({ projectId, versionId, requirements, m
                 <dd className="whitespace-pre-wrap break-words">{requirement.verificationMethod}</dd>
               </div>}
               {requirement.references && <div><dt className="font-medium">{t.references}</dt><dd>{requirement.references}</dd></div>}
+              <div>
+                <dt className="font-medium">{t.diagramRisks}</dt>
+                <dd>
+                  {linkedRisks.length ? (
+                    <ul>
+                      {linkedRisks.map((risk) => <li key={assessmentRowKey(risk)}>
+                        <button type="button" className="text-left text-indigo-700 hover:underline" onClick={() => onOpenRisk(risk)}>
+                          {risk.componentLabel} · {risk.threatName ?? risk.id}
+                        </button>
+                      </li>)}
+                    </ul>
+                  ) : t.noRiskLinks}
+                </dd>
+              </div>
               <div>
                 <dt className="font-medium">{t.diagramMeasures}</dt>
                 <dd>{linked.length ? linked.map((measure) => `${measure.componentLabel} · ${measure.title}`).join(', ') : t.noLinks}</dd>

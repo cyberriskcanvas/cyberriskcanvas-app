@@ -60,6 +60,7 @@ export function RiskAssessmentView({
   const nodes = useDiagramStore((state) => state.nodes);
   const diagramReady = useDiagramStore((state) => state.diagramId === diagramId);
   const [view, setView] = useState<View>('risks');
+  const [selectedRiskKey, setSelectedRiskKey] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState(defaultAssessmentFilters);
   const [editing, setEditing] = useState<string | null>(null);
@@ -69,15 +70,26 @@ export function RiskAssessmentView({
   const risksByKey = new Map(summary.risks.map((risk) => [rowKey(risk), risk]));
   const requestedKey = diagramReady && target && target.versionId === currentVersionId
     ? rowKey({ componentId: target.componentId, id: target.riskId }) : null;
-  const linkedKey = requestedKey && risksByKey.has(requestedKey) ? requestedKey : null;
+  const focusKey = selectedRiskKey ?? requestedKey;
+  const linkedKey = focusKey && risksByKey.has(focusKey) ? focusKey : null;
   const measuresByKey = new Map(summary.measures.map((measure) => [rowKey(measure), measure]));
   const testsByComponent = new Map(summary.components.map((component) => [component.id, component.data.securityTests ?? []]));
   const traceabilityByKey = new Map(summary.traceabilityRows.map((row) => [rowKey({ id: row.measureId, componentId: row.componentId }), row]));
   const ratedThreats = new Set(summary.risks.map((risk) => JSON.stringify([risk.componentId, risk.threatId])));
+  const requirementsById = new Map(requirements.map((requirement) => [requirement.id, requirement]));
+  const requirementsForRisk = (riskKey: string) => [...new Set(risksByKey.get(riskKey)?.securityRequirementIds)].map((id) => {
+    const requirement = requirementsById.get(id);
+    return {
+      id, requirement,
+      label: requirement
+        ? [`${requirementCode(requirement.number)} · ${requirement.title}`, requirement.archived && rt.archived].filter(Boolean).join(' · ')
+        : `${rt.missing} (${id})`,
+    };
+  });
 
   const tableView = view === 'requirements' ? 'risks' : view;
   const columns = {
-    risks: [t.columns.risk, t.original, t.targetRisk, t.residual, t.columns.status, t.columns.owner, t.acceptanceExpiresOn, t.reviewDueOn],
+    risks: [t.columns.risk, rt.title, t.original, t.targetRisk, t.residual, t.columns.status, t.columns.owner, t.acceptanceExpiresOn, t.reviewDueOn],
     threats: [t.columns.threat, 'STRIDE', t.columns.status],
     measures: [t.columns.measure, t.columns.status, t.columns.owner, t.columns.dueDate, rt.title, vt.tests],
     assets: [t.columns.asset, t.columns.category],
@@ -98,6 +110,7 @@ export function RiskAssessmentView({
         reviewDue,
         cells: [
           risk.threatName ?? '—',
+          requirementsForRisk(rowKey(risk)).map(({ label }) => label).join(' · ') || '—',
           `${t.levels[risk.level]} (${score})`,
           ...[risk.targetRisk, risk.residualRisk].map((rating) => rating
             ? `${t.levels[calcRiskLevel(rating.likelihood, rating.impact)]} (${rating.likelihood * rating.impact})`
@@ -151,6 +164,14 @@ export function RiskAssessmentView({
     linkedRow.current?.focus({ preventScroll: true });
     linkedRow.current?.scrollIntoView({ block: 'nearest' });
   }, [view, linkedKey]);
+
+  function selectView(next: View) {
+    if (next !== view) setFilters(defaultAssessmentFilters);
+    setView(next);
+    setSelectedRiskKey(null);
+    setEditing(null);
+    setFeedback(null);
+  }
 
   function exportTable() {
     if (view === 'requirements' || matchingRows.length === 0) return;
@@ -211,12 +232,7 @@ export function RiskAssessmentView({
                 key={item}
                 type="button"
                 aria-pressed={view === item}
-                onClick={() => {
-                  if (item !== view) setFilters(defaultAssessmentFilters);
-                  setView(item);
-                  setEditing(null);
-                  setFeedback(null);
-                }}
+                onClick={() => selectView(item)}
                 className={cn('rounded-md px-3 py-1.5 text-sm font-medium',
                   view === item ? 'bg-[#1e293b] text-white' : 'text-[#6b6460] hover:bg-[#eeeae4]')}
               >
@@ -262,14 +278,19 @@ export function RiskAssessmentView({
             {feedback.text}
           </p>
         )}
-        {view === 'risks' && diagramReady && target && !linkedKey && (
+        {view === 'risks' && diagramReady && target && !selectedRiskKey && !linkedKey && (
           <p role="status" className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
             {target.versionId === currentVersionId ? t.linkedMissing : t.linkedVersionChanged}
           </p>
         )}
         {view === 'requirements' ? (
           <ProductRequirementsPanel projectId={projectId} versionId={editableVersionId} requirements={requirements}
-            measures={summary.measures} query={query} onChange={onRequirementsChange} />
+            measures={summary.measures} risks={summary.risks} query={query} onChange={onRequirementsChange}
+            onOpenRisk={(risk) => {
+              selectView('risks');
+              setSearch('');
+              setSelectedRiskKey(rowKey(risk));
+            }} />
         ) : <div className="overflow-x-auto rounded-lg border border-[#e5e1d8] bg-white">
           <table className="w-full text-left text-sm">
             <thead className="border-b border-[#e5e1d8] bg-[#f4f1ec] text-xs text-[#6b6460]">
@@ -290,7 +311,24 @@ export function RiskAssessmentView({
                     <tr ref={linked ? linkedRow : undefined} tabIndex={linked ? -1 : undefined} aria-current={linked ? true : undefined}
                       className={cn('hover:bg-[#faf9f7]', linked && 'bg-indigo-50 hover:bg-indigo-50')}>
                       <th scope="row" className="px-3 py-2.5 font-medium">{row.componentLabel}</th>
-                      {row.cells.map((cell, index) => <td key={columns[index]} className="px-3 py-2.5">{cell}</td>)}
+                      {row.cells.map((cell, index) => (
+                        <td key={columns[index]} className="px-3 py-2.5">
+                          {risk && columns[index] === rt.title && risk.securityRequirementIds?.length ? (
+                            <ul className="space-y-0.5">
+                              {requirementsForRisk(key).map(({ id, requirement, label }) => (
+                                <li key={id}>{requirement ? (
+                                  <button type="button" className="text-left text-indigo-700 hover:underline" onClick={() => {
+                                    selectView('requirements');
+                                    setSearch(requirementCode(requirement.number));
+                                  }}>
+                                    {label}
+                                  </button>
+                                ) : <span className="text-amber-800">{label}</span>}</li>
+                              ))}
+                            </ul>
+                          ) : cell}
+                        </td>
+                      ))}
                       <td className="whitespace-nowrap px-3 py-2.5 text-right">
                         {risk && editableVersionId && (
                           <button
@@ -324,7 +362,7 @@ export function RiskAssessmentView({
                     {risk && editableVersionId && editing === key && (
                       <tr className="bg-[#faf9f7]">
                         <td colSpan={columns.length + 2}>
-                          <RiskAssessmentForm risk={risk} projectId={projectId} onSave={(expected, edit) => save(row, expected, edit)}
+                          <RiskAssessmentForm risk={risk} projectId={projectId} requirements={requirements} onSave={(expected, edit) => save(row, expected, edit)}
                             onCancel={() => { setEditing(null); setFeedback(null); }} />
                         </td>
                       </tr>

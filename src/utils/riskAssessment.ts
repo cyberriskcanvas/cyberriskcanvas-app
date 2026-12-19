@@ -1,5 +1,6 @@
 import type { DiagramNode, Risk, RiskLevel } from '@/types';
 import { clearRiskAcceptance, hasRiskAcceptance, parseRiskPlanning, readRiskPlanning, type RiskPlanning } from './riskPlanning';
+import { parseLinkedIds } from './measureVerification';
 
 export const riskRatings = [1, 2, 3, 4, 5] as const;
 export const riskStatuses = ['open', 'in-progress', 'mitigated'] as const;
@@ -27,8 +28,10 @@ export type RiskEdit = Pick<Risk, 'likelihood' | 'impact' | 'status'> & {
   residualRisk: RatingEdit | null;
   targetRisk: RatingEdit | null;
   planning: RiskPlanning;
+  requirementIds: string[];
 };
-type RiskEditInput = Omit<RiskEdit, 'targetRisk' | 'planning'> & Partial<Pick<RiskEdit, 'targetRisk' | 'planning'>>;
+type OptionalRiskFields = 'targetRisk' | 'planning' | 'requirementIds';
+type RiskEditInput = Omit<RiskEdit, OptionalRiskFields> & Partial<Pick<RiskEdit, OptionalRiskFields>>;
 
 export function calcRiskLevel(likelihood: number, impact: number): RiskLevel {
   const score = likelihood * impact;
@@ -53,19 +56,22 @@ function parseRating(value: unknown, requiresRationale: boolean): RatingEdit | n
 
 export function parseRiskEdit(value: unknown): RiskEditInput | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { likelihood, impact, status, residualRisk, targetRisk, planning } = value as Record<string, unknown>;
+  const { likelihood, impact, status, residualRisk, targetRisk, planning, requirementIds } = value as Record<string, unknown>;
   if (!isRating(likelihood) || !isRating(impact)) return null;
   if (status !== 'open' && status !== 'in-progress' && status !== 'mitigated') return null;
   const residual = parseRating(residualRisk, true);
   const target = parseRating(targetRisk, false);
   const plan = parseRiskPlanning(planning);
+  const links = parseLinkedIds(requirementIds);
   if (residualRisk !== null && !residual) return null;
   if (targetRisk != null && !target) return null;
   if (planning !== undefined && !plan) return null;
+  if (requirementIds !== undefined && !links) return null;
   return {
     likelihood, impact, status, residualRisk: residual,
     ...(targetRisk !== undefined && { targetRisk: target }),
     ...(plan && { planning: plan }),
+    ...(links && { requirementIds: links }),
   };
 }
 
@@ -80,6 +86,7 @@ export function riskEditValues(risk: Risk): RiskEdit {
       likelihood: targetRisk.likelihood, impact: targetRisk.impact, rationale: targetRisk.rationale?.trim() ?? '',
     } : null,
     planning: readRiskPlanning(risk),
+    requirementIds: parseLinkedIds(risk.securityRequirementIds ?? []) ?? [],
   };
 }
 
@@ -110,6 +117,10 @@ export function applyRiskEdit(
     else delete updated.targetRisk;
     updated.targetRiskRevision = (risk.targetRiskRevision ?? 0) + 1;
   }
+  if (JSON.stringify(previous.requirementIds) !== JSON.stringify(edit.requirementIds)) {
+    updated.securityRequirementIds = edit.requirementIds;
+    updated.requirementLinksRevision = (risk.requirementLinksRevision ?? 0) + 1;
+  }
   if (resetAcceptance || JSON.stringify(previous.planning) !== JSON.stringify(planning) ||
       (planning.ownerUserId && owner !== risk.owner)) {
     updated.ownerUserId = planning.ownerUserId ?? undefined;
@@ -127,6 +138,9 @@ export function preserveScopedRisk(incoming: Risk, saved: Risk): Risk {
   let merged = incoming;
   if ((incoming.targetRiskRevision ?? 0) < (saved.targetRiskRevision ?? 0)) {
     merged = { ...merged, targetRisk: saved.targetRisk, targetRiskRevision: saved.targetRiskRevision };
+  }
+  if ((incoming.requirementLinksRevision ?? 0) < (saved.requirementLinksRevision ?? 0)) {
+    merged = { ...merged, securityRequirementIds: saved.securityRequirementIds, requirementLinksRevision: saved.requirementLinksRevision };
   }
   const incomingPlanning = incoming.planningRevision ?? 0;
   const savedPlanning = saved.planningRevision ?? 0;

@@ -6,8 +6,10 @@ import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeCompo
 import type { Risk } from '@/types';
 import { applyRiskEdit, parseRiskEdit, riskEditValues } from '@/utils/riskAssessment';
 import { hasRiskAcceptance } from '@/utils/riskPlanning';
+import { linkableRequirements, readSecurityRequirements } from '@/utils/productSecurityRequirements';
 
-type Result = { status: 'saved' | 'conflict'; risk: Risk } | { status: 'invalid' | 'invalid-assignee' | 'missing' | 'version-changed' };
+type Result = { status: 'saved' | 'conflict'; risk: Risk } |
+  { status: 'invalid' | 'invalid-assignee' | 'missing' | 'version-changed' | 'requirements-changed' };
 
 export async function saveRiskAssessment(input: ComponentEditTarget & {
   riskId: string;
@@ -21,14 +23,16 @@ export async function saveRiskAssessment(input: ComponentEditTarget & {
   const expected = parseRiskEdit(input.expected);
   if (!edit || !expected) return { status: 'invalid' };
 
-  const result = await editActiveComponent<Result>(input, async (data, user, _requirements, { tx, projectId }) => {
+  const result = await editActiveComponent<Result>(input, async (data, user, catalogue, { tx, projectId }) => {
     const risks = data.risks;
     const current = risks?.find((risk) => risk.id === input.riskId);
     if (!risks || !current) return { result: { status: 'missing' } };
     const currentEdit = riskEditValues(current);
     // Older clients may omit fields that were added to the form later.
-    const withCurrentFields = ({ targetRisk = currentEdit.targetRisk, planning = currentEdit.planning, ...values }: typeof edit) => ({
-      ...values, targetRisk, planning,
+    const withCurrentFields = ({
+      targetRisk = currentEdit.targetRisk, planning = currentEdit.planning, requirementIds = currentEdit.requirementIds, ...values
+    }: typeof edit) => ({
+      ...values, targetRisk, planning, requirementIds,
     });
     if (JSON.stringify(currentEdit) !== JSON.stringify(withCurrentFields(expected))) {
       return { result: { status: 'conflict', risk: current } };
@@ -36,6 +40,11 @@ export async function saveRiskAssessment(input: ComponentEditTarget & {
 
     const next = withCurrentFields(edit);
     if (next.planning.acceptanceExpiresOn && !hasRiskAcceptance(current)) return { result: { status: 'invalid' } };
+    const existing = new Set(currentEdit.requirementIds);
+    const linkable = new Set(linkableRequirements(readSecurityRequirements(catalogue), currentEdit.requirementIds).map(({ id }) => id));
+    if (next.requirementIds.some((id) => !existing.has(id) && !linkable.has(id))) {
+      return { result: { status: 'requirements-changed' } };
+    }
     const { ownerUserId } = next.planning;
     let owner = current.owner;
     if (ownerUserId && ownerUserId !== currentEdit.planning.ownerUserId) {

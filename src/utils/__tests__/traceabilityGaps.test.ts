@@ -13,7 +13,7 @@ const test: SecurityTest = {
 };
 const requirement: ProductSecurityRequirement = {
   id: 'req', number: 1, revision: 1, title: 'Integrity', rationale: '', acceptanceCriteria: 'Tampering is detected', references: '', archived: false,
-  ownerUserId: null, owner: '', verificationMethod: '',
+  ownerUserId: null, owner: '', verificationMethod: '', implementationStatus: 'open',
 };
 const measure: Measure = { id: 'measure', riskId: risk.id, title: 'Protect firmware', status: 'mitigated' };
 

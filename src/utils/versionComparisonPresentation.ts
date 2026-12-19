@@ -3,6 +3,7 @@ import type { VersionComparisonT } from '@/i18n/versionComparison';
 import type { SecurityTestStatus } from '@/types';
 import type { VerificationStatus } from './measureVerification';
 import { changeCategories, changeKinds, type ChangeCategory, type ChangeKind, type VersionChange, type VersionComparison } from './projectVersionDiff';
+import { readRequirementImplementationStatus } from './productSecurityRequirements';
 
 export type ComparisonVersion = { number: number; label: string; status: string };
 export type VersionComparisonFilters = { category: ChangeCategory | ''; kind: ChangeKind | ''; query: string };
@@ -78,6 +79,10 @@ export function presentVersionField(
   const testResult = category === 'tests' && field.name === 'status';
   const label = testResult ? verification.details.result : t.fields[field.name as keyof typeof t.fields] ?? field.name;
   function display(value: string) {
+    if (field.name === 'implementationStatus') {
+      const status = readRequirementImplementationStatus(value);
+      if (status) return t.implementationStatuses[status];
+    }
     if (field.name === 'verification' && Object.hasOwn(verification.statuses, value)) {
       return verification.statuses[value as VerificationStatus];
     }

@@ -10,6 +10,8 @@ const en = {
   owner: 'Owner',
   unassigned: 'Unassigned',
   verificationMethod: 'Verification method',
+  implementationStatus: 'Implementation status',
+  implementationStatuses: { open: 'Open', 'in-progress': 'In progress', implemented: 'Implemented' },
   verificationExample: 'e.g. reproduce the acceptance scenario and record the result in the test report',
   references: 'References',
   referenceExample: 'e.g. CRA ER.5, IEC 62443 CR 1.1',
@@ -22,6 +24,9 @@ const en = {
   empty: 'This product has no security requirements yet.',
   noMatches: 'No requirements match your search.',
   diagramMeasures: 'Measures in this diagram',
+  diagramRisks: 'Risks in this diagram',
+  noRiskLinks: 'No risks linked in this diagram.',
+  noLinkable: 'There are no requirements available to link.',
   noLinks: 'No measures linked in this diagram.',
   missing: 'Unknown requirement',
   invalid: 'Enter a title and acceptance criteria within the displayed limits.',
@@ -42,6 +47,8 @@ const de: typeof en = {
   owner: 'Verantwortlich',
   unassigned: 'Nicht zugewiesen',
   verificationMethod: 'Verifikationsmethode',
+  implementationStatus: 'Umsetzungsstatus',
+  implementationStatuses: { open: 'Offen', 'in-progress': 'In Arbeit', implemented: 'Umgesetzt' },
   verificationExample: 'z. B. das Szenario aus den Akzeptanzkriterien nachstellen und das Ergebnis im Prüfbericht festhalten',
   references: 'Referenzen',
   referenceExample: 'z. B. CRA ER.5, IEC 62443 CR 1.1',
@@ -54,6 +61,9 @@ const de: typeof en = {
   empty: 'Für dieses Produkt sind noch keine Sicherheitsanforderungen erfasst.',
   noMatches: 'Keine Anforderungen entsprechen der Suche.',
   diagramMeasures: 'Maßnahmen in diesem Diagramm',
+  diagramRisks: 'Risiken in diesem Diagramm',
+  noRiskLinks: 'In diesem Diagramm sind keine Risiken zugeordnet.',
+  noLinkable: 'Es sind keine Anforderungen zur Verknüpfung verfügbar.',
   noLinks: 'In diesem Diagramm sind keine Maßnahmen zugeordnet.',
   missing: 'Unbekannte Anforderung',
   invalid: 'Gib einen Titel und Akzeptanzkriterien innerhalb der angezeigten Grenzen ein.',
@@ -65,6 +75,7 @@ const de: typeof en = {
 };
 
 export const securityRequirementsEnglish = en;
+export const securityRequirementsGerman = de;
 
 export function useSecurityRequirementsT() {
   return useLanguageStore((state) => state.lang) === 'de' ? de : en;

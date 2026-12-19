@@ -1,3 +1,10 @@
+export const requirementImplementationStatuses = ['open', 'in-progress', 'implemented'] as const;
+export type RequirementImplementationStatus = (typeof requirementImplementationStatuses)[number];
+
+export function readRequirementImplementationStatus(value: unknown): RequirementImplementationStatus | undefined {
+  return requirementImplementationStatuses.find((status) => status === value);
+}
+
 export interface SecurityRequirementDraft {
   title: string;
   rationale: string;
@@ -6,10 +13,12 @@ export interface SecurityRequirementDraft {
   archived: boolean;
   ownerUserId: string | null;
   verificationMethod: string;
+  implementationStatus: RequirementImplementationStatus;
 }
 
-type RequirementInput = Omit<SecurityRequirementDraft, 'ownerUserId' | 'verificationMethod'> &
-  Partial<Pick<SecurityRequirementDraft, 'ownerUserId' | 'verificationMethod'>>;
+type OptionalRequirementFields = 'ownerUserId' | 'verificationMethod' | 'implementationStatus';
+type RequirementInput = Omit<SecurityRequirementDraft, OptionalRequirementFields> &
+  Partial<Pick<SecurityRequirementDraft, OptionalRequirementFields>>;
 
 export interface ProductSecurityRequirement extends SecurityRequirementDraft {
   id: string;
@@ -22,7 +31,8 @@ export const requirementLimits = { title: 180, rationale: 2500, acceptanceCriter
 
 export function parseRequirementDraft(value: unknown): RequirementInput | null {
   if (!value || typeof value !== 'object') return null;
-  const { title, rationale, acceptanceCriteria, references, archived, ownerUserId, verificationMethod } = value as Record<string, unknown>;
+  const { title, rationale, acceptanceCriteria, references, archived, ownerUserId, verificationMethod, implementationStatus } =
+    value as Record<string, unknown>;
   if (typeof title !== 'string' || !title.trim() || title.length > requirementLimits.title) return null;
   if (typeof rationale !== 'string' || rationale.length > requirementLimits.rationale) return null;
   if (typeof acceptanceCriteria !== 'string' || !acceptanceCriteria.trim() || acceptanceCriteria.length > requirementLimits.acceptanceCriteria) return null;
@@ -31,11 +41,14 @@ export function parseRequirementDraft(value: unknown): RequirementInput | null {
       (typeof ownerUserId !== 'string' || !ownerUserId.trim() || ownerUserId.length > 200)) return null;
   if (verificationMethod !== undefined &&
       (typeof verificationMethod !== 'string' || verificationMethod.length > requirementLimits.verificationMethod)) return null;
+  const status = readRequirementImplementationStatus(implementationStatus);
+  if (implementationStatus !== undefined && !status) return null;
   return {
     title: title.trim(), rationale: rationale.trim(), acceptanceCriteria: acceptanceCriteria.trim(),
     references: references.trim(), archived,
     ...(ownerUserId !== undefined && { ownerUserId }),
     ...(verificationMethod !== undefined && { verificationMethod: verificationMethod.trim() }),
+    ...(status !== undefined && { implementationStatus: status }),
   };
 }
 
@@ -51,8 +64,26 @@ export function readSecurityRequirements(value: unknown): ProductSecurityRequire
       ownerUserId: draft.ownerUserId ?? null,
       owner: draft.ownerUserId && typeof owner === 'string' ? owner : '',
       verificationMethod: draft.verificationMethod ?? '',
+      implementationStatus: draft.implementationStatus ?? 'open',
     }];
   });
+}
+
+export function linkableRequirements(requirements: ProductSecurityRequirement[], existingIds: readonly string[]) {
+  const existing = new Set(existingIds);
+  return requirements.filter(({ id, archived }) => !archived || existing.has(id));
+}
+
+export function risksByRequirement<T extends { securityRequirementIds?: readonly string[] }>(risks: readonly T[]) {
+  const result = new Map<string, T[]>();
+  for (const risk of risks) {
+    for (const id of new Set(risk.securityRequirementIds)) {
+      const linked = result.get(id);
+      if (linked) linked.push(risk);
+      else result.set(id, [risk]);
+    }
+  }
+  return result;
 }
 
 export function requirementCode(number: number): string {

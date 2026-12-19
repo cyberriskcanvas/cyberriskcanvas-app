@@ -139,7 +139,7 @@ function protectionProfile(node?: DiagramNode) {
   return profile && { ...profile, assumptions: sortedIds(profile.assumptions) };
 }
 
-function diagramEntities(diagrams: VersionDiagram[], ciLatest: VersionSide['ciLatest']) {
+function diagramEntities(diagrams: VersionDiagram[], ciLatest: VersionSide['ciLatest'], requirements: ProductSecurityRequirement[]) {
   const components: Entity[] = [];
   const connections: Entity[] = [];
   const threats: Entity[] = [];
@@ -148,6 +148,7 @@ function diagramEntities(diagrams: VersionDiagram[], ciLatest: VersionSide['ciLa
   const tests: Entity[] = [];
   const review: ReviewCandidate[] = [];
   let missingCi = false;
+  const requirementCodes = new Map(requirements.map(({ id, number }) => [id, requirementCode(number)]));
 
   for (const diagram of diagrams) {
     const nodes = diagram.nodes.filter((node) => node.type !== 'note');
@@ -212,6 +213,7 @@ function diagramEntities(diagrams: VersionDiagram[], ciLatest: VersionSide['ciLa
           acceptance: risk.acceptanceReason, acceptedBy: risk.acceptedBy, protectionAcceptance: risk.acceptedByProfile,
           owner: risk.owner || ownerUserId,
           acceptanceExpiresOn, reviewDueOn,
+          requirements: sortedIds(risk.securityRequirementIds).map((id) => requirementCodes.get(id) ?? id).join(', ') || undefined,
           threat: risk.threatId, bsiEnvironment: risk.bsiEnvironment,
         };
         risks.push({ id, label, location, fields });
@@ -267,13 +269,16 @@ function diagramEntities(diagrams: VersionDiagram[], ciLatest: VersionSide['ciLa
 
 function requirementEntities(requirements: ProductSecurityRequirement[]): Entity[] {
   return requirements.map((requirement) => {
-    const { id, number, title, rationale, acceptanceCriteria, references, archived, owner, ownerUserId, verificationMethod } = requirement;
+    const {
+      id, number, title, rationale, acceptanceCriteria, references, archived, owner, ownerUserId, verificationMethod, implementationStatus,
+    } = requirement;
     return {
       id, label: `${requirementCode(number)} · ${title}`,
       fields: {
         label: title, rationale, acceptanceCriteria, references, archived,
         owner: ownerUserId ? { ownerUserId, ownerName: owner } : undefined,
         verificationMethod: verificationMethod || undefined,
+        implementationStatus,
       },
     };
   });
@@ -307,8 +312,8 @@ export function compareVersionSnapshots(before: VersionSide, after: VersionSide)
   const review: (Pick<ReviewCandidate, 'id' | 'label' | 'location' | 'target'> & { reasons: ReviewReason[] })[] = [];
   const missingCi = { base: false, target: false };
   if (before.diagrams && after.diagrams) {
-    const old = diagramEntities(before.diagrams, before.ciLatest);
-    const current = diagramEntities(after.diagrams, after.ciLatest);
+    const old = diagramEntities(before.diagrams, before.ciLatest, before.requirements);
+    const current = diagramEntities(after.diagrams, after.ciLatest, after.requirements);
     missingCi.base = old.missingCi;
     missingCi.target = current.missingCi;
     for (const category of ['components', 'connections', 'threats', 'risks', 'measures', 'tests'] as const) {

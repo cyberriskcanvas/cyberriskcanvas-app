@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useVerificationT } from '@/i18n/verification';
 import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
 import type { SecurityTest } from '@/types';
-import { requirementCode, type ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
+import { linkableRequirements, requirementCode, type ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 
 export type MeasureLinks = { testIds: string[]; requirementIds: string[] };
 
@@ -25,7 +25,7 @@ export function MeasureLinksForm({ testIds, tests, requirementIds, requirements,
   const [selectedRequirements, setSelectedRequirements] = useState(() => new Set(requirementIds));
   const [saving, setSaving] = useState(false);
   const available = tests.filter((test) => selected.has(test.id)).map((test) => test.id);
-  const linkable = requirements.filter((requirement) => !requirement.archived || expectedRequirements.has(requirement.id));
+  const linkable = linkableRequirements(requirements, [...expectedRequirements]);
   const availableRequirements = linkable.filter((requirement) => selectedRequirements.has(requirement.id)).map((requirement) => requirement.id);
   const changed = expected.size !== available.length || available.some((id) => !expected.has(id)) ||
     expectedRequirements.size !== availableRequirements.length || availableRequirements.some((id) => !expectedRequirements.has(id));

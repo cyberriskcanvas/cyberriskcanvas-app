@@ -192,7 +192,7 @@ describe('compareVersionSnapshots', () => {
     after.requirements = [{
       id: 'req', number: 1, revision: 1, title: 'Record access', rationale: '', acceptanceCriteria: 'Audit records exist',
       references: 'CRA ER.12', archived: false,
-      ownerUserId: null, owner: '', verificationMethod: '',
+      ownerUserId: null, owner: '', verificationMethod: '', implementationStatus: 'open',
     }];
     const result = compareVersionSnapshots(before, after);
     expect(result.missingArchitecture).toBe(true);
@@ -205,6 +205,7 @@ describe('compareVersionSnapshots', () => {
     const requirement = {
       id: 'req', number: 1, revision: 1, title: 'Record access', rationale: '', acceptanceCriteria: 'Audit records exist',
       references: '', archived: false, ownerUserId: 'first', owner: 'Engineer', verificationMethod: 'Inspect the audit record',
+      implementationStatus: 'open' as const,
     };
     before.requirements = [requirement];
     after.requirements = [{ ...requirement, revision: 2, ownerUserId: 'second', verificationMethod: 'Review the exported log' }];
@@ -213,6 +214,22 @@ describe('compareVersionSnapshots', () => {
         { name: 'owner', before: 'Engineer (first)', after: 'Engineer (second)' },
         { name: 'verificationMethod', before: 'Inspect the audit record', after: 'Review the exported log' },
       ] },
+    ]);
+  });
+
+  it('reports the requirement implementation state and direct risk links using stable requirement codes', () => {
+    const before = side([component('server', 10)]);
+    const linked = component('server', 10);
+    linked.data.risks = [{ ...risk, securityRequirementIds: ['req'] }];
+    const after = side([linked]);
+    before.requirements = [{
+      id: 'req', number: 1, revision: 1, title: 'Record access', rationale: '', acceptanceCriteria: 'Audit records exist',
+      references: '', archived: false, ownerUserId: null, owner: '', verificationMethod: '', implementationStatus: 'open',
+    }];
+    after.requirements = [{ ...before.requirements[0], implementationStatus: 'implemented', revision: 2 }];
+    expect(compareVersionSnapshots(before, after).changes).toMatchObject([
+      { category: 'requirements', fields: [{ name: 'implementationStatus', before: 'open', after: 'implemented' }] },
+      { category: 'risks', fields: [{ name: 'requirements', before: '', after: 'SR-001' }] },
     ]);
   });
 

@@ -33,7 +33,16 @@ describe('parseRiskEdit', () => {
     expect(parseRiskEdit(edit)).toEqual({
       likelihood: 4, impact: 4, status: 'open', residualRisk: null, targetRisk: null,
       planning: { ownerUserId: null, acceptanceExpiresOn: null, reviewDueOn: null },
+      requirementIds: [],
     });
+  });
+
+  it('normalizes links and distinguishes erasing links from omitting the field', () => {
+    const edit = { likelihood: 4, impact: 4, status: 'open', residualRisk: null };
+    expect(parseRiskEdit(edit)).not.toHaveProperty('requirementIds');
+    expect(parseRiskEdit({ ...edit, requirementIds: [] })).toHaveProperty('requirementIds', []);
+    expect(parseRiskEdit({ ...edit, requirementIds: ['second', 'first', 'second'] })?.requirementIds).toEqual(['first', 'second']);
+    expect(parseRiskEdit({ ...edit, requirementIds: [null] })).toBeNull();
   });
 
   it('rejects invalid ratings, statuses, and a missing residual rationale', () => {
@@ -119,4 +128,13 @@ it('preserves the latest target or removal across stale canvas updates', () => {
   expect(merged[0].data.risks?.[0]).toMatchObject({ status: 'mitigated', targetRisk, targetRiskRevision: 1 });
   expect(preserveRiskEdits([withTarget], [node({ ...original, targetRiskRevision: 2 })])[0].data.risks?.[0])
     .toMatchObject({ targetRisk: undefined, targetRiskRevision: 2 });
+});
+
+it('preserves risk links and unlinking across stale canvas updates without resetting acceptance', () => {
+  const linked = applyRiskEdit(original, { ...riskEditValues(original), requirementIds: ['req-1'] }, assessor);
+  expect(preserveScopedRisk(original, linked)).toEqual(linked);
+  expect(linked.acceptedBy).toBe(original.acceptedBy);
+  const unlinked = applyRiskEdit(linked, { ...riskEditValues(linked), requirementIds: [] }, assessor);
+  expect(preserveScopedRisk(linked, unlinked)).toEqual(unlinked);
+  expect(unlinked.requirementLinksRevision).toBe(2);
 });

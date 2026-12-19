@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  NODE_VERSION: "26"
+  NODE_VERSION: "26.15.1"
 
 jobs:
   # ── 1. Lint, type check, tests, dependency audit ─────────────────────────

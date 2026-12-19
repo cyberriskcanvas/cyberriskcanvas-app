@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { assertProjectWriteAccess } from '@/lib/access';
+import { withProjectReleaseLock } from '@/lib/releaseLock';
 import {
   resolveEvidencePath,
   MAX_EVIDENCE_SIZE,
@@ -34,10 +35,10 @@ export async function POST(req: NextRequest, { params }: Params) {
   const measureId = formData.get('measureId');
   const file = formData.get('file');
 
-  if (typeof diagramId !== 'string' || !diagramId.trim()) {
+  if (typeof diagramId !== 'string' || !diagramId.trim() || diagramId.length > 200) {
     return NextResponse.json({ error: 'Missing diagramId' }, { status: 400 });
   }
-  if (typeof measureId !== 'string' || !measureId.trim()) {
+  if (typeof measureId !== 'string' || !measureId.trim() || measureId.length > 200) {
     return NextResponse.json({ error: 'Missing measureId' }, { status: 400 });
   }
   if (!(file instanceof File)) {
@@ -48,6 +49,9 @@ export async function POST(req: NextRequest, { params }: Params) {
     await assertProjectWriteAccess(projectId, session.user.id);
   } catch {
     return NextResponse.json({ error: 'Project not found' }, { status: 404 });
+  }
+  if (!await prisma.diagram.findFirst({ where: { id: diagramId, projectId, deletedAt: null }, select: { id: true } })) {
+    return NextResponse.json({ error: 'Diagram not found' }, { status: 404 });
   }
 
   const mimeType = file.type || 'application/octet-stream';
@@ -66,28 +70,31 @@ export async function POST(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: 'File is empty' }, { status: 400 });
   }
 
-  const existingCount = await prisma.measureEvidence.count({
-    where: { diagramId, measureId },
-  });
-  if (existingCount >= MAX_EVIDENCE_PER_MEASURE) {
-    return NextResponse.json(
-      { error: `Maximum of ${MAX_EVIDENCE_PER_MEASURE} files per measure reached` },
-      { status: 422 },
-    );
-  }
-
   const bytes = Buffer.from(await file.arrayBuffer());
   const displayName = sanitizeFilename(file.name || `evidence.${ext}`);
   const uuid = crypto.randomUUID();
   const storagePath = `${projectId}/${uuid}.${ext}`;
   const absPath = resolveEvidencePath(storagePath);
-  await fs.mkdir(path.dirname(absPath), { recursive: true });
-  await fs.writeFile(absPath, bytes, { mode: 0o640 });
-
-  const record = await prisma.measureEvidence.create({
-    data: { projectId, diagramId, measureId, name: displayName, storagePath, mimeType, size: bytes.length },
-    select: { id: true, name: true, size: true, mimeType: true, createdAt: true },
-  });
-
-  return NextResponse.json(record, { status: 201 });
+  let createdFile = false;
+  let stored = false;
+  try {
+    const record = await withProjectReleaseLock(projectId, async (tx) => {
+      const count = await tx.measureEvidence.count({ where: { projectId, diagramId, measureId, removedAt: null } });
+      if (count >= MAX_EVIDENCE_PER_MEASURE) return null;
+      await fs.mkdir(path.dirname(absPath), { recursive: true });
+      const handle = await fs.open(absPath, 'wx', 0o640);
+      createdFile = true;
+      try { await handle.writeFile(bytes); }
+      finally { await handle.close(); }
+      return tx.measureEvidence.create({
+        data: { projectId, diagramId, measureId, name: displayName, storagePath, mimeType, size: bytes.length },
+        select: { id: true, name: true, size: true, mimeType: true, createdAt: true },
+      });
+    });
+    if (!record) return NextResponse.json({ error: `Maximum of ${MAX_EVIDENCE_PER_MEASURE} files per measure reached` }, { status: 422 });
+    stored = true;
+    return NextResponse.json(record, { status: 201 });
+  } finally {
+    if (createdFile && !stored) await fs.rm(absPath, { force: true }).catch((error) => console.error('Evidence cleanup failed', error));
+  }
 }

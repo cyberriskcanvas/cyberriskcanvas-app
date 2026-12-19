@@ -33,6 +33,7 @@ const en = {
   openWorklist: 'Open in measure worklist',
   linkedMissing: 'The linked measure is no longer available here.',
   linkedFiltered: 'The linked measure is outside the current filters.',
+  evidenceRemoveFailed: 'The evidence file could not be removed. Try again.',
   archive: {
     version: 'Product version',
     working: (number?: number) => number === undefined ? 'Working version' : `Working version (v${number})`,
@@ -135,6 +136,7 @@ const de: typeof en = {
   openWorklist: 'In Maßnahmenübersicht öffnen',
   linkedMissing: 'Die verlinkte Maßnahme ist hier nicht mehr verfügbar.',
   linkedFiltered: 'Die verlinkte Maßnahme liegt außerhalb der aktuellen Filter.',
+  evidenceRemoveFailed: 'Die Nachweisdatei konnte nicht entfernt werden. Versuche es erneut.',
   archive: {
     version: 'Produktversion',
     working: (number) => number === undefined ? 'Arbeitsversion' : `Arbeitsversion (v${number})`,

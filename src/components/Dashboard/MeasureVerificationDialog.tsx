@@ -1,12 +1,15 @@
 'use client';
 
 import { useEffect, useId, useRef } from 'react';
-import { X } from 'lucide-react';
+import { Download, X } from 'lucide-react';
 import { formatVerificationTest, useVerificationT } from '@/i18n/verification';
 import type { MeasureWorkItem } from '@/utils/measurePlanning';
+import { measureEvidenceDownloadHref, type MeasureEvidenceFile } from '@/utils/measureEvidence';
 
-export function MeasureVerificationDialog({ item, versionLabel, onClose }: {
-  item: MeasureWorkItem;
+export function MeasureVerificationDialog({ item, projectId, versionId, versionLabel, onClose }: {
+  item: MeasureWorkItem & { evidenceFiles: MeasureEvidenceFile[] };
+  projectId: string;
+  versionId?: string;
   versionLabel: string;
   onClose: () => void;
 }) {
@@ -23,7 +26,7 @@ export function MeasureVerificationDialog({ item, versionLabel, onClose }: {
       className="m-auto max-h-[85dvh] w-[min(94vw,42rem)] overflow-auto rounded-xl border border-[#e5e1d8] bg-white p-4 text-[#1a1917] shadow-xl backdrop:bg-black/40 sm:p-5">
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 id={titleId} className="text-base font-semibold">{t.details.title}</h2>
+          <h2 id={titleId} className="text-base font-semibold">{t.details.heading}</h2>
           <p className="break-words text-sm font-medium">{item.title}</p>
           <p className="break-words text-xs text-[#6b6460]">{item.diagramName} · {item.componentLabel}</p>
           <p className="break-words text-xs text-[#6b6460]">{versionLabel}</p>
@@ -38,27 +41,49 @@ export function MeasureVerificationDialog({ item, versionLabel, onClose }: {
         <dd>{t.statuses[item.verification]}</dd>
       </dl>
       {waitingForImplementation && <p className="mt-1 text-sm text-[#6b6460]">{t.details.implementationPending}</p>}
-      <div className="mt-3 overflow-x-auto rounded-md border border-[#e5e1d8]">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-[#f4f1ec] text-xs text-[#6b6460]"><tr>
-            {[t.details.test, t.details.source, t.details.requirement, t.details.result]
-              .map((label) => <th key={label} scope="col" className="px-2.5 py-2">{label}</th>)}
-          </tr></thead>
-          <tbody className="divide-y divide-[#eeeae4]">
-            {item.verificationTests.map((test) => {
-              const { title, source, requirement, result } = formatVerificationTest(test, t);
-              return (
-                <tr key={test.id}>
-                  <th scope="row" className="break-words px-2.5 py-2 font-medium">{title}</th>
-                  <td className="px-2.5 py-2">{source}</td>
-                  <td className="break-words px-2.5 py-2">{requirement}</td>
-                  <td className="px-2.5 py-2">{result}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      {item.verificationTests.length > 0 && <section className="mt-4">
+        <h3 className="mb-1.5 text-sm font-medium">{t.details.title}</h3>
+        <div className="overflow-x-auto rounded-md border border-[#e5e1d8]">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-[#f4f1ec] text-xs text-[#6b6460]"><tr>
+              {[t.details.test, t.details.source, t.details.requirement, t.details.result]
+                .map((label) => <th key={label} scope="col" className="px-2.5 py-2">{label}</th>)}
+            </tr></thead>
+            <tbody className="divide-y divide-[#eeeae4]">
+              {item.verificationTests.map((test) => {
+                const { title, source, requirement, result } = formatVerificationTest(test, t);
+                return (
+                  <tr key={test.id}>
+                    <th scope="row" className="break-words px-2.5 py-2 font-medium">{title}</th>
+                    <td className="px-2.5 py-2">{source}</td>
+                    <td className="break-words px-2.5 py-2">{requirement}</td>
+                    <td className="px-2.5 py-2">{result}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>}
+      {item.evidenceFiles.length > 0 && (
+        <section className="mt-4">
+          <h3 className="mb-1.5 text-sm font-medium">{t.details.evidenceFiles}</h3>
+          <ul className="divide-y divide-[#eeeae4] rounded-md border border-[#e5e1d8]">
+            {item.evidenceFiles.map((file) => (
+              <li key={file.id} className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 text-sm">
+                <span className="min-w-0 break-words">{file.name}</span>
+                {file.available ? (
+                  <a href={measureEvidenceDownloadHref(projectId, file.id, versionId)} download
+                    aria-label={t.details.downloadFile(file.name)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-indigo-700 hover:underline">
+                    <Download size={14} /> {t.details.download}
+                  </a>
+                ) : <span className="text-xs text-[#6b6460]">{t.details.fileUnavailable}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </dialog>
   );
 }

@@ -249,13 +249,17 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
   const deleteEvidenceFile = (measureId: string, fileId: string) => {
     if (!projectId) return;
     setDeletingFileId(fileId);
+    setUploadError(null);
     startTransition(async () => {
       try {
-        await fetch(`/api/projects/${projectId}/evidence/${fileId}`, { method: 'DELETE' });
+        const response = await fetch(`/api/projects/${projectId}/evidence/${fileId}`, { method: 'DELETE' });
+        if (!response.ok) throw new Error('Evidence removal failed');
         save(measures.map((m) => m.id === measureId
           ? { ...m, evidenceFiles: (m.evidenceFiles ?? []).filter((f) => f.id !== fileId) }
           : m,
         ));
+      } catch {
+        setUploadError(measureT.evidenceRemoveFailed);
       } finally {
         setDeletingFileId(null);
       }

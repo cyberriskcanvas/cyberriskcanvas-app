@@ -9,6 +9,7 @@ import { readFrozenCiTestRuns } from '@/lib/ciTestStatus';
 import { prisma } from '@/lib/db';
 import { readFrozenDiagramSnapshots, readMeasureDiagrams } from '@/lib/releaseDiagrams';
 import { collectMeasureEntries, hasLinkedCiTests, measureWorkItems } from '@/utils/measureWorklist';
+import { measureEvidenceFiles } from '@/utils/measureEvidence';
 import { compareMeasurePlans, measurePlanSnapshot, readMeasurePlanHistory, type MeasureHistoryCursor, type MeasureHistoryPage } from '@/utils/measureHistory';
 import { applyMeasurePlanning, isMyPendingMeasure, measurePlanningRevision, parseMeasurePlanning, readMeasurePlanning, type MeasurePlanningState, type PersonalMeasure } from '@/utils/measurePlanning';
 import type { Prisma } from '@/generated/prisma/client';
@@ -108,15 +109,26 @@ export async function getProductMeasureWorklist(projectId: string, versionId?: s
     }) : null,
   ]);
   const entries = collectMeasureEntries(diagrams);
-  const ci = frozen ? readFrozenCiTestRuns(archived?.frozenCiTestRuns)
-    : hasLinkedCiTests(entries) ? await readCiTestRuns(projectId, selected.id) : [];
+  const ids = [...new Set(entries.flatMap(({ measure }) => (measure.evidenceFiles ?? []).map(({ id }) => id)))];
+  const [ci, files] = await Promise.all([
+    frozen ? readFrozenCiTestRuns(archived?.frozenCiTestRuns)
+      : hasLinkedCiTests(entries) ? readCiTestRuns(projectId, selected.id) : [],
+    ids.length ? prisma.measureEvidence.findMany({
+      where: { id: { in: ids }, projectId },
+      select: { id: true, name: true, diagramId: true, measureId: true, removedAt: true },
+    }) : [],
+  ]);
+  const records = new Map(files.map((file) => [file.id, file]));
   if (!frozen && !await prisma.projectVersion.findFirst({ where: { id: selected.id, status: 'active' }, select: { id: true } })) {
     return { versions, list: null };
   }
   return {
     versions,
     list: {
-      version: selected, canEdit, assignees, items: measureWorkItems(entries, ci), userId: session.user.id,
+      version: selected, canEdit, assignees, userId: session.user.id,
+      items: measureWorkItems(entries, ci).map((item, index) => ({
+        ...item, evidenceFiles: measureEvidenceFiles(entries[index].measure, item.diagramId, records, frozen),
+      })),
       snapshotsMissing: frozen && diagrams.length === 0,
       diagramNamesMissing: frozen && diagrams.some((diagram) => 'nameRecorded' in diagram && !diagram.nameRecorded),
     },

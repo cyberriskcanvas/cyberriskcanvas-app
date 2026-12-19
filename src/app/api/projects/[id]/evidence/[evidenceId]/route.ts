@@ -4,6 +4,8 @@ import { prisma } from '@/lib/db';
 import { canAccessProject, assertProjectWriteAccess } from '@/lib/access';
 import { resolveEvidencePath, sanitizeFilename } from '@/lib/documentsStorage';
 import { audit } from '@/lib/audit';
+import { hasReleasedEvidence } from '@/lib/releasedEvidence';
+import { withProjectReleaseLock } from '@/lib/releaseLock';
 import fs from 'fs/promises';
 
 const MIME_CONTENT_TYPES: Record<string, string> = {
@@ -25,11 +27,15 @@ export async function GET(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
   }
 
-  const { evidenceId } = await params;
+  const { id: projectId, evidenceId } = await params;
+  const versionId = req.nextUrl.searchParams.get('version') ?? undefined;
+  if (versionId !== undefined && (!versionId || versionId.length > 200)) {
+    return NextResponse.json({ error: 'Invalid version' }, { status: 400 });
+  }
 
-  const record = await prisma.measureEvidence.findUnique({
-    where: { id: evidenceId },
-    select: { id: true, name: true, storagePath: true, mimeType: true, projectId: true },
+  const record = await prisma.measureEvidence.findFirst({
+    where: { id: evidenceId, projectId, diagram: { projectId } },
+    select: { id: true, name: true, storagePath: true, mimeType: true, projectId: true, diagramId: true, measureId: true, removedAt: true },
   });
 
   if (!record) {
@@ -40,6 +46,8 @@ export async function GET(req: NextRequest, { params }: Params) {
   if (!hasAccess) {
     return NextResponse.json({ error: 'File not found' }, { status: 404 });
   }
+  const available = versionId === undefined ? !record.removedAt : await hasReleasedEvidence(prisma, record, versionId);
+  if (!available) return NextResponse.json({ error: 'File not found' }, { status: 404 });
 
   let absPath: string;
   try {
@@ -80,39 +88,43 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
   }
 
-  const { evidenceId } = await params;
-
-  const record = await prisma.measureEvidence.findUnique({
-    where: { id: evidenceId },
-    select: { id: true, name: true, storagePath: true, projectId: true },
-  });
-
-  if (!record) {
-    return NextResponse.json({ error: 'File not found' }, { status: 404 });
-  }
-
+  const { id: projectId, evidenceId } = await params;
   try {
-    await assertProjectWriteAccess(record.projectId, session.user.id);
+    await assertProjectWriteAccess(projectId, session.user.id);
   } catch {
     return NextResponse.json({ error: 'File not found' }, { status: 404 });
   }
 
-  await prisma.measureEvidence.delete({ where: { id: evidenceId } });
+  const result = await withProjectReleaseLock(projectId, async (tx) => {
+    const record = await tx.measureEvidence.findFirst({
+      where: { id: evidenceId, projectId, diagram: { projectId } },
+      select: { id: true, name: true, storagePath: true, projectId: true, diagramId: true, measureId: true, removedAt: true },
+    });
+    if (!record) return null;
+    if (record.removedAt) return { record, retained: true, changed: false };
+    const retained = await hasReleasedEvidence(tx, record);
+    if (retained) await tx.measureEvidence.update({ where: { id: evidenceId }, data: { removedAt: new Date() } });
+    else await tx.measureEvidence.delete({ where: { id: evidenceId } });
+    return { record, retained, changed: true };
+  });
+  if (!result) return new NextResponse(null, { status: 204 });
+  const { record, retained, changed } = result;
 
-  audit({
+  if (changed) audit({
     action: 'evidence.delete',
     actorId: session.user.id,
     actorEmail: session.user.email,
     targetType: 'evidence',
     targetId: evidenceId,
-    details: { projectId: record.projectId, name: record.name },
+    details: { projectId, name: record.name, retained },
   });
 
-  try {
-    const absPath = resolveEvidencePath(record.storagePath);
-    await fs.unlink(absPath);
-  } catch {
-    // file already gone - acceptable
+  if (!retained) {
+    try {
+      await fs.unlink(resolveEvidencePath(record.storagePath));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error('Evidence cleanup failed', error);
+    }
   }
 
   return new NextResponse(null, { status: 204 });

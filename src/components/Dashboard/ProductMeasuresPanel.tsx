@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, History, ListChecks, Pencil, RefreshCw, Search } from 'lucide-react';
+import { ArrowUpRight, History, ListChecks, Paperclip, Pencil, RefreshCw, Search } from 'lucide-react';
 import { getProductMeasureWorklist, saveMeasurePlanning } from '@/actions/measurePlanning';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useVerificationT } from '@/i18n/verification';
@@ -20,6 +20,7 @@ import { MeasureReleasePdfButton } from './MeasureReleasePdfButton';
 import { MeasureVerificationDialog } from './MeasureVerificationDialog';
 
 type WorklistResult = Awaited<ReturnType<typeof getProductMeasureWorklist>>;
+type ProductMeasure = NonNullable<WorklistResult['list']>['items'][number];
 const pageSize = 25;
 const buttonClass = 'inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm hover:bg-[#f4f1ec] disabled:opacity-50';
 const statusClass: Record<MeasurePlanning['status'], string> = {
@@ -28,7 +29,7 @@ const statusClass: Record<MeasurePlanning['status'], string> = {
 };
 const rowKey = measureTargetKey;
 
-function updatePlan(item: MeasureWorkItem, plan: MeasurePlanningState): MeasureWorkItem {
+function updatePlan(item: ProductMeasure, plan: MeasurePlanningState): ProductMeasure {
   const verification = plan.riskAccepted ? 'not-applicable'
     : measureVerificationStatus(item.verificationTests, plan.status === 'mitigated');
   return { ...item, plan, verification };
@@ -54,7 +55,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
   const [status, setStatus] = useState<MeasurePlanning['status'] | ''>('');
   const [editing, setEditing] = useState<string | null>(null);
   const [historyItem, setHistoryItem] = useState<MeasureWorkItem | null>(null);
-  const [verificationItem, setVerificationItem] = useState<MeasureWorkItem | null>(null);
+  const [verificationItem, setVerificationItem] = useState<ProductMeasure | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const [page, setPage] = useState<number | null>(null);
   const linkedRow = useRef<HTMLTableRowElement>(null);
@@ -262,12 +263,15 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
                         <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', statusClass[planStatus])}>{t.statuses[planStatus]}</span>
                       </td>
                       <td className="px-3 py-2.5 text-xs">
-                        {item.verificationTests.length > 0 ? (
+                        {item.verificationTests.length > 0 || item.evidenceFiles.length > 0 ? (
                           <button type="button" aria-label={vt.details.open(item.title)}
                             onClick={() => setVerificationItem(item)}
-                            className="inline-flex items-start gap-1 text-left font-medium text-indigo-700 hover:underline">
-                            <ListChecks size={14} className="shrink-0" />
-                            {vt.statuses[item.verification]}
+                            className="flex flex-col gap-1 text-left font-medium text-indigo-700 hover:underline">
+                            <span className="flex items-start gap-1">
+                              <ListChecks size={14} className="shrink-0" />
+                              {vt.statuses[item.verification]}
+                            </span>
+                            {item.evidenceFiles.length > 0 && <span className="flex items-center gap-1"><Paperclip size={13} /> {vt.details.fileCount(item.evidenceFiles.length)}</span>}
                           </button>
                         ) : vt.statuses[item.verification]}
                       </td>
@@ -310,7 +314,8 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
       </>}
       {historyItem && <MeasureHistoryDialog key={rowKey(historyItem)} item={historyItem} onClose={() => setHistoryItem(null)} />}
       {!loading && worklist && verificationItem && (
-        <MeasureVerificationDialog item={verificationItem} onClose={() => setVerificationItem(null)}
+        <MeasureVerificationDialog item={verificationItem} projectId={projectId}
+          versionId={frozen ? worklist.version.id : undefined} onClose={() => setVerificationItem(null)}
           versionLabel={frozen ? t.archive.release(worklist.version.number, worklist.version.label) : t.archive.working(worklist.version.number)} />
       )}
     </section>

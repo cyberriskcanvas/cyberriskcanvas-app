@@ -754,6 +754,7 @@ model MeasureEvidence {
   mimeType    String   @default("application/pdf")
   size        Int
   createdAt   DateTime @default(now())
+  removedAt   DateTime? // Detached from working evidence. Released versions can still read it.
 
   @@index([diagramId, measureId])
   @@index([projectId])

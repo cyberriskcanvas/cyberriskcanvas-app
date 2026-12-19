@@ -1,6 +1,8 @@
 import { prisma } from './db';
 import { readReleaseDiagrams, type ReleaseDiagrams } from './releaseDiagrams';
 import { readCiTestRuns } from './ciTestRuns';
+import { withProjectReleaseLock } from './releaseLock';
+import { readReleaseEvidence } from './releasedEvidence';
 import { collectMeasureEntries, hasLinkedCiTests } from '@/utils/measureWorklist';
 
 export class ActiveVersionChanged extends Error {
@@ -26,8 +28,10 @@ export async function freezeActiveVersion(opts: {
   if (!active) throw new Error('No active version found for this project.');
 
   const diagrams = opts.releaseDiagrams ?? await readReleaseDiagrams(projectId);
-  const usesCi = hasLinkedCiTests(collectMeasureEntries(diagrams));
-  return prisma.$transaction(async (tx) => {
+  const entries = collectMeasureEntries(diagrams);
+  const usesCi = hasLinkedCiTests(entries);
+  const fileIds = [...new Set(entries.flatMap(({ measure }) => (measure.evidenceFiles ?? []).map(({ id }) => id)))];
+  return withProjectReleaseLock(projectId, async (tx) => {
     const frozenCiTestRuns = usesCi ? await readCiTestRuns(projectId, active.id, tx) : [];
     const [frozen] = await tx.projectVersion.updateManyAndReturn({
       where: { id: active.id, status: 'active' },
@@ -35,9 +39,10 @@ export async function freezeActiveVersion(opts: {
       select: { securityRequirements: true },
     });
     if (!frozen) throw new ActiveVersionChanged();
-    if (diagrams.length) {
+    const snapshots = await readReleaseEvidence(tx, projectId, diagrams, fileIds);
+    if (snapshots.length) {
       await tx.diagramVersion.createMany({
-        data: diagrams.map((d) => ({
+        data: snapshots.map((d) => ({
           diagramId: d.id,
           diagramName: d.name,
           projectVersionId: active.id,

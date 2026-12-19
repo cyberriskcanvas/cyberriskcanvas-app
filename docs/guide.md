@@ -1,0 +1,99 @@
+# CyberRisk Canvas guide
+
+[Project overview and quick start](../README.md) · [Contributing and local development](../CONTRIBUTING.md)
+
+## Product security workflow
+
+1. **Model the product.** Draw architecture components, data flows, and zones and conduits. Use STRIDE for threat analysis and risk assessment (TARA). The editor includes the BSI TR-03183-1 asset catalog and the BSI Annex D likelihood calculator.
+2. **Plan risk treatment.** Record the initial risk, planned target risk, and assessed residual risk. Assign owners and track acceptance dates and reviews. Save filtered assessments in the browser or export them as CSV.
+3. **Link requirements to evidence.** Connect product security requirements to measures and security tests. A measure needs at least one linked test to be verified. Mark the measure implemented and pass every linked test to complete verification. **Reports & exports → Risks** shows gaps in the current diagram. Use the measure worklist for assignments, verification details, and evidence downloads.
+4. **Triage vulnerabilities.** Import a CycloneDX or SPDX SBOM in **Operations**. Link package versions to the architecture to see their deployment locations. Review OSV findings alongside severity, EPSS, CISA KEV and VEX status.
+5. **Freeze a release.** Save the architecture and associated SBOM under an immutable version and continue in a new working version. Compare versions and download the released measure appendix or evidence bundle. New releases retain linked CI results and referenced evidence files.
+
+### Compliance and reporting
+
+| Scope | Product support |
+| --- | --- |
+| EU CRA Annex I | Risk assessment, essential requirement mappings, and vulnerability-handling records |
+| EU CRA Art. 13 | SBOM import, inventory, and vulnerability triage |
+| EU CRA Art. 14 | Reporting tracker, deadline reminders, and advisory drafting |
+| EU CRA Annex VII / Module H | Technical documentation, Statement of Applicability, and versioned evidence |
+| IEC 62443 | Zones and conduits, security levels, and control mapping |
+| NIS-2 Arts. 21 and 23 | Risk-assessment and incident-reporting records |
+
+Reports include PDF, CSV and OSCAL exports. The organisation settings contain the publisher profile, SDL checklist, and security.txt and coordinated vulnerability disclosure policy builder.
+
+## Self-hosting
+
+Start with the [Docker Compose quick start](../README.md#quick-start). [`.env.example`](../.env.example) lists configuration values. The [Compose file](../docker-compose.yml) shows which ones are passed into the app container.
+
+| Setting | Purpose |
+| --- | --- |
+| `POSTGRES_PASSWORD` | PostgreSQL password used by the app and database |
+| `NEXTAUTH_SECRET` | Session secret generated with `openssl rand -base64 32` |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Account created on the first start |
+| `APP_URL` | Public origin used for authentication callbacks |
+| `PORT` | Port exposed by Compose, normally `3000` |
+| `CRC_IMAGE` | App image or version tag to deploy |
+| `CVE_SCAN_INTERVAL_HOURS` | Time between built-in SBOM rescans. The default is 24 hours and `0` disables the job. |
+
+Use the [container image](https://github.com/cyberriskcanvas/cyberriskcanvas-app/pkgs/container/cyberriskcanvas-app) to deploy or upgrade. Back up PostgreSQL and the document and evidence volumes before changing the image tag. Pull and restart using the same volumes.
+
+### Vulnerability monitoring
+
+The built-in job rescans SBOMs for working versions and releases in their support period. Rescans preserve existing VEX status and justification. Review teams and admins can review cross-product findings at `/security`.
+
+Vulnerability matching sends package URLs to [OSV.dev](https://osv.dev/). When configured with `ANTHROPIC_API_KEY`, AI suggestions send the selected component or diagram context to Anthropic.
+
+Configure webhooks in the admin area or set `SMTP_URL` and the mail settings for new findings, actively exploited vulnerabilities, and reporting or support deadline reminders. The app tracks Art. 14 reporting cases. Use the relevant reporting platform to submit them.
+
+For an external scan schedule, configure `CVE_SCAN_SECRET` in the app environment and send a bearer-authenticated `POST` to `/api/internal/cve-scan`. The optional Compose `cve-scan` profile calls this endpoint on a timer. The profile and app service must use the same secret.
+
+### Single sign-on
+
+Pass the appropriate variables into the app environment for your identity provider. For Docker Compose, add them to the app service's `environment` or to an environment file referenced by that service.
+
+| Provider | Variables | Callback URL |
+| --- | --- | --- |
+| OpenID Connect | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, optional `OIDC_NAME` | `${APP_URL}/api/auth/callback/oidc` |
+| Microsoft Entra ID | `ENTRA_ID_TENANT_ID`, `ENTRA_ID_CLIENT_ID`, `ENTRA_ID_CLIENT_SECRET` | `${APP_URL}/api/auth/callback/microsoft-entra-id` |
+
+Accounts are provisioned on first sign-in using a verified email address. Generic OIDC must return `email_verified: true`. Entra ID must return the [`verified_primary_email` optional ID-token claim](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference). An administrator assigns new users to a product team. Email and password sign-in stays available.
+
+## CI/CD and the release gate
+
+Create a project-scoped CI token (`crci_…`) in **Operations → CI/CD**. Set it in your pipeline's secret store. The token grants access to the project's `/api/ci/*` endpoints.
+
+```bash
+export CRC_URL=https://canvas.example.com CRC_TOKEN=crci_...
+curl -fsS "$CRC_URL/ci/crc.sh" -o crc.sh
+sh crc.sh sbom=sbom.cdx.json secrets=secrets.sarif vulnscan=vuln.sarif
+```
+
+Use the [GitHub Action](../ci/action.yml) or [GitLab template](../ci/gitlab-ci.yml) for a managed pipeline integration. SBOM submissions for the gate use CycloneDX 1.6 or newer or SPDX 3.0.1. Submit SAST, vulnerability-scanning and secret-scanning results as SARIF 2.1.0. For multi-part products, upload each run with its own `part` such as `frontend`, `backend`, or `image`.
+
+The gate can require scan sources, fail on findings or untriaged vulnerabilities, and check open high-severity architecture findings across the product's diagrams with `require=model`. Security tests linked to CI use the latest result for their source and version.
+
+- To release from CI, set `CRC_RELEASE` or the GitHub Action's `release` input. A successful release freezes the diagrams evaluated by the gate. Retrying the same release label is idempotent.
+- For issue synchronization, use the Action's `issues` input, the GitLab `.crc-issues` job, or [`sync-issues.sh`](../public/ci/sync-issues.sh). The pipeline supplies the issue tracker credentials.
+- To show gate results on a pull or merge request, use the Action's `comment` input or the GitLab template's JUnit report and optional merge-request comment.
+
+## API and exports
+
+Your instance serves the interactive OpenAPI documentation at `/api/api-docs` and the specification at `/api/openapi.json`. For supported product endpoints, create a bearer token in **Settings → API Keys**.
+
+```bash
+BASE=https://canvas.example.com
+TOKEN=crc_your_key_here
+PROJECT=your_project_id
+
+# Upload an SBOM to the working version.
+curl -f -H "Authorization: Bearer $TOKEN" \
+  -F "file=@sbom.cyclonedx.json" "$BASE/api/projects/$PROJECT/sbom"
+
+# List vulnerabilities for a frozen version.
+curl -f -H "Authorization: Bearer $TOKEN" \
+  "$BASE/api/projects/$PROJECT/vulnerabilities?version=1"
+```
+
+The version endpoints list and freeze product versions. The vulnerability endpoints list findings and store VEX decisions. CSAF and VEX exports aggregate advisory information across product versions. The app also provides SBOM, CRA Statement of Applicability, and OSCAL exports.

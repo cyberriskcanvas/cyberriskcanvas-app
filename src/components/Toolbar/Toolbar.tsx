@@ -227,7 +227,7 @@ export function Toolbar({
   const handleSave = async () => {
     setSaving(true);
     try {
-      await saveDiagram(diagramId, { nodes, edges, viewport });
+      await saveDiagram(diagramId, { nodes, edges, viewport }, { canvasAutosave: true });
     } catch (e) {
       console.error('Save failed', e);
     } finally {

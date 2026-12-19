@@ -94,6 +94,9 @@ export interface Measure {
   riskId?: string;
   cweId?: string;
   owner?: string;
+  ownerUserId?: string;
+  /** Protects planning updates from canvas autosaves based on an older copy. */
+  planningRevision?: number;
   dueDate?: string;
   evidenceLink?: string;
   evidenceFiles?: { id: string; name: string }[];

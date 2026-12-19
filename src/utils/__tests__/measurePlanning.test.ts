@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import type { Measure } from '@/types';
+import {
+  addCalendarDays, applyMeasurePlanning, matchingWorkFilters, measurePlanningRevision,
+  parseMeasurePlanning, preserveMeasurePlanning, readMeasurePlanning, type MeasureWorkItem,
+} from '../measurePlanning';
+
+const simple: Measure = { id: 'm', title: 'Verify gateway access', status: 'open' };
+const workItem = (overrides: Partial<Measure> = {}): MeasureWorkItem => ({
+  diagramId: 'diagram', diagramName: 'Architecture', componentId: 'node', componentLabel: 'Gateway', measureId: simple.id,
+  title: simple.title, plan: readMeasurePlanning({ ...simple, ...overrides }),
+  verification: 'unlinked', verificationWhenMitigated: 'unlinked',
+});
+
+describe('measure planning', () => {
+  it('accepts calendar dates and rejects impossible dates', () => {
+    const base = { owner: '', ownerUserId: null, status: 'open' };
+    expect(parseMeasurePlanning({ ...base, dueDate: '2028-02-29' })).toMatchObject({ dueDate: '2028-02-29' });
+    expect(parseMeasurePlanning({ ...base, dueDate: '2026-02-29' })).toBeNull();
+    expect(parseMeasurePlanning({ ...base, dueDate: '2026-03-01T10:00:00Z' })).toBeNull();
+    expect(addCalendarDays('2026-12-29', 7)).toBe('2027-01-05');
+  });
+
+  it('keeps overdue and upcoming filters separate and excludes closed measures', () => {
+    const check = (item: MeasureWorkItem) => matchingWorkFilters(item, 'me', '2026-10-10', '2026-10-17');
+    expect(check(workItem({ dueDate: '2026-10-09' }))).toEqual(['all', 'unassigned', 'overdue']);
+    expect(check(workItem({ dueDate: '2026-10-10' }))).toContain('dueSoon');
+    expect(check(workItem({ dueDate: '2026-10-17' }))).toContain('dueSoon');
+    expect(check(workItem({ dueDate: '2026-10-18' }))).not.toContain('dueSoon');
+    expect(check(workItem({ dueDate: '2026-10-09', status: 'mitigated' }))).toEqual(['all', 'verification']);
+    expect(check(workItem({ dueDate: '2026-10-09', status: 'risk-accepted' }))).toEqual(['all']);
+  });
+
+  it('uses the account ID for personal tasks and keeps legacy free-text owners', () => {
+    const filters = (item: MeasureWorkItem) => matchingWorkFilters(item, 'me', '2026-10-10', '2026-10-17');
+    expect(filters(workItem({ owner: 'Alex' }))).toEqual(['all']);
+    expect(filters(workItem({ owner: 'Alex', ownerUserId: 'different-person' }))).not.toContain('mine');
+    expect(filters(workItem({ owner: 'Alex', ownerUserId: 'me' }))).toContain('mine');
+    expect(filters({ ...workItem({ ownerUserId: 'me', status: 'mitigated' }), verification: 'verified' })).not.toContain('mine');
+  });
+
+  it('preserves new planning on stale canvas autosaves without dropping measure content', () => {
+    const saved = applyMeasurePlanning(simple, { owner: 'Alex', ownerUserId: 'team-member', dueDate: '2026-10-10', status: 'in-progress' });
+    expect(measurePlanningRevision(readMeasurePlanning(saved))).not.toBe(measurePlanningRevision(readMeasurePlanning(simple)));
+    expect(preserveMeasurePlanning({ ...simple, description: 'Updated on canvas' }, saved)).toMatchObject({
+      description: 'Updated on canvas', owner: 'Alex', ownerUserId: 'team-member',
+      status: 'in-progress', dueDate: '2026-10-10', planningRevision: 1,
+    });
+    expect(preserveMeasurePlanning({ ...simple, riskAccepted: true, status: 'risk-accepted' }, saved).status).toBe('risk-accepted');
+    expect(preserveMeasurePlanning({ ...saved, status: 'mitigated' }, saved).status).toBe('mitigated');
+  });
+});

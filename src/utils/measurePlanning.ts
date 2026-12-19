@@ -1,0 +1,108 @@
+import type { Measure } from '@/types';
+import type { VerificationStatus } from './measureVerification';
+
+export const measureStatuses = ['open', 'in-progress', 'mitigated', 'risk-accepted'] as const;
+export const measureWorkFilters = ['all', 'mine', 'overdue', 'dueSoon', 'verification', 'unassigned'] as const;
+export type MeasureWorkFilter = (typeof measureWorkFilters)[number];
+
+export type MeasurePlanning = {
+  owner: string;
+  ownerUserId: string | null;
+  dueDate: string | null;
+  status: Measure['status'];
+};
+export type MeasurePlanningState = MeasurePlanning & { revision: number; riskAccepted: boolean };
+export type MeasureWorkItem = {
+  diagramId: string;
+  diagramName: string;
+  componentId: string;
+  componentLabel: string;
+  measureId: string;
+  title: string;
+  plan: MeasurePlanningState;
+  verification: VerificationStatus;
+  verificationWhenMitigated: VerificationStatus;
+};
+
+function isStatus(value: unknown): value is Measure['status'] {
+  return measureStatuses.some((status) => value === status);
+}
+
+export function isDateKey(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function parseMeasurePlanning(value: unknown): MeasurePlanning | null {
+  if (!value || typeof value !== 'object') return null;
+  const { owner, ownerUserId, dueDate, status } = value as Record<string, unknown>;
+  if (typeof owner !== 'string' || owner.length > 200 ||
+      (ownerUserId !== null && (typeof ownerUserId !== 'string' || !ownerUserId || ownerUserId.length > 200)) ||
+      (dueDate !== null && !isDateKey(dueDate)) || !isStatus(status)) return null;
+  return { owner: owner.trim(), ownerUserId, dueDate, status };
+}
+
+export function readMeasurePlanning(measure: Measure): MeasurePlanningState {
+  return {
+    owner: measure.owner?.trim() ?? '', ownerUserId: measure.ownerUserId ?? null,
+    dueDate: isDateKey(measure.dueDate) ? measure.dueDate : null,
+    status: isStatus(measure.status) ? measure.status : 'open',
+    revision: measure.planningRevision ?? 0,
+    riskAccepted: !!measure.riskAccepted || measure.status === 'risk-accepted',
+  };
+}
+
+export function measurePlanningRevision(plan: MeasurePlanningState): string {
+  return JSON.stringify([plan.revision, plan.owner, plan.ownerUserId, plan.dueDate, plan.status, plan.riskAccepted]);
+}
+
+export function applyMeasurePlanning(measure: Measure, planning: MeasurePlanning): Measure {
+  return {
+    ...measure,
+    owner: planning.owner || undefined,
+    ownerUserId: planning.ownerUserId ?? undefined,
+    dueDate: planning.dueDate ?? undefined,
+    status: planning.status,
+    planningRevision: (measure.planningRevision ?? 0) + 1,
+  };
+}
+
+/** Reconcile the task fields when an autosave was prepared before a worklist edit. */
+export function preserveMeasurePlanning(incoming: Measure, saved: Measure): Measure {
+  if ((incoming.planningRevision ?? 0) >= (saved.planningRevision ?? 0)) return incoming;
+  // Keep the status that accompanies an explicit change to a risk acceptance.
+  const status = readMeasurePlanning(incoming).riskAccepted !== readMeasurePlanning(saved).riskAccepted
+    ? incoming.status : saved.status;
+  return {
+    ...incoming, status, owner: saved.owner, ownerUserId: saved.ownerUserId, dueDate: saved.dueDate,
+    planningRevision: saved.planningRevision,
+  };
+}
+
+export function localDateKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+export function addCalendarDays(day: string, days: number): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+export function isOpenMeasure(plan: MeasurePlanningState) {
+  return !plan.riskAccepted && (plan.status === 'open' || plan.status === 'in-progress');
+}
+
+export function matchingWorkFilters(item: MeasureWorkItem, userId: string, today: string, upcoming: string): MeasureWorkFilter[] {
+  const filters: MeasureWorkFilter[] = ['all'];
+  const { plan } = item;
+  if (plan.ownerUserId === userId && !plan.riskAccepted && (isOpenMeasure(plan) || item.verification !== 'verified')) filters.push('mine');
+  if (isOpenMeasure(plan)) {
+    if (!plan.owner && !plan.ownerUserId) filters.push('unassigned');
+    if (plan.dueDate && plan.dueDate < today) filters.push('overdue');
+    else if (plan.dueDate && plan.dueDate <= upcoming) filters.push('dueSoon');
+  }
+  if (plan.status === 'mitigated' && !plan.riskAccepted && item.verification !== 'verified') filters.push('verification');
+  return filters;
+}

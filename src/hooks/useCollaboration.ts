@@ -4,12 +4,13 @@ import { useReactFlow } from '@xyflow/react';
 import { connectSocket, getSocket } from '@/services/socket';
 import { useDiagramStore } from '@/store/diagramStore';
 import type { CollabUser, DiagramNode, DiagramEdge, Risk, SecurityTest } from '@/types';
+import type { MeasurePlanningState } from '@/utils/measurePlanning';
 
 const CURSOR_THROTTLE_MS = 50;
 
 export function useCollaboration(diagramId: string | null) {
   const { data: session } = useSession();
-  const { addCollaborator, removeCollaborator, setCollaborators, updateCursor, setNodes, setEdges, replaceRisk, setMeasureLinks, updateNodeData } =
+  const { addCollaborator, removeCollaborator, setCollaborators, updateCursor, setNodes, setEdges, replaceRisk, setMeasureLinks, setMeasurePlan, updateNodeData } =
     useDiagramStore();
   const { screenToFlowPosition } = useReactFlow();
   const lastCursorEmit = useRef(0);
@@ -65,6 +66,12 @@ export function useCollaboration(diagramId: string | null) {
       if (useDiagramStore.getState().diagramId === diagramId) updateNodeData(componentId, { sbomComponentKeys: keys });
     });
 
+    socket.on('measure-plan-saved', ({ componentId, measureId, plan }: {
+      componentId: string; measureId: string; plan: MeasurePlanningState;
+    }) => {
+      if (useDiagramStore.getState().diagramId === diagramId) setMeasurePlan(componentId, measureId, plan);
+    });
+
     return () => {
       socket.emit('leave-diagram', { diagramId });
       socket.off('diagram-state');
@@ -77,9 +84,10 @@ export function useCollaboration(diagramId: string | null) {
       socket.off('measure-links-saved');
       socket.off('security-tests-saved');
       socket.off('sbom-links-saved');
+      socket.off('measure-plan-saved');
     };
   }, [diagramId, session?.user?.id, addCollaborator, removeCollaborator, setCollaborators, updateCursor,
-    setNodes, setEdges, replaceRisk, setMeasureLinks, updateNodeData]);
+    setNodes, setEdges, replaceRisk, setMeasureLinks, setMeasurePlan, updateNodeData]);
 
   const emitCursor = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {

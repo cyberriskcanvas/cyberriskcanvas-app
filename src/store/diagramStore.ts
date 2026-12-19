@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { applyNodeChanges, applyEdgeChanges, type NodeChange, type EdgeChange, type Viewport } from '@xyflow/react';
 import type { DiagramNode, DiagramEdge, CollabUser, CollabCursor, NodeData, EdgeData, Risk } from '@/types';
+import { readMeasurePlanning, type MeasurePlanningState } from '@/utils/measurePlanning';
 
 interface DiagramStore {
   diagramId: string | null;
@@ -25,6 +26,7 @@ interface DiagramStore {
   updateNodeData: (id: string, data: Partial<NodeData>) => void;
   replaceRisk: (componentId: string, risk: Risk) => void;
   setMeasureLinks: (componentId: string, measureId: string, testIds: string[], requirementIds: string[]) => void;
+  setMeasurePlan: (componentId: string, measureId: string, plan: MeasurePlanningState) => void;
   updateEdgeData: (id: string, patch: Partial<EdgeData> & { label?: string }) => void;
   duplicateNode: (id: string) => void;
   deleteNode: (id: string) => void;
@@ -97,6 +99,19 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
         const measures = node.data.measures.map((measure) =>
           measure.id === measureId ? { ...measure, securityTestIds: testIds, securityRequirementIds: requirementIds } : measure,
         );
+        return { ...node, data: { ...node.data, measures } };
+      }),
+    })),
+
+  setMeasurePlan: (componentId, measureId, plan) =>
+    set((state) => ({
+      nodes: state.nodes.map((node) => {
+        if (node.id !== componentId || !node.data.measures) return node;
+        const measures = node.data.measures.map((measure) => measure.id === measureId && (measure.planningRevision ?? 0) <= plan.revision ? {
+          ...measure, owner: plan.owner || undefined, ownerUserId: plan.ownerUserId ?? undefined,
+          dueDate: plan.dueDate ?? undefined, planningRevision: plan.revision,
+          status: readMeasurePlanning(measure).riskAccepted === plan.riskAccepted ? plan.status : measure.status,
+        } : measure);
         return { ...node, data: { ...node.data, measures } };
       }),
     })),

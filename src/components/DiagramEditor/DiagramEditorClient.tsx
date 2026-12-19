@@ -66,13 +66,15 @@ interface Props {
   canEdit: boolean;
   initialRequirements: ProductSecurityRequirement[];
   initialComponentId: string | null;
+  initialComponentTab: 'overview' | 'measures';
   initialOperations: boolean;
 }
 
 type ProjectTab = 'tasks' | 'design' | 'assessment' | 'operations' | 'documents' | 'csaf';
 
 export default function DiagramEditorClient({
-  diagram, user, activeVersion, iec62443, operatingProfile, canEdit, initialRequirements, initialComponentId, initialOperations,
+  diagram, user, activeVersion, iec62443, operatingProfile, canEdit, initialRequirements,
+  initialComponentId, initialComponentTab, initialOperations,
 }: Props) {
   const t = useT();
   const journeyT = useJourneyT();
@@ -113,13 +115,13 @@ export default function DiagramEditorClient({
 
   useEffect(() => {
     if (initialComponentId) {
-      useDiagramStore.getState().openNodeTab(initialComponentId, 'overview');
+      useDiagramStore.getState().openNodeTab(initialComponentId, initialComponentTab);
       setSkipAutoTour(true);
       setActiveTab('design');
     } else if (initialOperations) {
       setActiveTab('operations');
     }
-  }, [diagram.id, initialComponentId, initialOperations]);
+  }, [diagram.id, initialComponentId, initialComponentTab, initialOperations]);
 
   // The IEC option and operating profile only come from the server when a project is opened:
   // a freeze or a new version must not undo a change made in the product data

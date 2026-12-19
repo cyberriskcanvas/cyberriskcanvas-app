@@ -1,5 +1,6 @@
 import { effectiveTestStatus, type CiLatest } from '@/lib/ciTestStatus';
 import type { DiagramNode, Measure, SecurityTest, SecurityTestStatus } from '@/types';
+import { preserveMeasurePlanning } from './measurePlanning';
 
 export type VerificationStatus = 'not-applicable' | 'unlinked' | 'pending' | 'verified' | 'failed' | 'missing';
 export type VerificationTest = Pick<SecurityTest, 'id' | 'title' | 'requirementId' | 'ciSource'> & {
@@ -44,7 +45,7 @@ export function preserveTraceabilityState(incoming: DiagramNode[], current: Diag
     const measures = node.data.measures?.map((measure) => {
       const savedMeasure = savedMeasures.get(measure.id);
       return savedMeasure ? {
-        ...measure,
+        ...preserveMeasurePlanning(measure, savedMeasure),
         securityTestIds: savedMeasure.securityTestIds,
         securityRequirementIds: savedMeasure.securityRequirementIds,
       } : measure;

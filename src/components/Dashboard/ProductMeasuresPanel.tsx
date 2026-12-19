@@ -1,0 +1,208 @@
+'use client';
+
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { ArrowUpRight, Pencil, RefreshCw, Search } from 'lucide-react';
+import { getProductMeasureWorklist, saveMeasurePlanning } from '@/actions/measurePlanning';
+import { useMeasurePlanningT } from '@/i18n/measurePlanning';
+import { useVerificationT } from '@/i18n/verification';
+import {
+  addCalendarDays, localDateKey, matchingWorkFilters, measureStatuses, measureWorkFilters,
+  type MeasurePlanning, type MeasurePlanningState, type MeasureWorkFilter, type MeasureWorkItem,
+} from '@/utils/measurePlanning';
+import { cn } from '@/utils/cn';
+import { MeasurePlanForm } from './MeasurePlanForm';
+
+type Worklist = Awaited<ReturnType<typeof getProductMeasureWorklist>>;
+const pageSize = 25;
+const buttonClass = 'inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm hover:bg-[#f4f1ec] disabled:opacity-50';
+const statusClass: Record<MeasurePlanning['status'], string> = {
+  open: 'bg-red-50 text-red-700', 'in-progress': 'bg-amber-50 text-amber-800',
+  mitigated: 'bg-green-50 text-green-800', 'risk-accepted': 'bg-orange-50 text-orange-800',
+};
+const rowKey = (row: MeasureWorkItem) => JSON.stringify([row.diagramId, row.componentId, row.measureId]);
+
+function updatePlan(item: MeasureWorkItem, plan: MeasurePlanningState): MeasureWorkItem {
+  const verification = plan.riskAccepted ? 'not-applicable'
+    : item.verificationWhenMitigated === 'verified' && plan.status !== 'mitigated' ? 'pending' : item.verificationWhenMitigated;
+  return { ...item, plan, verification };
+}
+
+export function ProductMeasuresPanel({ projectId }: { projectId: string }) {
+  const { t, language } = useMeasurePlanningT();
+  const vt = useVerificationT();
+  const [worklist, setWorklist] = useState<Worklist>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<MeasureWorkFilter>('all');
+  const [status, setStatus] = useState<MeasurePlanning['status'] | ''>('');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
+  const [page, setPage] = useState(0);
+
+  useEffect(() => {
+    let ignore = false;
+    setLoading(true);
+    setLoadError(false);
+    setFeedback(null);
+    setEditing(null);
+    getProductMeasureWorklist(projectId).then((result) => {
+      if (!ignore) setWorklist(result);
+    }).catch(() => {
+      if (!ignore) { setLoadError(true); setWorklist(null); }
+    }).finally(() => {
+      if (!ignore) setLoading(false);
+    });
+    return () => { ignore = true; };
+  }, [projectId, refresh]);
+
+  const today = localDateKey(new Date());
+  const upcoming = addCalendarDays(today, 7);
+  const dateFormat = new Intl.DateTimeFormat(language === 'de' ? 'de-DE' : 'en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
+  const counts = { all: 0, mine: 0, overdue: 0, dueSoon: 0, verification: 0, unassigned: 0 };
+  const entries = useMemo(() => (worklist?.items ?? []).map((item) => ({
+    item, filters: matchingWorkFilters(item, worklist?.userId ?? '', today, upcoming),
+  })).sort((a, b) => Number(b.filters.includes('overdue')) - Number(a.filters.includes('overdue')) ||
+    (a.item.plan.dueDate ?? '9999-12-31').localeCompare(b.item.plan.dueDate ?? '9999-12-31') ||
+    a.item.title.localeCompare(b.item.title)), [worklist, today, upcoming]);
+  entries.forEach((entry) => entry.filters.forEach((key) => { counts[key] += 1; }));
+  const resolved = entries.filter(({ item }) => item.plan.riskAccepted || item.plan.status === 'mitigated').length;
+  const search = query.trim().toLocaleLowerCase();
+  const filtered = entries.filter(({ item, filters }) => filters.includes(filter) &&
+    (!status || (item.plan.riskAccepted ? 'risk-accepted' : item.plan.status) === status) &&
+    [item.title, item.diagramName, item.componentLabel, item.plan.owner].some((value) => value.toLocaleLowerCase().includes(search)));
+  const shownPage = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
+  const start = shownPage * pageSize;
+  const rows = filtered.slice(start, start + pageSize);
+
+  async function save(item: MeasureWorkItem, expected: string, planning: MeasurePlanning) {
+    if (!worklist?.canEdit) return;
+    setFeedback(null);
+    try {
+      const result = await saveMeasurePlanning({
+        diagramId: item.diagramId, versionId: worklist.version.id, componentId: item.componentId,
+        measureId: item.measureId, expected, planning,
+      });
+      if ('plan' in result) {
+        setWorklist((current) => current?.version.id === worklist.version.id ? ({
+          ...current, items: current.items.map((row) => rowKey(item) === rowKey(row) ? updatePlan(row, result.plan) : row),
+        }) : current);
+      }
+      if (result.status !== 'invalid') setEditing(null);
+      setFeedback({ text: t[result.status], error: result.status !== 'saved' });
+    } catch {
+      setFeedback({ text: t.failed, error: true });
+    }
+  }
+
+  return (
+    <section className="space-y-4">
+      <header className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-xl font-semibold">{t.title}</h2>
+          {worklist && <p className="text-sm text-[#6b6460]">{t.version(worklist.version.number)}</p>}
+        </div>
+        <button type="button" onClick={() => setRefresh((value) => value + 1)} disabled={loading || editing !== null} className={buttonClass}>
+          <RefreshCw size={14} /> {t.reload}
+        </button>
+      </header>
+      {loading && <p role="status" className="text-sm text-[#6b6460]">{t.loading}</p>}
+      {loadError && <p role="alert" className="text-sm text-red-700">{t.loadFailed}</p>}
+      {!loading && !loadError && !worklist && <p className="text-sm text-[#6b6460]">{t.inactive}</p>}
+      {feedback && <p role={feedback.error ? 'alert' : 'status'} className={cn('text-sm', feedback.error ? 'text-red-700' : 'text-green-800')}>{feedback.text}</p>}
+      {!loading && worklist && <>
+        {entries.length > 0 && <div>
+          <div className="mb-1 text-xs text-[#6b6460]">{t.resolved(resolved, entries.length)}</div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-[#eeeae4]" aria-hidden="true">
+            <div className="h-full bg-green-600" style={{ width: `${resolved / entries.length * 100}%` }} />
+          </div>
+        </div>}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+          {measureWorkFilters.map((value) => (
+            <button key={value} type="button" aria-pressed={filter === value} disabled={editing !== null}
+              onClick={() => { setFilter(value); setPage(0); }}
+              className={cn('rounded-lg border px-3 py-2 text-left disabled:opacity-70', filter === value
+                ? 'border-[#1e293b] bg-[#1e293b] text-white' : 'border-[#e5e1d8] bg-white hover:bg-[#f4f1ec]')}>
+              <span className="block text-lg font-semibold tabular-nums">{counts[value]}</span>
+              <span className="text-xs font-medium">{t.filters[value]}</span>
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <label className="flex w-full items-center gap-2 rounded-md border border-[#ded9cf] bg-white px-3 py-1.5 sm:w-64">
+            <Search size={16} className="shrink-0 text-[#6b6460]" />
+            <input type="search" aria-label={t.search} placeholder={t.search} value={query} disabled={editing !== null}
+              onChange={(event) => { setQuery(event.target.value); setPage(0); }}
+              className="min-w-0 flex-1 text-sm" />
+          </label>
+          <select aria-label={t.filterStatus} value={status} disabled={editing !== null}
+            onChange={(event) => { setStatus(event.target.value as typeof status); setPage(0); }}
+            className="rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm">
+            <option value="">{t.anyStatus}</option>
+            {measureStatuses.map((value) => <option key={value} value={value}>{t.statuses[value]}</option>)}
+          </select>
+        </div>
+        <div className="overflow-x-auto rounded-lg border border-[#e5e1d8] bg-white">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-[#f4f1ec] text-xs text-[#6b6460]">
+              <tr>{[t.measure, t.component, t.owner, t.dueDate, t.status, vt.title]
+                .map((label) => <th key={label} scope="col" className="whitespace-nowrap px-3 py-2.5">{label}</th>)}
+                <th scope="col" className="sr-only">{t.edit}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#eeeae4]">
+              {rows.map(({ item, filters }) => {
+                const key = rowKey(item);
+                const planStatus = item.plan.riskAccepted ? 'risk-accepted' : item.plan.status;
+                return (
+                  <Fragment key={key}>
+                    <tr className="hover:bg-[#faf9f7]">
+                      <th scope="row" className="px-3 py-2.5 font-medium">{item.title}</th>
+                      <td className="px-3 py-2.5">{item.componentLabel}<span className="block text-xs text-[#6b6460]">{item.diagramName}</span></td>
+                      <td className="px-3 py-2.5">{item.plan.owner || t.unassigned}</td>
+                      <td className={cn('whitespace-nowrap px-3 py-2.5', filters.includes('overdue') && 'text-red-700')}>
+                        {item.plan.dueDate ? <time dateTime={item.plan.dueDate}>{dateFormat.format(new Date(item.plan.dueDate))}</time> : '—'}
+                        {filters.includes('overdue') && <span className="block text-xs font-medium">{t.filters.overdue}</span>}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', statusClass[planStatus])}>{t.statuses[planStatus]}</span>
+                      </td>
+                      <td className="px-3 py-2.5 text-xs">{vt.statuses[item.verification]}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs">
+                        <div className="flex justify-end gap-2">
+                          {worklist.canEdit && <button type="button" disabled={editing !== null}
+                            onClick={() => { setEditing(key); setFeedback(null); }}
+                            className="inline-flex items-center gap-1 font-medium text-indigo-700 hover:underline disabled:opacity-50">
+                            <Pencil size={14} /> {t.edit}
+                          </button>}
+                          <Link href={`/diagram/${encodeURIComponent(item.diagramId)}?component=${encodeURIComponent(item.componentId)}&view=measures`}
+                            className="inline-flex items-center gap-1 font-medium text-indigo-700 hover:underline">
+                            {t.openCanvas} <ArrowUpRight size={14} />
+                          </Link>
+                        </div>
+                      </td>
+                    </tr>
+                    {editing === key && (
+                      <tr className="bg-[#faf9f7]"><td colSpan={7}>
+                        <MeasurePlanForm plan={item.plan} assignees={worklist.assignees}
+                          onSave={(expected, planning) => save(item, expected, planning)} onCancel={() => setEditing(null)} />
+                      </td></tr>
+                    )}
+                  </Fragment>
+                );
+              })}
+              {rows.length === 0 && <tr><td colSpan={7} className="p-6 text-center text-[#6b6460]">{entries.length ? t.noMatches : t.noMeasures}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+        {filtered.length > pageSize && <nav className="flex items-center justify-between gap-2 text-sm">
+          <button type="button" disabled={shownPage === 0 || editing !== null} onClick={() => setPage(shownPage - 1)} className={buttonClass}>{t.back}</button>
+          <span>{t.page(start + 1, start + rows.length, filtered.length)}</span>
+          <button type="button" disabled={start + rows.length >= filtered.length || editing !== null} onClick={() => setPage(shownPage + 1)} className={buttonClass}>{t.next}</button>
+        </nav>}
+      </>}
+    </section>
+  );
+}

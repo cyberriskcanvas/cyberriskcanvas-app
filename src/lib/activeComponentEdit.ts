@@ -12,7 +12,7 @@ export async function editActiveComponent<T>(
   target: ComponentEditTarget,
   edit: (
     data: NodeData, user: User, securityRequirements: unknown,
-    context: { tx: Prisma.TransactionClient; nodeType: DiagramNode['type'] },
+    context: { tx: Prisma.TransactionClient; nodeType: DiagramNode['type']; projectId: string },
   ) => ComponentEdit<T> | Promise<ComponentEdit<T>>,
 ): Promise<T | { status: 'missing' | 'version-changed' }> {
   const session = await requireSession();
@@ -36,7 +36,7 @@ export async function editActiveComponent<T>(
     if (!component) return { status: 'missing' };
 
     const { result, patch } = await edit(component.data, session.user, active.securityRequirements, {
-      tx, nodeType: component.type,
+      tx, nodeType: component.type, projectId: diagram.projectId,
     });
     if (patch) {
       const updated = nodes.map((node) => node === component ? { ...node, data: { ...node.data, ...patch } } : node);

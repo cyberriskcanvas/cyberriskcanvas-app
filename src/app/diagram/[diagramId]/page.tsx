@@ -11,7 +11,7 @@ import type { DiagramNode } from '@/types';
 
 interface Props {
   params: Promise<{ diagramId: string }>;
-  searchParams: Promise<{ component?: string | string[]; tab?: string | string[] }>;
+  searchParams: Promise<{ component?: string | string[]; tab?: string | string[]; view?: string | string[] }>;
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -49,6 +49,7 @@ export default async function DiagramEditorPage({ params, searchParams }: Props)
       canEdit={canEdit}
       initialRequirements={readSecurityRequirements(activeVersion?.securityRequirements)}
       initialComponentId={initialComponentId}
+      initialComponentTab={search.view === 'measures' ? 'measures' : 'overview'}
       initialOperations={search.tab === 'operations'}
       diagram={{
         id: diagram.id,

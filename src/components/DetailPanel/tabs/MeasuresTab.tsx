@@ -76,12 +76,15 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [riskId, setRiskId] = useState('');
-  const [owner, setOwner] = useState('');
-  const [dueDate, setDueDate] = useState('');
+  const [ownerInput, setOwner] = useState<string>();
+  const [dueDateInput, setDueDate] = useState<string>();
   const [evidenceLink, setEvidenceLink] = useState('');
   const [riskAccepted, setRiskAccepted] = useState(false);
   const [acceptanceReason, setAcceptanceReason] = useState('');
   const [acceptedBy, setAcceptedBy] = useState('');
+  const editingMeasure = measures.find((measure) => measure.id === editingId);
+  const owner = ownerInput ?? editingMeasure?.owner ?? '';
+  const dueDate = dueDateInput ?? editingMeasure?.dueDate ?? '';
 
   // Evidence upload state
   const [uploadingFor, setUploadingFor] = useState<string | null>(null);
@@ -98,8 +101,8 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
     setTitle('');
     setDescription('');
     setRiskId('');
-    setOwner('');
-    setDueDate('');
+    setOwner(undefined);
+    setDueDate(undefined);
     setEvidenceLink('');
     setRiskAccepted(false);
     setAcceptanceReason('');
@@ -111,8 +114,8 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
     setTitle(m.title);
     setDescription(m.description ?? '');
     setRiskId(m.riskId ?? '');
-    setOwner(m.owner ?? '');
-    setDueDate(m.dueDate ?? '');
+    setOwner(undefined);
+    setDueDate(undefined);
     setEvidenceLink(m.evidenceLink ?? '');
     setRiskAccepted(m.riskAccepted ?? false);
     setAcceptanceReason(m.acceptanceReason ?? '');
@@ -140,10 +143,14 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
       ? { riskAccepted: true, acceptanceReason: acceptanceReason.trim(), acceptedBy: acceptedBy.trim(), evidenceLink: undefined }
       : { riskAccepted: false, acceptanceReason: undefined, acceptedBy: undefined, evidenceLink: evidenceLink.trim() || undefined };
 
-    const newStatus: Measure['status'] = riskAccepted ? 'risk-accepted' : (editingId ? measures.find((m) => m.id === editingId)?.status ?? 'open' : 'open');
+    const newStatus: Measure['status'] = riskAccepted ? 'risk-accepted'
+      : editingMeasure?.riskAccepted ? 'open' : editingMeasure?.status ?? 'open';
 
     if (editingId) {
-      save(measures.map((m) => m.id === editingId ? { ...m, ...base, ...acceptance, status: newStatus } : m));
+      save(measures.map((m) => m.id === editingId ? {
+        ...m, ...base, ...acceptance, status: newStatus,
+        ownerUserId: m.owner?.trim() === base.owner ? m.ownerUserId : undefined,
+      } : m));
     } else {
       save([...measures, { id: crypto.randomUUID(), status: newStatus, ...base, ...acceptance }]);
     }

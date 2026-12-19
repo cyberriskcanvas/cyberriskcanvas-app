@@ -26,7 +26,7 @@ import { SummaryCards } from '@/components/Dashboard/SummaryCards';
 import { RiskHeatmap } from '@/components/Dashboard/RiskHeatmap';
 import { ThreatsBreakdown } from '@/components/Dashboard/ThreatsBreakdown';
 import { ComplianceOverview } from '@/components/Dashboard/ComplianceOverview';
-import { MeasuresProgress } from '@/components/Dashboard/MeasuresProgress';
+import { ProductMeasuresPanel } from '@/components/Dashboard/ProductMeasuresPanel';
 import { TraceabilityMatrix } from '@/components/Dashboard/TraceabilityMatrix';
 import { VersionComparisonPanel } from '@/components/Versioning/VersionComparisonPanel';
 import { useVersionComparisonT } from '@/i18n/versionComparison';
@@ -313,7 +313,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
         )}
 
         {validTab === 'measures' && (
-          <MeasuresProgress measures={summary.measures} />
+          <ProductMeasuresPanel key={projectId} projectId={projectId} />
         )}
 
         {validTab === 'compare' && <VersionComparisonPanel key={projectId} projectId={projectId} />}

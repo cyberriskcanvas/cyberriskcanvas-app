@@ -4,29 +4,41 @@ import { preserveMeasurePlanning } from './measurePlanning';
 
 export type VerificationStatus = 'not-applicable' | 'unlinked' | 'pending' | 'verified' | 'failed' | 'missing' | 'unknown';
 export type VerificationTest = Pick<SecurityTest, 'id' | 'title' | 'requirementId' | 'ciSource'> & {
-  status: SecurityTestStatus | 'missing';
+  status: SecurityTestStatus | 'missing' | 'unknown';
 };
 
-export function getMeasureVerification(
-  measure: Measure,
+export function measureVerificationStatus(linked: VerificationTest[], implemented: boolean): VerificationStatus {
+  if (!linked.length) return 'unlinked';
+  if (linked.some((test) => test.status === 'unknown')) return 'unknown';
+  if (linked.some((test) => test.status === 'failed')) return 'failed';
+  if (linked.some((test) => test.status === 'missing')) return 'missing';
+  return implemented && linked.every((test) => test.status === 'passed') ? 'verified' : 'pending';
+}
+
+export function readLinkedVerificationTests(
+  testIds: Measure['securityTestIds'],
   tests: SecurityTest[],
-  ciLatest: CiLatest[] = [],
-): { status: VerificationStatus; tests: VerificationTest[] } {
-  if (measure.riskAccepted || measure.status === 'risk-accepted') return { status: 'not-applicable', tests: [] };
+  ciLatest: CiLatest[] | null = [],
+): VerificationTest[] {
   const byId = new Map(tests.map((test) => [test.id, test]));
-  const linked: VerificationTest[] = [...new Set(measure.securityTestIds)].map((id) => {
+  return [...new Set(testIds)].map((id) => {
     const test = byId.get(id);
     if (!test) return { id, title: id, status: 'missing' };
     return {
       id, title: test.title, requirementId: test.requirementId, ciSource: test.ciSource,
-      status: effectiveTestStatus(test, ciLatest),
+      status: ciLatest === null && test.ciSource ? 'unknown' : effectiveTestStatus(test, ciLatest ?? []),
     };
   });
-  if (!linked.length) return { status: 'unlinked', tests: linked };
-  if (linked.some((test) => test.status === 'failed')) return { status: 'failed', tests: linked };
-  if (linked.some((test) => test.status === 'missing')) return { status: 'missing', tests: linked };
-  const verified = measure.status === 'mitigated' && linked.every((test) => test.status === 'passed');
-  return { status: verified ? 'verified' : 'pending', tests: linked };
+}
+
+export function getMeasureVerification(
+  measure: Measure,
+  tests: SecurityTest[],
+  ciLatest: CiLatest[] | null = [],
+): { status: VerificationStatus; tests: VerificationTest[] } {
+  if (measure.riskAccepted || measure.status === 'risk-accepted') return { status: 'not-applicable', tests: [] };
+  const linked = readLinkedVerificationTests(measure.securityTestIds, tests, ciLatest);
+  return { status: measureVerificationStatus(linked, measure.status === 'mitigated'), tests: linked };
 }
 
 export function parseLinkedIds(value: unknown): string[] | null {

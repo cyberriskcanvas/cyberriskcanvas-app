@@ -10,7 +10,7 @@ const simple: Measure = { id: 'm', title: 'Verify gateway access', status: 'open
 const workItem = (overrides: Partial<Measure> = {}): MeasureWorkItem => ({
   diagramId: 'diagram', diagramName: 'Architecture', componentId: 'node', componentLabel: 'Gateway', measureId: simple.id,
   title: simple.title, plan: readMeasurePlanning({ ...simple, ...overrides }),
-  verification: 'unlinked', verificationWhenMitigated: 'unlinked',
+  verification: 'unlinked', verificationTests: [],
 });
 
 describe('measure planning', () => {

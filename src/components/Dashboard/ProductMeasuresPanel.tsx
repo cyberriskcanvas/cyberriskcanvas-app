@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, History, Pencil, RefreshCw, Search } from 'lucide-react';
+import { ArrowUpRight, History, ListChecks, Pencil, RefreshCw, Search } from 'lucide-react';
 import { getProductMeasureWorklist, saveMeasurePlanning } from '@/actions/measurePlanning';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useVerificationT } from '@/i18n/verification';
@@ -12,10 +12,12 @@ import {
 } from '@/utils/measurePlanning';
 import { cn } from '@/utils/cn';
 import { measureExportRow } from '@/utils/measureExport';
+import { measureVerificationStatus } from '@/utils/measureVerification';
 import { MeasurePlanForm } from './MeasurePlanForm';
 import { MeasureCsvButton } from './MeasureCsvButton';
 import { MeasureHistoryDialog } from './MeasureHistoryDialog';
 import { MeasureReleasePdfButton } from './MeasureReleasePdfButton';
+import { MeasureVerificationDialog } from './MeasureVerificationDialog';
 
 type WorklistResult = Awaited<ReturnType<typeof getProductMeasureWorklist>>;
 const pageSize = 25;
@@ -28,7 +30,7 @@ const rowKey = measureTargetKey;
 
 function updatePlan(item: MeasureWorkItem, plan: MeasurePlanningState): MeasureWorkItem {
   const verification = plan.riskAccepted ? 'not-applicable'
-    : item.verificationWhenMitigated === 'verified' && plan.status !== 'mitigated' ? 'pending' : item.verificationWhenMitigated;
+    : measureVerificationStatus(item.verificationTests, plan.status === 'mitigated');
   return { ...item, plan, verification };
 }
 
@@ -52,6 +54,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
   const [status, setStatus] = useState<MeasurePlanning['status'] | ''>('');
   const [editing, setEditing] = useState<string | null>(null);
   const [historyItem, setHistoryItem] = useState<MeasureWorkItem | null>(null);
+  const [verificationItem, setVerificationItem] = useState<MeasureWorkItem | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const [page, setPage] = useState<number | null>(null);
   const linkedRow = useRef<HTMLTableRowElement>(null);
@@ -65,6 +68,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
     setEditing(null);
     setPage(null);
     setHistoryItem(null);
+    setVerificationItem(null);
     getProductMeasureWorklist(projectId, versionId || undefined).then((result) => {
       if (!ignore) {
         setVersions(result.versions);
@@ -174,7 +178,9 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
                 projectName, number: worklist.version.number, label: worklist.version.label,
                 frozenAt: worklist.version.frozenAt, diagramNamesMissing: worklist.diagramNamesMissing,
               }}
-              getRows={() => entries.map(({ item }) => measureExportRow(item, projectName, worklist.version.number))}
+              getRows={() => entries.map(({ item }) => ({
+                ...measureExportRow(item, projectName, worklist.version.number), tests: item.verificationTests,
+              }))}
             />
           )}
           <button type="button" onClick={() => setRefresh((value) => value + 1)} disabled={loading || editing !== null} className={buttonClass}>
@@ -189,7 +195,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
       {!loading && worklist && <>
         {frozen && !worklist.snapshotsMissing && <p className="text-sm text-[#6b6460]">{t.archive.scope}</p>}
         {worklist.snapshotsMissing && <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">{t.archive.missingSnapshots}</p>}
-        {frozen && entries.some(({ item }) => item.verification === 'unknown') && (
+        {frozen && entries.some(({ item }) => item.verificationTests.some((test) => test.status === 'unknown')) && (
           <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">{t.archive.missingCi}</p>
         )}
         {linkedKey && linkedIndex < 0 && <p role="status" className="text-sm text-[#6b6460]">
@@ -255,7 +261,16 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
                       <td className="px-3 py-2.5">
                         <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', statusClass[planStatus])}>{t.statuses[planStatus]}</span>
                       </td>
-                      <td className="px-3 py-2.5 text-xs">{vt.statuses[item.verification]}</td>
+                      <td className="px-3 py-2.5 text-xs">
+                        {item.verificationTests.length > 0 ? (
+                          <button type="button" aria-label={vt.details.open(item.title)}
+                            onClick={() => setVerificationItem(item)}
+                            className="inline-flex items-start gap-1 text-left font-medium text-indigo-700 hover:underline">
+                            <ListChecks size={14} className="shrink-0" />
+                            {vt.statuses[item.verification]}
+                          </button>
+                        ) : vt.statuses[item.verification]}
+                      </td>
                       {!frozen && <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs">
                         <div className="flex justify-end gap-2">
                           {worklist.canEdit && <button type="button" disabled={editing !== null}
@@ -294,6 +309,10 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
         </nav>}
       </>}
       {historyItem && <MeasureHistoryDialog key={rowKey(historyItem)} item={historyItem} onClose={() => setHistoryItem(null)} />}
+      {!loading && worklist && verificationItem && (
+        <MeasureVerificationDialog item={verificationItem} onClose={() => setVerificationItem(null)}
+          versionLabel={frozen ? t.archive.release(worklist.version.number, worklist.version.label) : t.archive.working(worklist.version.number)} />
+      )}
     </section>
   );
 }

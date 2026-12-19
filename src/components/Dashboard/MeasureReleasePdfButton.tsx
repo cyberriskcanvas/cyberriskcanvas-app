@@ -4,14 +4,14 @@ import { useState } from 'react';
 import { FileText, RefreshCw } from 'lucide-react';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useVerificationT } from '@/i18n/verification';
-import { measureExportFilename, type MeasureExportRow } from '@/utils/measureExport';
-import { measureReleaseDocument, type MeasureRelease } from '@/utils/measureReleasePdf';
+import { measureExportFilename } from '@/utils/measureExport';
+import { measureReleaseDocument, type MeasureRelease, type MeasureReleaseExportRow } from '@/utils/measureReleasePdf';
 import { localDateKey } from '@/utils/measurePlanning';
 import { downloadPdf } from '@/utils/pdf';
 
 export function MeasureReleasePdfButton({ release, getRows, disabled, className }: {
   release: MeasureRelease;
-  getRows: () => MeasureExportRow[];
+  getRows: () => MeasureReleaseExportRow[];
   disabled: boolean;
   className: string;
 }) {

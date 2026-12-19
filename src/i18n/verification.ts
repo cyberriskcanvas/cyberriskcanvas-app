@@ -1,4 +1,5 @@
 import { useLanguageStore } from '@/store/languageStore';
+import type { VerificationTest } from '@/utils/measureVerification';
 
 const en = {
   title: 'Verification',
@@ -18,7 +19,22 @@ const en = {
     'not-applicable': 'Not applicable', unlinked: 'No tests linked', pending: 'Pending verification',
     verified: 'Verified', failed: 'Failed', missing: 'Test link missing', unknown: 'CI result not recorded at release',
   },
-  testStatuses: { untested: 'Untested', passed: 'Passed', failed: 'Failed', missing: 'Missing' },
+  testStatuses: {
+    untested: 'Untested', passed: 'Passed', failed: 'Failed', missing: 'Missing', unknown: 'Not recorded at release',
+  },
+  details: {
+    open: (measure: string) => `Show verification details for ${measure}`,
+    title: 'Linked security tests',
+    close: 'Close verification details',
+    test: 'Security test',
+    source: 'Result source',
+    requirement: 'Requirement',
+    result: 'Test result',
+    manual: 'Manual',
+    ci: (source: string) => `CI · ${source.toUpperCase()}`,
+    missing: (id: string) => `Missing test (${id})`,
+    implementationPending: 'The tests passed. Verification also requires the measure to be marked as implemented.',
+  },
   invalid: 'Check the test selection.',
   failed: 'The change could not be saved. Try again.',
   saved: 'Links saved.',
@@ -48,7 +64,22 @@ const de: typeof en = {
     'not-applicable': 'Nicht anwendbar', unlinked: 'Keine Tests zugeordnet', pending: 'Verifizierung offen',
     verified: 'Verifiziert', failed: 'Fehlgeschlagen', missing: 'Testverknüpfung fehlt', unknown: 'CI-Ergebnis bei Freigabe nicht erfasst',
   },
-  testStatuses: { untested: 'Nicht getestet', passed: 'Bestanden', failed: 'Fehlgeschlagen', missing: 'Fehlt' },
+  testStatuses: {
+    untested: 'Nicht getestet', passed: 'Bestanden', failed: 'Fehlgeschlagen', missing: 'Fehlt', unknown: 'Bei Freigabe nicht erfasst',
+  },
+  details: {
+    open: (measure) => `Verifizierungsdetails zu ${measure} anzeigen`,
+    title: 'Verknüpfte Sicherheitstests',
+    close: 'Verifizierungsdetails schließen',
+    test: 'Sicherheitstest',
+    source: 'Ergebnisquelle',
+    requirement: 'Anforderung',
+    result: 'Testergebnis',
+    manual: 'Manuell',
+    ci: (source) => `CI · ${source.toUpperCase()}`,
+    missing: (id) => `Fehlender Test (${id})`,
+    implementationPending: 'Die Tests wurden bestanden. Für die Verifizierung muss die Maßnahme auch als umgesetzt markiert sein.',
+  },
   invalid: 'Prüfe die Testauswahl.',
   failed: 'Die Änderung konnte nicht gespeichert werden. Versuche es erneut.',
   saved: 'Verknüpfungen gespeichert.',
@@ -61,6 +92,15 @@ const de: typeof en = {
 };
 
 export const verificationEnglish = en;
+
+export function formatVerificationTest(test: VerificationTest, t: typeof en) {
+  return {
+    title: test.status === 'missing' ? t.details.missing(test.id) : test.title || test.id,
+    source: test.status === 'missing' ? '–' : typeof test.ciSource === 'string' ? t.details.ci(test.ciSource) : t.details.manual,
+    requirement: test.requirementId || '–',
+    result: t.testStatuses[test.status],
+  };
+}
 
 export function useVerificationT() {
   return useLanguageStore((state) => state.lang) === 'de' ? de : en;

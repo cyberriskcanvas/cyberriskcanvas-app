@@ -1,5 +1,5 @@
 import type { Measure } from '@/types';
-import type { VerificationStatus } from './measureVerification';
+import type { VerificationStatus, VerificationTest } from './measureVerification';
 
 export const measureStatuses = ['open', 'in-progress', 'mitigated', 'risk-accepted'] as const;
 export const measureWorkFilters = ['all', 'mine', 'overdue', 'dueSoon', 'verification', 'unassigned'] as const;
@@ -21,9 +21,9 @@ export type MeasureWorkItem = {
   title: string;
   plan: MeasurePlanningState;
   verification: VerificationStatus;
-  verificationWhenMitigated: VerificationStatus;
+  verificationTests: VerificationTest[];
 };
-export type PersonalMeasure = Omit<MeasureWorkItem, 'plan' | 'verificationWhenMitigated'> & {
+export type PersonalMeasure = Omit<MeasureWorkItem, 'plan' | 'verificationTests'> & {
   projectName: string;
   versionNumber: number;
   owner: string;

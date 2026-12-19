@@ -1,6 +1,6 @@
 import type { DiagramNode, Measure, SecurityTest } from '@/types';
 import { readMeasurePlanning, type MeasureWorkItem } from '@/utils/measurePlanning';
-import { getMeasureVerification } from '@/utils/measureVerification';
+import { measureVerificationStatus, readLinkedVerificationTests } from '@/utils/measureVerification';
 import type { CiLatest } from '@/lib/ciTestStatus';
 
 type MeasureDiagram = { id: string; name: string; nodes: unknown };
@@ -36,17 +36,13 @@ export function hasLinkedCiTests(entries: MeasureEntry[]) {
 }
 
 export function measureWorkItems(entries: MeasureEntry[], ci: CiLatest[] | null): MeasureWorkItem[] {
-  return entries.map((entry) => {
-    const { measure, tests, location } = entry;
+  return entries.map(({ measure, tests, location }) => {
     const plan = readMeasurePlanning(measure);
-    if (ci === null && !plan.riskAccepted && hasLinkedCiTest(entry)) {
-      return { ...location, measureId: measure.id, title: measure.title, plan, verification: 'unknown', verificationWhenMitigated: 'unknown' };
-    }
+    const verificationTests = readLinkedVerificationTests(measure.securityTestIds, tests, ci);
     return {
       ...location, measureId: measure.id, title: measure.title, plan,
-      verification: getMeasureVerification(measure, tests, ci ?? []).status,
-      verificationWhenMitigated: plan.riskAccepted ? 'not-applicable'
-        : getMeasureVerification({ ...measure, status: 'mitigated' }, tests, ci ?? []).status,
+      verification: plan.riskAccepted ? 'not-applicable' : measureVerificationStatus(verificationTests, plan.status === 'mitigated'),
+      verificationTests,
     };
   });
 }

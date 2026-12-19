@@ -145,7 +145,7 @@ export async function getMyMeasureWorklist(): Promise<PersonalMeasure[]> {
     const awaitingVerification = entries.filter(({ measure }) => measure.status === 'mitigated' && !measure.riskAccepted);
     const ci = hasLinkedCiTests(awaitingVerification) ? await readCiTestRuns(id, version.id) : [];
     const items = measureWorkItems(entries, ci).filter((item) => isMyPendingMeasure(item, user.id))
-      .map(({ plan, verification, verificationWhenMitigated: _verificationWhenMitigated, ...item }): PersonalMeasure => ({
+      .map(({ plan, verification, verificationTests: _verificationTests, ...item }): PersonalMeasure => ({
         ...item, projectName: name, versionNumber: version.number,
         owner: plan.owner, dueDate: plan.dueDate, status: plan.status, verification,
       }));

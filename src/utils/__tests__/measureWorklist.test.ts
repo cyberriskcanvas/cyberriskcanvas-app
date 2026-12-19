@@ -26,6 +26,18 @@ describe('measure worklists', () => {
     expect(verification([{ source: 'sast', result: 'findings' }])).toEqual(['failed', 'verified', 'not-applicable']);
   });
 
+  it('retains individual recorded results and stale links when a legacy release has no CI verdict', () => {
+    const [item] = measureWorkItems(collectMeasureEntries([diagram('release', [{
+      ...measure, securityTestIds: ['sast', 'review', 'deleted', 'sast'],
+    }])]), null);
+    expect(item.verification).toBe('unknown');
+    expect(item.verificationTests).toMatchObject([
+      { id: 'sast', ciSource: 'sast', status: 'unknown' },
+      { id: 'review', status: 'passed' },
+      { id: 'deleted', status: 'missing' },
+    ]);
+  });
+
   it('finds assignments in all diagrams by account, including duplicate local measure IDs', () => {
     const entries = collectMeasureEntries([
       diagram('first', [measure, { ...measure, ownerUserId: 'other-alex' }]),

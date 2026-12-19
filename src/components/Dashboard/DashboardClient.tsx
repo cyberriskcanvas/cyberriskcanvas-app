@@ -87,7 +87,9 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
   const activeTab = (searchParams.get('tab') as TabId | null) ?? 'overview';
   const validTab = TABS.includes(activeTab as TabId) ? activeTab : 'overview';
   const measureFilter = measureWorkFilters.find((filter) => filter === searchParams.get('filter')) ?? 'all';
-  const measureTarget = readMeasureTarget(diagramId, searchParams.get('component'), searchParams.get('measure'));
+  const measureTarget = readMeasureTarget(
+    searchParams.get('measureDiagram') ?? diagramId, searchParams.get('component'), searchParams.get('measure'),
+  );
   const measureVersionId = searchParams.get('version') ?? '';
 
   const setTab = useCallback((id: TabId) => {
@@ -331,7 +333,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
             versionId={measureVersionId} onVersionChange={setMeasureVersion} />
         )}
 
-        {validTab === 'compare' && <VersionComparisonPanel key={projectId} projectId={projectId} />}
+        {validTab === 'compare' && <VersionComparisonPanel key={projectId} projectId={projectId} dashboardDiagramId={diagramId} />}
       </main>
 
       <SecurityTxtModal

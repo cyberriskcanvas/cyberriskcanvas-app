@@ -36,6 +36,7 @@ See [cyberriskcanvas.com](https://cyberriskcanvas.com) for the EU CRA / IEC 6244
 - Versioned product security requirements with acceptance criteria and references. Link them to measures from the risk assessment and include them in the audit report.
 - Compare product versions in Reports & exports. Review changes in the architecture, risk assessment, requirements and SBOM uploads.
 - Compare measure verification and the outcomes of linked CI tests across releases or against the working version. The comparison flags releases with unavailable CI results.
+- Open a changed measure directly in the corresponding version of the worklist. The comparison URL retains the two selected versions.
 - Link exact SBOM package versions to architecture components in Operations. The inventory and vulnerability list show the configured deployment locations and their zones and exposure.
 - Plan and track measures across all product diagrams in Reports & exports. Filter by assignment, due date, status, or pending verification.
 - Open My measures on the product overview to find your assigned work across active product versions, with links to the canvas and the filtered product worklist.

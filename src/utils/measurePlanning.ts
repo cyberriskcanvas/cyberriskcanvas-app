@@ -112,9 +112,9 @@ export function measureDueFilter(dueDate: string | null, today: string, upcoming
   return dueDate <= upcoming ? 'dueSoon' : null;
 }
 
-export function readMeasureTarget(diagramId: string, componentId: unknown, measureId: unknown): MeasureTarget | null {
-  if (typeof componentId !== 'string' || typeof measureId !== 'string' ||
-      !componentId || !measureId || componentId.length > 200 || measureId.length > 200) return null;
+export function readMeasureTarget(diagramId: unknown, componentId: unknown, measureId: unknown): MeasureTarget | null {
+  if (typeof diagramId !== 'string' || typeof componentId !== 'string' || typeof measureId !== 'string' ||
+      !diagramId || !componentId || !measureId || diagramId.length > 200 || componentId.length > 200 || measureId.length > 200) return null;
   return { diagramId, componentId, measureId };
 }
 
@@ -127,10 +127,14 @@ export function measureCanvasHref({ diagramId, componentId, measureId }: Measure
   return `/diagram/${encodeURIComponent(diagramId)}?${query}`;
 }
 
-export function measureWorklistHref({ diagramId, componentId, measureId }: MeasureTarget, filter?: MeasureWorkFilter) {
+export function measureWorklistHref({ diagramId, componentId, measureId }: MeasureTarget, {
+  filter, versionId, dashboardDiagramId = diagramId,
+}: { filter?: MeasureWorkFilter; versionId?: string; dashboardDiagramId?: string } = {}) {
   const query = new URLSearchParams({ tab: 'measures', component: componentId, measure: measureId });
   if (filter) query.set('filter', filter);
-  return `/diagram/${encodeURIComponent(diagramId)}/dashboard?${query}`;
+  if (versionId) query.set('version', versionId);
+  if (dashboardDiagramId !== diagramId) query.set('measureDiagram', diagramId);
+  return `/diagram/${encodeURIComponent(dashboardDiagramId)}/dashboard?${query}`;
 }
 
 export function matchingWorkFilters(item: MeasureWorkItem, userId: string, today: string, upcoming: string): MeasureWorkFilter[] {

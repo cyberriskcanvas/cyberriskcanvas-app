@@ -1,5 +1,6 @@
 import { effectiveTestStatus, type CiLatest } from '@/lib/ciTestStatus';
 import type { DiagramEdge, DiagramNode, Risk, SecurityTestStatus } from '@/types';
+import { readMeasureTarget, type MeasureTarget } from './measurePlanning';
 import { getMeasureVerification } from './measureVerification';
 import { zonesOf } from './modelCheck';
 import { requirementCode, type ProductSecurityRequirement } from './productSecurityRequirements';
@@ -32,6 +33,7 @@ interface Entity {
   id: string;
   label: string;
   location?: string;
+  measure?: MeasureTarget;
   fields: Record<string, unknown>;
 }
 
@@ -41,6 +43,7 @@ export interface VersionChange {
   kind: ChangeKind;
   label: string;
   location?: string;
+  measure?: MeasureTarget;
   fields: { name: string; before: string; after: string }[];
 }
 
@@ -83,7 +86,7 @@ function compareEntities(category: ChangeCategory, before: Entity[], after: Enti
     const current = right.get(id);
     const visible = current ?? old;
     if (!visible) continue;
-    const base = { id, category, label: visible.label, location: visible.location };
+    const base = { id, category, label: visible.label, location: visible.location, ...(visible.measure && { measure: visible.measure }) };
     if (!old || !current) {
       const fields = Object.keys(visible.fields).map((name) => ({
         name, before: display(old?.fields[name]), after: display(current?.fields[name]),
@@ -205,8 +208,10 @@ function diagramEntities(diagrams: VersionDiagram[], ciLatest: VersionSide['ciLa
       const linkedTestIds = new Set(node.type === 'boundary' ? [] : measuresOnNode.flatMap((measure) => measure.securityTestIds ?? []));
       for (const measure of measuresOnNode) {
         const verification = node.type === 'boundary' ? undefined : getMeasureVerification(measure, testsOnNode, ciLatest).status;
+        const target = node.type === 'boundary' ? null : readMeasureTarget(diagram.id, node.id, measure.id);
         measures.push({
           id: key(diagram.id, node.id, measure.id), label: measure.title, location,
+          measure: target ?? undefined,
           fields: {
             label: measure.title, description: measure.description, status: measure.riskAccepted ? 'risk-accepted' : measure.status,
             owner: measure.owner, dueDate: measure.dueDate, verification: verification === 'unknown' ? unavailableResult : verification,

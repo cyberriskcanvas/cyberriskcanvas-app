@@ -100,7 +100,7 @@ function MyMeasureList() {
                   {item.title} <ArrowUpRight size={13} className="shrink-0" />
                 </Link>
                 <div className="break-words text-xs text-[#6b6460]">
-                  <Link href={measureWorklistHref(item, 'mine')}
+                  <Link href={measureWorklistHref(item, { filter: 'mine' })}
                     aria-label={t.personal.openProduct(item.projectName)} className="font-medium text-indigo-700 hover:underline">
                     {item.projectName}
                   </Link>

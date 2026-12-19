@@ -75,6 +75,24 @@ describe('compareVersionSnapshots', () => {
     ]);
   });
 
+  it('carries the exact measure identity for added, removed and modified measures across diagrams', () => {
+    const before = side([component('server', 10)]);
+    const after = side([component('server', 10)]);
+    const measure = { id: 'm', title: 'Review access', status: 'open' as const };
+    before.diagrams![0].nodes[0].data.measures = [measure];
+    after.diagrams![0].nodes[0].data.measures = [{ ...measure, owner: 'New owner' }];
+    const retired = component('server', 10);
+    retired.data.measures = [measure];
+    before.diagrams!.push({ id: 'archived-diagram', name: 'Archived gateway', nodes: [retired], edges: [] });
+    after.diagrams!.push({ id: 'new-diagram', name: 'New gateway', nodes: [retired], edges: [] });
+
+    const changes = compareVersionSnapshots(before, after).changes.filter(({ category }) => category === 'measures');
+    expect(changes).toHaveLength(3);
+    for (const [kind, diagramId] of [['modified', 'diagram'], ['removed', 'archived-diagram'], ['added', 'new-diagram']]) {
+      expect(changes.find((item) => item.kind === kind)?.measure).toEqual({ diagramId, componentId: 'server', measureId: 'm' });
+    }
+  });
+
   it('compares effective CI outcomes for linked tests and their measures', () => {
     const snapshot = side([verifiableComponent()]);
     const passed = { ...snapshot, ciLatest: [{ source: 'sast', result: 'ok' }] };

@@ -1,10 +1,13 @@
 'use client';
 
 import { useEffect, useId, useState } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { getProjectVersions } from '@/actions/baselines';
 import { compareProjectVersions } from '@/actions/versionComparison';
 import { useVersionComparisonT, type VersionComparisonT } from '@/i18n/versionComparison';
 import { useVerificationT } from '@/i18n/verification';
+import { measureWorklistHref } from '@/utils/measurePlanning';
 import type { VerificationStatus } from '@/utils/measureVerification';
 import type { SecurityTestStatus } from '@/types';
 import { changeCategories, changeKinds, type ChangeCategory, type ChangeKind, type VersionChange } from '@/utils/projectVersionDiff';
@@ -25,9 +28,12 @@ function displayValue(value: string, t: VersionComparisonT): string {
   return value || '—';
 }
 
-function ChangeRow({ change, t, verification }: {
+function ChangeRow({ change, t, verification, dashboardDiagramId, base, target }: {
   change: VersionChange; t: VersionComparisonT; verification: ReturnType<typeof useVerificationT>;
+  dashboardDiagramId: string; base: Result['base']; target: Result['target'];
 }) {
+  const { measure } = change;
+
   function displayField(name: string, value: string) {
     if (name === 'verification') return verification.statuses[value as VerificationStatus] ?? displayValue(value, t);
     if (change.category === 'tests' && name === 'status' && Object.hasOwn(verification.testStatuses, value)) {
@@ -60,21 +66,35 @@ function ChangeRow({ change, t, verification }: {
           </div>
         ))}
       </dl>
+      {measure && (
+        <div className="flex flex-wrap gap-x-4 gap-y-2 bg-[#faf9f7] px-4 pb-3 text-xs">
+          {(change.kind === 'added' ? [target] : change.kind === 'removed' ? [base] : [base, target]).map((version) => (
+            <Link key={version.id}
+              href={measureWorklistHref(measure, { dashboardDiagramId, versionId: version.id })}
+              className="font-medium text-indigo-700 hover:underline">
+              {t.openMeasure(version.number)}
+            </Link>
+          ))}
+        </div>
+      )}
     </details>
   );
 }
 
-export function VersionComparisonPanel({ projectId }: { projectId: string }) {
+export function VersionComparisonPanel({ projectId, dashboardDiagramId }: { projectId: string; dashboardDiagramId: string }) {
   const t = useVersionComparisonT();
   const verification = useVerificationT();
+  const searchParams = useSearchParams();
+  const savedBase = searchParams.get('base') ?? '';
+  const savedTarget = searchParams.get('target') ?? '';
   const fieldId = useId();
   const [versions, setVersions] = useState<Version[]>([]);
   const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(true);
   const [comparing, setComparing] = useState(false);
   const [error, setError] = useState<'failed' | 'invalid' | 'changed' | null>(null);
-  const [baseId, setBaseId] = useState('');
-  const [targetId, setTargetId] = useState('');
+  const [draft, setDraft] = useState<{ baseId: string; targetId: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
   const [category, setCategory] = useState<ChangeCategory | ''>('');
   const [kind, setKind] = useState<ChangeKind | ''>('');
@@ -88,8 +108,6 @@ export function VersionComparisonPanel({ projectId }: { projectId: string }) {
     getProjectVersions(projectId).then((list) => {
       if (ignore) return;
       setVersions(list);
-      setBaseId(list.at(-2)?.id ?? '');
-      setTargetId(list.at(-1)?.id ?? '');
     }).catch(() => {
       if (!ignore) setError('failed');
     }).finally(() => {
@@ -98,21 +116,43 @@ export function VersionComparisonPanel({ projectId }: { projectId: string }) {
     return () => { ignore = true; };
   }, [projectId, reload]);
 
-  async function compare() {
-    if (!baseId || !targetId || baseId === targetId || comparing) return;
-    setComparing(true);
+  useEffect(() => {
+    let ignore = false;
+    setDraft(null);
     setResult(null);
-    setError(null);
     setPage(0);
-    try {
-      const selected = await compareProjectVersions(projectId, baseId, targetId);
+    if (loading || versions.length < 2 || !savedBase || !savedTarget) {
+      setComparing(false);
+      return;
+    }
+
+    setComparing(true);
+    setError(null);
+    compareProjectVersions(projectId, savedBase, savedTarget).then((selected) => {
+      if (ignore) return;
       if (selected.status === 'ok') setResult(selected);
       else setError(selected.status === 'version-changed' ? 'changed' : 'invalid');
-    } catch {
-      setError('failed');
-    } finally {
-      setComparing(false);
+    }).catch(() => {
+      if (!ignore) setError('failed');
+    }).finally(() => {
+      if (!ignore) setComparing(false);
+    });
+    return () => { ignore = true; };
+  }, [projectId, savedBase, savedTarget, attempt, loading, versions]);
+
+  const baseId = draft?.baseId ?? (versions.find(({ id }) => id === savedBase) ?? versions.at(-2))?.id ?? '';
+  const targetId = draft?.targetId ?? (versions.find(({ id }) => id === savedTarget) ?? versions.at(-1))?.id ?? '';
+
+  function compare() {
+    if (!baseId || !targetId || baseId === targetId || comparing) return;
+    if (baseId === savedBase && targetId === savedTarget) {
+      setAttempt((value) => value + 1);
+      return;
     }
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('base', baseId);
+    params.set('target', targetId);
+    window.history.replaceState(null, '', `?${params}`);
   }
 
   const available = result?.comparison;
@@ -135,18 +175,18 @@ export function VersionComparisonPanel({ projectId }: { projectId: string }) {
       {!loading && versions.length < 2 && !error && <p className="text-sm text-[#6b6460]">{t.unavailable}</p>}
       {!loading && versions.length >= 2 && (
         <form className="grid items-end gap-3 rounded-lg border border-[#e5e1d8] bg-white p-4 sm:grid-cols-[1fr_1fr_auto]"
-          onSubmit={(event) => { event.preventDefault(); void compare(); }}>
+          onSubmit={(event) => { event.preventDefault(); compare(); }}>
           <div>
             <label htmlFor={`${fieldId}-base`} className="text-sm font-medium">{t.base}</label>
             <select id={`${fieldId}-base`} className={fieldClass} value={baseId} disabled={comparing}
-              onChange={(event) => { setBaseId(event.target.value); setResult(null); }}>
+              onChange={(event) => { setDraft({ baseId: event.target.value, targetId }); setResult(null); }}>
               {versions.map((version) => <option key={version.id} value={version.id}>{option(version)}</option>)}
             </select>
           </div>
           <div>
             <label htmlFor={`${fieldId}-target`} className="text-sm font-medium">{t.target}</label>
             <select id={`${fieldId}-target`} className={fieldClass} value={targetId} disabled={comparing}
-              onChange={(event) => { setTargetId(event.target.value); setResult(null); }}>
+              onChange={(event) => { setDraft({ baseId, targetId: event.target.value }); setResult(null); }}>
               {versions.map((version) => <option key={version.id} value={version.id}>{option(version)}</option>)}
             </select>
           </div>
@@ -208,7 +248,10 @@ export function VersionComparisonPanel({ projectId }: { projectId: string }) {
           </div>
         </div>}
         <div className="overflow-hidden rounded-lg border border-[#e5e1d8] bg-white">
-          {shown.map((change) => <ChangeRow key={`${change.category}:${change.id}`} change={change} t={t} verification={verification} />)}
+          {shown.map((change) => (
+            <ChangeRow key={`${change.category}:${change.id}`} change={change} t={t} verification={verification}
+              dashboardDiagramId={dashboardDiagramId} base={result.base} target={result.target} />
+          ))}
           {shown.length === 0 && <p className="p-4 text-sm text-[#6b6460]">{changes.length ? t.noMatches : t.noChanges}</p>}
         </div>
         {filtered.length > pageSize && <nav className="flex items-center justify-between gap-2 text-sm">

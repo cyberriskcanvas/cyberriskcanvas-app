@@ -54,7 +54,7 @@ describe('measure planning', () => {
   it('links the exact measure in its diagram and component in both directions', () => {
     const target = { diagramId: 'diagram/a', componentId: 'component & ä', measureId: 'measure/#1' };
     const canvas = new URL(measureCanvasHref(target), 'https://example.test');
-    const worklist = new URL(measureWorklistHref(target, 'mine'), 'https://example.test');
+    const worklist = new URL(measureWorklistHref(target, { filter: 'mine' }), 'https://example.test');
     expect(canvas.pathname).toBe('/diagram/diagram%2Fa');
     expect(canvas.searchParams.get('view')).toBe('measures');
     expect(worklist.pathname).toBe('/diagram/diagram%2Fa/dashboard');
@@ -66,5 +66,17 @@ describe('measure planning', () => {
     expect(measureTargetKey(target)).not.toBe(measureTargetKey({ ...target, diagramId: 'diagram/b' }));
     expect(readMeasureTarget('diagram', 'component', ['duplicate', 'query'])).toBeNull();
     expect(readMeasureTarget('diagram', 'component', '')).toBeNull();
+  });
+
+  it('opens a measure from another diagram in the selected version of the current dashboard', () => {
+    const target = { diagramId: 'old/archived', componentId: 'gateway + test', measureId: 'review #1' };
+    const url = new URL(measureWorklistHref(target, {
+      dashboardDiagramId: 'current/diagram', versionId: 'release + 2',
+    }), 'https://example.test');
+    expect(url.pathname).toBe('/diagram/current%2Fdiagram/dashboard');
+    expect(url.searchParams.get('version')).toBe('release + 2');
+    expect(readMeasureTarget(url.searchParams.get('measureDiagram'), url.searchParams.get('component'), url.searchParams.get('measure')))
+      .toEqual(target);
+    expect(readMeasureTarget('', target.componentId, target.measureId)).toBeNull();
   });
 });

@@ -28,6 +28,7 @@ import { ThreatsBreakdown } from '@/components/Dashboard/ThreatsBreakdown';
 import { ComplianceOverview } from '@/components/Dashboard/ComplianceOverview';
 import { ProductMeasuresPanel } from '@/components/Dashboard/ProductMeasuresPanel';
 import { TraceabilityMatrix } from '@/components/Dashboard/TraceabilityMatrix';
+import { TraceabilityGaps } from '@/components/Dashboard/TraceabilityGaps';
 import { VersionComparisonPanel } from '@/components/Versioning/VersionComparisonPanel';
 import { useVersionComparisonT } from '@/i18n/versionComparison';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
@@ -41,6 +42,7 @@ import { SecurityTxtModal } from '@/components/Compliance/SecurityTxtModal';
 import { useProjectStore } from '@/store/projectStore';
 import type { DiagramNode, DiagramEdge } from '@/types';
 import { measureTargetKey, measureWorkFilters, readMeasureTarget } from '@/utils/measurePlanning';
+import { collectTraceabilityGaps } from '@/utils/traceabilityGaps';
 
 const TABS = ['overview', 'risks', 'compliance', 'sdl_checklist', 'measures', 'compare'] as const;
 
@@ -58,6 +60,7 @@ interface Props {
   diagramId: string;
   projectId: string;
   diagramName: string;
+  versionId: string | null;
   initialNodes: unknown[];
   ciLatest: CiLatest[];
   requirements: ProductSecurityRequirement[];
@@ -70,11 +73,11 @@ interface Props {
   lockState: LockState;
 }
 
-export default function DashboardClient({ diagramId, projectId, diagramName, initialNodes, ciLatest, requirements, iec62443, craChecklist, operatingProfile, initialEdges, modelDismissed, annexVii, lockState }: Props) {
+export default function DashboardClient({ diagramId, projectId, diagramName, versionId, initialNodes, ciLatest, requirements, iec62443, craChecklist, operatingProfile, initialEdges, modelDismissed, annexVii, lockState }: Props) {
   const { t: pt } = usePanelsT();
   const comparisonT = useVersionComparisonT();
   const { t: measureT } = useMeasurePlanningT();
-  const [nodes] = useState<DiagramNode[]>(initialNodes as DiagramNode[]);
+  const nodes = initialNodes as DiagramNode[];
   const [exporting, setExporting] = useState<'pdf' | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [securityTxtOpen, setSecurityTxtOpen] = useState(false);
@@ -148,15 +151,15 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
     <div className="min-h-screen bg-[#faf9f7]">
       <header className="sticky top-0 z-10 border-b border-[#e5e1d8] bg-white/95 backdrop-blur">
         <div className="mx-auto max-w-7xl px-6">
-          <div className="flex items-center justify-between py-3 gap-4">
-            <div className="flex items-center gap-3">
-              <Link href={`/diagram/${diagramId}`} className="flex items-center gap-1.5 text-sm text-[#6b6460] hover:text-[#1a1917] transition-colors">
+          <div className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <Link href={`/diagram/${diagramId}`} className="flex shrink-0 items-center gap-1.5 text-sm text-[#6b6460] hover:text-[#1a1917] transition-colors">
                 <ArrowLeft size={15} />Editor
               </Link>
               <span className="text-[#c8c0b0]">|</span>
-              <div className="flex items-center gap-2">
-                <Shield size={16} className="text-[#1e293b]" />
-                <span className="font-semibold text-[#1a1917] text-sm">{diagramName}</span>
+              <div className="flex min-w-0 items-center gap-2">
+                <Shield size={16} className="shrink-0 text-[#1e293b]" />
+                <span className="truncate text-sm font-semibold text-[#1a1917]" title={diagramName}>{diagramName}</span>
                 <span className="text-xs text-[#6b6460] hidden sm:inline">- {pt.reports.title}</span>
                 {lockState.isLocked && (
                   <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">
@@ -187,7 +190,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
               </button>
 
               {exportMenuOpen && (
-                <div className="absolute right-0 top-full mt-1.5 w-72 rounded-xl border border-[#e5e1d8] bg-white p-1.5 shadow-xl z-50 text-xs">
+                <div className="absolute left-0 top-full z-50 mt-1.5 w-72 max-w-[calc(100vw-3rem)] rounded-xl border border-[#e5e1d8] bg-white p-1.5 text-xs shadow-xl sm:left-auto sm:right-0">
                   <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase text-[#6b6460] border-b border-[#f4f1ec]">
                     BSI &amp; CRA Exportformate
                   </div>
@@ -306,8 +309,11 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
         )}
 
         {validTab === 'risks' && (
-          <div className="grid gap-6 xl:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
             <div className="xl:col-span-2"><ThreatsBreakdown threats={summary.threats} /></div>
+            <div className="xl:col-span-2">
+              <TraceabilityGaps gaps={collectTraceabilityGaps(summary, requirements)} diagramId={diagramId} versionId={versionId} />
+            </div>
             <div className="xl:col-span-2"><TraceabilityMatrix rows={summary.traceabilityRows} projectId={projectId} /></div>
           </div>
         )}

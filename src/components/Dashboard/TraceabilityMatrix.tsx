@@ -57,7 +57,7 @@ export function TraceabilityMatrix({ rows, projectId }: { rows: TraceabilityRow[
           </div>
 
           {/* Table */}
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="border-b border-[#e5e1d8]">

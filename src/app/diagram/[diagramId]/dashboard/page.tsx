@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { auth } from '@/lib/auth';
 import { readCiTestRuns } from '@/lib/ciTestRuns';
+import { prisma } from '@/lib/db';
 import type { DiagramNode } from '@/types';
 import { redirect } from 'next/navigation';
 import { getDiagram } from '@/actions/diagrams';
@@ -11,6 +12,7 @@ import { annexViiCoverage, generateAnnexII, generateDeclaration } from '@/utils/
 import { getModelCheckDismissed } from '@/actions/modelCheck';
 import DashboardClient from '@/components/Dashboard/DashboardClient';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
+import { measureEvidenceFiles } from '@/utils/measureEvidence';
 
 interface Props {
   params: Promise<{ diagramId: string }>;
@@ -35,7 +37,26 @@ export default async function DashboardPage({ params }: Props) {
   const [activeVersion, iec62443, journey, modelDismissed, docs] = await Promise.all([getActiveVersion(diagram.projectId), getIec62443(diagram.projectId), getJourneyData(diagram.projectId), getModelCheckDismissed(diagram.projectId), getDocContext(diagram.projectId)]);
   const nodes = diagram.nodes as DiagramNode[];
   const hasCiTests = nodes.some((node) => node.data.securityTests?.some((test) => test.ciSource));
-  const ciLatest = activeVersion && hasCiTests ? await readCiTestRuns(diagram.projectId, activeVersion.id) : [];
+  const evidenceIds = [...new Set(nodes.flatMap((node) =>
+    (node.data.measures ?? []).flatMap((measure) => (measure.evidenceFiles ?? []).map(({ id }) => id)),
+  ))];
+  const [ciLatest, evidence] = await Promise.all([
+    activeVersion && hasCiTests ? readCiTestRuns(diagram.projectId, activeVersion.id) : [],
+    evidenceIds.length ? prisma.measureEvidence.findMany({
+      where: { id: { in: evidenceIds }, projectId: diagram.projectId, diagramId, removedAt: null },
+      select: { id: true, name: true, size: true, diagramId: true, measureId: true, removedAt: true },
+    }) : [],
+  ]);
+  const evidenceById = new Map(evidence.map((file) => [file.id, file]));
+  const reportNodes = evidenceIds.length ? nodes.map((node): DiagramNode => {
+    if (!node.data.measures?.some((measure) => measure.evidenceFiles?.length)) return node;
+    const measures = node.data.measures.map((measure) => ({
+      ...measure,
+      evidenceFiles: measureEvidenceFiles(measure, diagramId, evidenceById, false)
+        .flatMap(({ id, name, available }) => available ? [{ id, name }] : []),
+    }));
+    return { ...node, data: { ...node.data, measures } };
+  }) : nodes;
   const annexVii = annexViiCoverage(docs.data, docs.facts, generateAnnexII(docs.data, docs.facts, 'en').missing.length === 0, generateDeclaration(docs.data, docs.facts, 'en').missing.length === 0);
 
   return (
@@ -43,7 +64,8 @@ export default async function DashboardPage({ params }: Props) {
       diagramId={diagramId}
       projectId={diagram.projectId}
       diagramName={diagram.project.name || diagram.name}
-      initialNodes={nodes}
+      versionId={activeVersion?.id ?? null}
+      initialNodes={reportNodes}
       ciLatest={ciLatest}
       requirements={readSecurityRequirements(activeVersion?.securityRequirements)}
       iec62443={iec62443}

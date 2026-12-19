@@ -9,18 +9,20 @@ import { useRiskAssessmentT } from '@/i18n/riskAssessment';
 import { useVerificationT } from '@/i18n/verification';
 import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
 import { useDiagramStore } from '@/store/diagramStore';
+import { useLanguageStore } from '@/store/languageStore';
 import { aggregateDiagram } from '@/utils/aggregateDiagram';
 import { cn } from '@/utils/cn';
 import { calcRiskLevel, type RiskAssessmentTarget, type RiskEdit } from '@/utils/riskAssessment';
+import { assessmentRowKey as rowKey, defaultAssessmentFilters, riskAssessmentRows, type AssessmentRow as Row } from '@/utils/riskAssessmentTable';
 import { requirementCode, type ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 import { RiskAssessmentForm } from './RiskAssessmentForm';
 import { MeasureLinksForm, type MeasureLinks } from './MeasureLinksForm';
 import { ProductRequirementsPanel } from './ProductRequirementsPanel';
+import { AssessmentTableFilters } from './AssessmentTableFilters';
 
 const views = ['risks', 'threats', 'measures', 'assets', 'requirements'] as const;
 type View = (typeof views)[number];
 type TableView = Exclude<View, 'requirements'>;
-type Row = { id: string; componentId: string; componentLabel: string; cells: string[] };
 
 export function RiskAssessmentView({ diagramId, projectId, currentVersionId, editableVersionId, target, requirements, onRequirementsChange, onOpenComponent }: {
   diagramId: string;
@@ -35,11 +37,13 @@ export function RiskAssessmentView({ diagramId, projectId, currentVersionId, edi
   const t = useRiskAssessmentT();
   const vt = useVerificationT();
   const rt = useSecurityRequirementsT();
+  const locale = useLanguageStore((state) => state.lang);
   useCollaboration(diagramId);
   const nodes = useDiagramStore((state) => state.nodes);
   const diagramReady = useDiagramStore((state) => state.diagramId === diagramId);
   const [view, setView] = useState<View>('risks');
   const [search, setSearch] = useState('');
+  const [filters, setFilters] = useState(defaultAssessmentFilters);
   const [editing, setEditing] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const linkedRow = useRef<HTMLTableRowElement>(null);
@@ -62,29 +66,40 @@ export function RiskAssessmentView({ diagramId, projectId, currentVersionId, edi
   }[tableView];
 
   const rowsByView: Record<TableView, Row[]> = {
-    risks: [...summary.risks].sort((a, b) => b.likelihood * b.impact - a.likelihood * a.impact).map((risk) => ({
-      ...risk,
-      cells: [
-        risk.threatName ?? '—',
-        `${t.levels[risk.level]} (${risk.likelihood * risk.impact})`,
-        risk.residualRisk
-          ? `${t.levels[calcRiskLevel(risk.residualRisk.likelihood, risk.residualRisk.impact)]} (${risk.residualRisk.likelihood * risk.residualRisk.impact})`
-          : '—',
-        t.status[risk.acceptedBy ? 'risk-accepted' : risk.status] ?? '—',
-      ],
+    risks: summary.risks.map((risk): Row => {
+      const score = risk.likelihood * risk.impact;
+      const status = risk.acceptedBy || risk.acceptedByProfile ? 'risk-accepted' : risk.status;
+      return {
+        ...risk, level: risk.level, score, status: [status, t.status[status] ?? '—'],
+        cells: [
+          risk.threatName ?? '—',
+          `${t.levels[risk.level]} (${score})`,
+          risk.residualRisk
+            ? `${t.levels[calcRiskLevel(risk.residualRisk.likelihood, risk.residualRisk.impact)]} (${risk.residualRisk.likelihood * risk.residualRisk.impact})`
+            : '—',
+          t.status[status] ?? '—',
+        ],
+      };
+    }).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)),
+    threats: summary.components.flatMap(({ id, label, data }) => (data.threats ?? []).map((threat) => {
+      const status = threat.draft ? 'draft' : ratedThreats.has(JSON.stringify([id, threat.id])) ? 'assessed' : 'needsRating';
+      return {
+        id: threat.id, componentId: id, componentLabel: label, status: [status, t[status]],
+        cells: [threat.name, threat.stride, t[status]],
+      };
     })),
-    threats: summary.components.flatMap(({ id, label, data }) => (data.threats ?? []).map((threat) => ({
-      id: threat.id, componentId: id, componentLabel: label,
-      cells: [threat.name, threat.stride, threat.draft ? t.draft : ratedThreats.has(JSON.stringify([id, threat.id])) ? t.assessed : t.needsRating],
-    }))),
     measures: summary.measures.map((measure) => {
       const trace = traceabilityByKey.get(rowKey(measure));
       const tests = trace?.verification.tests ?? [];
       const linkedRequirements = trace?.requirements ?? [];
+      const status = measure.riskAccepted ? 'risk-accepted' : measure.status;
+      const owner = measure.owner?.trim() ?? '';
       return {
         ...measure,
+        status: [status, t.status[status] ?? '—'],
+        owner: [JSON.stringify(owner), owner || t.filters.unassigned],
         cells: [
-          measure.title, t.status[measure.status] ?? '—', measure.owner || '—', measure.dueDate || '—',
+          measure.title, t.status[status] ?? '—', owner || '—', measure.dueDate || '—',
           linkedRequirements.map(({ requirement }) => requirement
             ? `${requirementCode(requirement.number)} ${requirement.title}`
             : rt.missing).join(' · ') || '—',
@@ -98,9 +113,9 @@ export function RiskAssessmentView({ diagramId, projectId, currentVersionId, edi
     })),
   };
   const query = search.trim().toLocaleLowerCase();
-  const visibleRows = rowsByView[tableView].filter((row) =>
-    rowKey(row) === editing || [row.componentLabel, ...row.cells].some((value) => value.toLocaleLowerCase().includes(query)),
-  );
+  const rows = rowsByView[tableView];
+  const visibleRows = riskAssessmentRows(rows, filters, query, editing, locale);
+  const filtered = Boolean(search || filters.component || filters.status || filters.owner || filters.level || filters.sort !== 'default');
 
   useEffect(() => {
     if (view !== 'risks' || !linkedKey) return;
@@ -152,7 +167,12 @@ export function RiskAssessmentView({ diagramId, projectId, currentVersionId, edi
                 key={item}
                 type="button"
                 aria-pressed={view === item}
-                onClick={() => { setView(item); setEditing(null); setFeedback(null); }}
+                onClick={() => {
+                  if (item !== view) setFilters(defaultAssessmentFilters);
+                  setView(item);
+                  setEditing(null);
+                  setFeedback(null);
+                }}
                 className={cn('rounded-md px-3 py-1.5 text-sm font-medium',
                   view === item ? 'bg-[#1e293b] text-white' : 'text-[#6b6460] hover:bg-[#eeeae4]')}
               >
@@ -174,6 +194,20 @@ export function RiskAssessmentView({ diagramId, projectId, currentVersionId, edi
             />
           </label>
         </div>
+        {view !== 'requirements' && (rows.length > 0 || filtered) && (
+          <>
+            <AssessmentTableFilters rows={rows} view={view} t={t} filters={filters} locale={locale} onChange={setFilters} />
+            {filtered && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-[#6b6460]">
+                <p role="status">{t.filters.results(visibleRows.length, rows.length)}</p>
+                <button type="button" className="font-medium text-indigo-700 hover:underline"
+                  onClick={() => { setFilters(defaultAssessmentFilters); setSearch(''); }}>
+                  {t.filters.clear}
+                </button>
+              </div>
+            )}
+          </>
+        )}
         {feedback && (
           <p role={feedback.error ? 'alert' : 'status'} className={cn('mb-3 text-sm', feedback.error ? 'text-red-700' : 'text-green-800')}>
             {feedback.text}
@@ -276,8 +310,4 @@ export function RiskAssessmentView({ diagramId, projectId, currentVersionId, edi
       </div>
     </main>
   );
-}
-
-function rowKey(row: Pick<Row, 'componentId' | 'id'>) {
-  return JSON.stringify([row.componentId, row.id]);
 }

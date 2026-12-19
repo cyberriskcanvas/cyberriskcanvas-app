@@ -1,0 +1,48 @@
+import type { RiskLevel } from '@/types';
+
+type Facet = readonly [id: string, label: string];
+
+export type AssessmentRow = {
+  id: string;
+  componentId: string;
+  componentLabel: string;
+  cells: string[];
+  status?: Facet;
+  owner?: Facet;
+  level?: RiskLevel;
+  score?: number;
+};
+
+export type AssessmentFilters = {
+  component: string;
+  status: string;
+  owner: string;
+  level: string;
+  sort: 'default' | 'risk-low' | 'component' | 'name';
+};
+
+export const defaultAssessmentFilters: AssessmentFilters = { component: '', status: '', owner: '', level: '', sort: 'default' };
+
+export function assessmentRowKey({ componentId, id }: Pick<AssessmentRow, 'componentId' | 'id'>) {
+  return JSON.stringify([componentId, id]);
+}
+
+export function riskAssessmentRows(
+  rows: readonly AssessmentRow[], filters: AssessmentFilters, query: string, editing: string | null, locale: string,
+) {
+  const { component, status, owner, level, sort } = filters;
+  const visible = rows.filter((row) =>
+    assessmentRowKey(row) === editing || (
+      (!component || row.componentId === component) &&
+      (!status || row.status?.[0] === status) &&
+      (!owner || row.owner?.[0] === owner) &&
+      (!level || row.level === level) &&
+      (!query || [row.componentLabel, ...row.cells].some((value) => value.toLocaleLowerCase().includes(query)))
+    ),
+  );
+  if (sort === 'risk-low') return visible.sort((a, b) => (a.score ?? 0) - (b.score ?? 0));
+  if (sort === 'default') return visible;
+  const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
+  if (sort === 'component') return visible.sort((a, b) => collator.compare(a.componentLabel, b.componentLabel));
+  return visible.sort((a, b) => collator.compare(a.cells[0], b.cells[0]));
+}

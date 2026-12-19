@@ -1,0 +1,55 @@
+'use client';
+
+import type { useRiskAssessmentT } from '@/i18n/riskAssessment';
+import type { AssessmentFilters, AssessmentRow } from '@/utils/riskAssessmentTable';
+
+type Option = readonly [value: string, label: string];
+const selectClass = 'min-w-0 max-w-full rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm';
+
+function FilterSelect({ label, all, value, options, onChange }: {
+  label: string; all?: string; value: string; options: readonly Option[]; onChange: (value: string) => void;
+}) {
+  return (
+    <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)} className={selectClass}>
+      {all && <option value="">{all}</option>}
+      {options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+    </select>
+  );
+}
+
+export function AssessmentTableFilters({ rows, view, t, filters, locale, onChange }: {
+  rows: readonly AssessmentRow[];
+  view: 'risks' | 'threats' | 'measures' | 'assets';
+  t: ReturnType<typeof useRiskAssessmentT>;
+  filters: AssessmentFilters;
+  locale: string;
+  onChange: (filters: AssessmentFilters) => void;
+}) {
+  const { filters: labels } = t;
+  const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
+  const sorted = (entries: Option[]) => [...new Map(entries)].sort((a, b) => collator.compare(a[1], b[1]));
+  const components = sorted(rows.map((row) => [row.componentId, row.componentLabel]));
+  const statuses = sorted(rows.flatMap((row) => row.status ? [row.status] : []));
+  const owners = sorted(rows.flatMap((row) => row.owner ? [row.owner] : []));
+  const sorts: readonly (readonly [AssessmentFilters['sort'], string])[] = [
+    ['default', view === 'risks' ? labels.riskHigh : labels.defaultSort],
+    ...(view === 'risks' ? [['risk-low', labels.riskLow] as const] : []),
+    ['component', labels.byComponent],
+    ['name', labels.byName],
+  ];
+
+  return (
+    <div role="group" aria-label={labels.group} className="mb-3 flex flex-wrap items-center gap-2">
+      <FilterSelect label={t.columns.component} all={labels.allComponents} value={filters.component} options={components}
+        onChange={(component) => onChange({ ...filters, component })} />
+      {view === 'risks' && <FilterSelect label={t.columns.rating} all={labels.allLevels} value={filters.level} options={Object.entries(t.levels)}
+        onChange={(level) => onChange({ ...filters, level })} />}
+      {view !== 'assets' && <FilterSelect label={t.columns.status} all={labels.allStatuses} value={filters.status} options={statuses}
+        onChange={(status) => onChange({ ...filters, status })} />}
+      {view === 'measures' && <FilterSelect label={t.columns.owner} all={labels.allOwners} value={filters.owner} options={owners}
+        onChange={(owner) => onChange({ ...filters, owner })} />}
+      <FilterSelect label={labels.sort} value={filters.sort} options={sorts}
+        onChange={(selected) => onChange({ ...filters, sort: sorts.find(([id]) => id === selected)?.[0] ?? 'default' })} />
+    </div>
+  );
+}

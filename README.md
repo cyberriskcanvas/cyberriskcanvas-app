@@ -35,6 +35,7 @@ See [cyberriskcanvas.com](https://cyberriskcanvas.com) for the EU CRA / IEC 6244
 - Traceability from risk to measure, linked security tests and evidence. The report shows a measure as verified once it is marked mitigated and every linked test has passed.
 - Versioned product security requirements with acceptance criteria and references. Link them to measures from the risk assessment and include them in the audit report.
 - Compare product versions in Reports & exports. Review changes in the architecture, risk assessment, requirements and SBOM uploads.
+- Link exact SBOM package versions to architecture components in Operations. The inventory and vulnerability list show the configured deployment locations and their zones and exposure.
 - **BSI TR-03183-1 Asset Catalog** - pre-defined data, functional, and security protection assets with baseline C/I/A ratings
 - **BSI Annex D Environment Calculator** - objective likelihood formula based on interface, access, and user capability
 - **BSI TR-03185 SDL Checklists** - developer checklists for proprietary software (`PROD.*`), open source (`OSS.*`), and AI governance (`AI.*`)

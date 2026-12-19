@@ -173,6 +173,7 @@ const SPEC = {
           componentName:    { type: 'string' },
           componentVersion: { type: 'string', nullable: true },
           componentPurl:    { type: 'string', nullable: true },
+          componentKey:     { type: 'string', description: 'Exact package identity used by the SBOM inventory.' },
           status: {
             type: 'string',
             enum: ['open', 'in_triage', 'affected', 'not_affected', 'fixed'],

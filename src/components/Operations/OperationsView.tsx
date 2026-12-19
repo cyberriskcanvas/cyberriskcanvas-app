@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Download, Loader2, AlertCircle } from 'lucide-react';
 import { SbomUpload } from './SbomUpload';
 import { VulnerabilityTable } from './VulnerabilityTable';
@@ -10,14 +10,20 @@ import { PolicyViolations } from './PolicyViolations';
 import { TrendChart } from '@/components/Security/TrendChart';
 import type { SbomMeta, Vulnerability, VulnUpdate } from './types';
 import { useOperationsT } from '@/i18n/operations';
+import { useSbomArchitectureT } from '@/i18n/sbomArchitecture';
+import { getSbomArchitecture } from '@/actions/sbomArchitecture';
+import { formatSbomDeploymentKey, indexSbomLocations, type SbomArchitectureComponent } from '@/utils/sbomArchitecture';
+import { SbomLinksDialog, type SbomLinkPackage } from './SbomLinksDialog';
 
 interface Props {
   projectId: string;
   versionId: string;
+  canEdit: boolean;
 }
 
-export function OperationsView({ projectId, versionId }: Props) {
+export function OperationsView({ projectId, versionId, canEdit }: Props) {
   const { t } = useOperationsT();
+  const architectureT = useSbomArchitectureT();
   const [sbom, setSbom] = useState<SbomMeta | null>(null);
   const [vulns, setVulns] = useState<Vulnerability[]>([]);
   const [loading, setLoading] = useState(true);
@@ -26,29 +32,70 @@ export function OperationsView({ projectId, versionId }: Props) {
   const [selected, setSelected] = useState<number | null>(null); // null = the active version
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [shownVersion, setShownVersion] = useState<{ id: string; number: number } | null>(null);
+  const [architecture, setArchitecture] = useState<Awaited<ReturnType<typeof getSbomArchitecture>>>(null);
+  const [architectureError, setArchitectureError] = useState(false);
+  const [editingLinks, setEditingLinks] = useState<SbomLinkPackage | null>(null);
 
-  const loadVulns = () => {
+  useEffect(() => {
+    const request = new AbortController();
     setLoading(true);
     setLoadError(null);
-    fetch(`/api/projects/${projectId}/vulnerabilities${selected === null ? '' : `?version=${selected}`}`)
+    setSbom(null);
+    setVulns([]);
+    setShownVersion(null);
+    setEditingLinks(null);
+    fetch(`/api/projects/${projectId}/vulnerabilities${selected === null ? '' : `?version=${selected}`}`, { signal: request.signal })
       .then(async (r) => {
         const data = await r.json();
         if (!r.ok) throw new Error(data.error ?? t.loadError);
+        if (request.signal.aborted) return;
         setSbom(data.sbom ?? null);
         setVulns(Array.isArray(data.vulnerabilities) ? data.vulnerabilities : []);
+        setShownVersion(data.version ?? null);
       })
-      .catch((err: unknown) => setLoadError(err instanceof Error ? err.message : t.loadError))
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(() => { loadVulns(); }, [projectId, versionId, selected]);
+      .catch((err: unknown) => {
+        if (!request.signal.aborted) setLoadError(err instanceof Error ? err.message : t.loadError);
+      })
+      .finally(() => { if (!request.signal.aborted) setLoading(false); });
+    return () => request.abort();
+  }, [projectId, versionId, selected, refresh, t.loadError]);
   useEffect(() => {
     fetch(`/api/projects/${projectId}/versions`).then((r) => (r.ok ? r.json() : [])).then(setVersions).catch(() => setVersions([]));
   }, [projectId, versionId]);
-  const frozen = selected !== null && versions.find((v) => v.number === selected)?.status === 'frozen';
+  const frozen = selected !== null;
 
   function handleUploaded(_newSbom: SbomMeta, _vulnCount: number) {
-    loadVulns();
+    setRefresh((value) => value + 1);
+  }
+
+  useEffect(() => {
+    let ignore = false;
+    setArchitecture(null);
+    setArchitectureError(false);
+    if (!shownVersion || !sbom) return;
+    getSbomArchitecture(projectId, shownVersion.id)
+      .then((result) => {
+        if (ignore) return;
+        if (!result) setArchitectureError(true);
+        else setArchitecture(result);
+      })
+      .catch(() => { if (!ignore) setArchitectureError(true); });
+    return () => { ignore = true; };
+  }, [projectId, shownVersion, sbom]);
+
+  const locations = useMemo(() => architecture?.snapshotAvailable ? indexSbomLocations(architecture.components) : undefined, [architecture]);
+  const liveLocations = !frozen && architecture?.editable === true;
+  const editLinks = liveLocations && canEdit ? setEditingLinks : undefined;
+  const missingKeys = architecture?.missingKeys.filter((key) => locations?.has(key)) ?? [];
+
+  function handleLinksSaved(component: SbomArchitectureComponent, keys: string[]) {
+    setArchitecture((current) => current && ({
+      ...current,
+      components: current.components.map((entry) => entry.diagramId === component.diagramId && entry.componentId === component.componentId
+        ? { ...entry, keys } : entry),
+    }));
   }
 
   function handleVulnUpdated(updated: VulnUpdate) {
@@ -114,8 +161,13 @@ export function OperationsView({ projectId, versionId }: Props) {
           </div>
           {versions.length > 1 && (
             <select
+              aria-label={t.version.current}
               value={selected ?? ''}
-              onChange={(e) => setSelected(e.target.value === '' ? null : Number(e.target.value))}
+              onChange={(e) => {
+                setArchitecture(null);
+                setEditingLinks(null);
+                setSelected(e.target.value === '' ? null : Number(e.target.value));
+              }}
               className="shrink-0 rounded-lg border border-[#d4cfc8] bg-white px-2 py-2 text-sm text-[#3d3a36]"
             >
               <option value="">{t.version.current}</option>
@@ -181,7 +233,34 @@ export function OperationsView({ projectId, versionId }: Props) {
 
         <PolicyViolations projectId={projectId} version={selected} refreshKey={`${sbom?.id ?? ''}-${vulns.length}`} />
 
-        <ComponentTable projectId={projectId} version={selected} refreshKey={sbom?.id ?? ''} />
+        {architectureError && (
+          <div className="flex items-center gap-2 text-sm text-red-700">
+            <p role="alert">{architectureT.unknown}</p>
+            <button type="button" onClick={() => setRefresh((value) => value + 1)} className="underline">{architectureT.retry}</button>
+          </div>
+        )}
+        {architecture && !architecture.snapshotAvailable && <p className="text-sm text-[#6b6460]">{architectureT.noSnapshot}</p>}
+        {missingKeys.length > 0 && liveLocations && (
+          <details className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <summary className="cursor-pointer font-medium">{architectureT.stale(missingKeys.length)}</summary>
+            <p className="mt-2 text-xs">{architectureT.staleDescription}</p>
+            <ul className="mt-2 space-y-2">
+              {missingKeys.map((key) => (
+                <li key={key} className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="break-all font-mono text-xs">{formatSbomDeploymentKey(key)}</span>
+                  {editLinks && <button type="button" onClick={() => editLinks({ key, name: formatSbomDeploymentKey(key), missing: true })}
+                    aria-label={architectureT.editPackage(formatSbomDeploymentKey(key))} className="text-xs font-medium underline">
+                    {architectureT.edit}
+                  </button>}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {sbom && shownVersion && (
+          <ComponentTable key={shownVersion.id} projectId={projectId} version={shownVersion.number}
+            refreshKey={sbom.id} locations={locations} showLiveLocations={liveLocations} onEditLinks={editLinks} />
+        )}
 
         {/* Vulnerability Table */}
         <section>
@@ -203,10 +282,16 @@ export function OperationsView({ projectId, versionId }: Props) {
               projectId={projectId}
               vulnerabilities={vulns}
               onUpdated={handleVulnUpdated}
+              locations={locations}
+              showLiveLocations={liveLocations}
             />
           )}
         </section>
       </div>
+      {editingLinks && architecture && editLinks && (
+        <SbomLinksDialog entry={editingLinks} versionId={architecture.versionId} components={architecture.components}
+          onClose={() => setEditingLinks(null)} onSaved={handleLinksSaved} />
+      )}
     </div>
   );
 }

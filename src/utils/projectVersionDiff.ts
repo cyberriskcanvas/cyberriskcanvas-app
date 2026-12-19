@@ -1,6 +1,7 @@
 import type { DiagramEdge, DiagramNode, Risk } from '@/types';
 import { zonesOf } from './modelCheck';
 import { requirementCode, type ProductSecurityRequirement } from './productSecurityRequirements';
+import { formatSbomDeploymentKey } from './sbomArchitecture';
 
 export const changeCategories = ['components', 'connections', 'threats', 'risks', 'measures', 'tests', 'requirements', 'sbom'] as const;
 export type ChangeCategory = (typeof changeCategories)[number];
@@ -161,6 +162,7 @@ function diagramEntities(diagrams: VersionDiagram[]) {
           ...context, zone: zone ? { id: zone.id, name: zone.data.label } : null,
           label: data.label, kind: node.type, componentType: data.componentType ?? data.boundaryType,
           description: data.description, securityLevel: data.securityLevel,
+          sbomLinks: sortedIds(data.sbomComponentKeys).map(formatSbomDeploymentKey),
           protection: protectionProfile(node) ?? context.protection,
         },
       });

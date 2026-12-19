@@ -61,6 +61,10 @@ export function useCollaboration(diagramId: string | null) {
       if (useDiagramStore.getState().diagramId === diagramId) updateNodeData(componentId, { securityTests: tests });
     });
 
+    socket.on('sbom-links-saved', ({ componentId, keys }: { componentId: string; keys: string[] }) => {
+      if (useDiagramStore.getState().diagramId === diagramId) updateNodeData(componentId, { sbomComponentKeys: keys });
+    });
+
     return () => {
       socket.emit('leave-diagram', { diagramId });
       socket.off('diagram-state');
@@ -72,6 +76,7 @@ export function useCollaboration(diagramId: string | null) {
       socket.off('risk-saved');
       socket.off('measure-links-saved');
       socket.off('security-tests-saved');
+      socket.off('sbom-links-saved');
     };
   }, [diagramId, session?.user?.id, addCollaborator, removeCollaborator, setCollaborators, updateCursor,
     setNodes, setEdges, replaceRisk, setMeasureLinks, updateNodeData]);

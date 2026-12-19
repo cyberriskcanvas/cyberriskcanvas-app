@@ -16,6 +16,7 @@ export interface Vulnerability {
   componentName: string;
   componentVersion: string | null;
   componentPurl: string | null;
+  componentKey: string;
   status: string;
   justification: string | null;
   remediationCategory?: string | null;

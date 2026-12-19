@@ -49,6 +49,6 @@ export function preserveTraceabilityState(incoming: DiagramNode[], current: Diag
         securityRequirementIds: savedMeasure.securityRequirementIds,
       } : measure;
     });
-    return { ...node, data: { ...node.data, measures, securityTests: saved.data.securityTests } };
+    return { ...node, data: { ...node.data, measures, securityTests: saved.data.securityTests, sbomComponentKeys: saved.data.sbomComponentKeys } };
   });
 }

@@ -7,9 +7,11 @@ import { getActiveVersion } from '@/actions/baselines';
 import { getProjectNotes, getIec62443, getOperatingProfile } from '@/actions/projects';
 import DiagramEditorClient from '@/components/DiagramEditor/DiagramEditorClient';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
+import type { DiagramNode } from '@/types';
 
 interface Props {
   params: Promise<{ diagramId: string }>;
+  searchParams: Promise<{ component?: string | string[]; tab?: string | string[] }>;
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -22,12 +24,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
 }
 
-export default async function DiagramEditorPage({ params }: Props) {
+export default async function DiagramEditorPage({ params, searchParams }: Props) {
   const session = await auth();
   if (!session) redirect('/login');
 
   const { diagramId } = await params;
   const diagram = await getDiagram(diagramId);
+  const search = await searchParams;
+  const nodes = diagram.nodes as DiagramNode[];
+  const initialComponentId = typeof search.component === 'string' &&
+    nodes.some((node) => node.id === search.component && node.type !== 'note') ? search.component : null;
   const [activeVersion, projectNotes, iec62443, operatingProfile, canEdit] = await Promise.all([
     getActiveVersion(diagram.projectId),
     getProjectNotes(diagram.projectId),
@@ -42,11 +48,13 @@ export default async function DiagramEditorPage({ params }: Props) {
       operatingProfile={operatingProfile}
       canEdit={canEdit}
       initialRequirements={readSecurityRequirements(activeVersion?.securityRequirements)}
+      initialComponentId={initialComponentId}
+      initialOperations={search.tab === 'operations'}
       diagram={{
         id: diagram.id,
         name: diagram.project.name || diagram.name,
         projectId: diagram.projectId,
-        nodes: diagram.nodes as unknown[],
+        nodes,
         edges: diagram.edges as unknown[],
         viewport: diagram.viewport as { x: number; y: number; zoom: number },
         initialNotes: projectNotes.notes,

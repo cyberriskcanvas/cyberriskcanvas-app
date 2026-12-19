@@ -3,7 +3,7 @@
 import { assertProjectAccess } from '@/lib/access';
 import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
-import { readReleaseDiagrams } from '@/lib/releaseDiagrams';
+import { readFrozenDiagramSnapshots, readReleaseDiagrams } from '@/lib/releaseDiagrams';
 import type { DiagramEdge, DiagramNode } from '@/types';
 import { compareVersionSnapshots, type VersionComparison, type VersionDiagram } from '@/utils/projectVersionDiff';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
@@ -42,14 +42,7 @@ export async function compareProjectVersions(projectId: string, baseId: string, 
   if (!base || !target) return { status: 'invalid' };
   const active = versions.find(({ status }) => status === 'active');
   const [frozen, live] = await Promise.all([
-    prisma.diagramVersion.findMany({
-      where: {
-        projectVersionId: { in: versions.filter(({ status }) => status === 'frozen').map(({ id }) => id) },
-        diagram: { projectId },
-      },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { projectVersionId: true, diagramId: true, diagram: { select: { name: true } }, nodes: true, edges: true },
-    }),
+    readFrozenDiagramSnapshots(projectId, versions.filter(({ status }) => status === 'frozen').map(({ id }) => id)),
     active ? readReleaseDiagrams(projectId) : [],
   ]);
   if (active && !await prisma.projectVersion.findFirst({ where: { id: active.id, projectId, status: 'active' }, select: { id: true } })) {
@@ -58,15 +51,9 @@ export async function compareProjectVersions(projectId: string, baseId: string, 
 
   function side(version: (typeof versions)[number]) {
     const snapshots = frozen.filter((entry) => entry.projectVersionId === version.id);
-    // Older versions can have multiple snapshots of a diagram. Keep the latest one.
-    const knownDiagrams = new Set<string>();
     const diagrams = version.status === 'active'
       ? live.map((entry) => toDiagram(entry.id, entry.name, entry.nodes, entry.edges))
-      : snapshots.length ? snapshots.flatMap((entry) => {
-        if (knownDiagrams.has(entry.diagramId)) return [];
-        knownDiagrams.add(entry.diagramId);
-        return [toDiagram(entry.diagramId, entry.diagram.name, entry.nodes, entry.edges)];
-      }) : null;
+      : snapshots.length ? snapshots.map((entry) => toDiagram(entry.id, entry.name, entry.nodes, entry.edges)) : null;
     // Imports normally replace an SBOM per part. Older data can contain duplicate uploads.
     const parts = new Set<string>();
     const sboms = version.sboms.filter(({ part }) => {

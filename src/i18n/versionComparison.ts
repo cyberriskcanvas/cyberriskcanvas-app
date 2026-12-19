@@ -46,6 +46,7 @@ const en = {
     owner: 'Owner', dueDate: 'Due date', risk: 'Risk link', tests: 'Test links', requirements: 'Requirement links',
     evidence: 'Evidence', ciSource: 'CI source', steps: 'Test steps', precondition: 'Precondition', expectedResult: 'Expected result',
     rationale: 'Rationale', acceptanceCriteria: 'Acceptance criteria', references: 'References', archived: 'Archived',
+    sbomLinks: 'SBOM package links',
     versions: 'Versions', licenses: 'Licenses', direct: 'Direct dependency',
   },
 };
@@ -96,6 +97,7 @@ const de: typeof en = {
     owner: 'Verantwortlich', dueDate: 'Fällig am', risk: 'Verknüpftes Risiko', tests: 'Verknüpfte Tests', requirements: 'Verknüpfte Anforderungen',
     evidence: 'Nachweise', ciSource: 'CI-Quelle', steps: 'Testschritte', precondition: 'Vorbedingung', expectedResult: 'Erwartetes Ergebnis',
     rationale: 'Begründung', acceptanceCriteria: 'Akzeptanzkriterien', references: 'Referenzen', archived: 'Archiviert',
+    sbomLinks: 'Verknüpfte SBOM-Pakete',
     versions: 'Versionen', licenses: 'Lizenzen', direct: 'Direkte Abhängigkeit',
   },
 };

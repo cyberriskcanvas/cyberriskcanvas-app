@@ -65,17 +65,20 @@ interface Props {
   operatingProfile: OperatingProfile | null;
   canEdit: boolean;
   initialRequirements: ProductSecurityRequirement[];
+  initialComponentId: string | null;
+  initialOperations: boolean;
 }
 
 type ProjectTab = 'tasks' | 'design' | 'assessment' | 'operations' | 'documents' | 'csaf';
 
-export default function DiagramEditorClient({ diagram, user, activeVersion, iec62443, operatingProfile, canEdit, initialRequirements }: Props) {
+export default function DiagramEditorClient({
+  diagram, user, activeVersion, iec62443, operatingProfile, canEdit, initialRequirements, initialComponentId, initialOperations,
+}: Props) {
   const t = useT();
   const journeyT = useJourneyT();
   const riskAssessmentT = useRiskAssessmentT();
-  // A project always opens on the roadmap
-  const [activeTab, setActiveTab] = useState<ProjectTab>('tasks');
-  const [skipAutoTour, setSkipAutoTour] = useState(false);
+  const [activeTab, setActiveTab] = useState<ProjectTab>(initialComponentId ? 'design' : initialOperations ? 'operations' : 'tasks');
+  const [skipAutoTour, setSkipAutoTour] = useState(!!initialComponentId);
   const [showTemplates, setShowTemplates] = useState(false);
   const [showAI, setShowAI] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
@@ -107,6 +110,16 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
     setEdges((diagram.edges as DiagramEdge[]) ?? []);
     setViewport(diagram.viewport);
   }, [diagram.id]);
+
+  useEffect(() => {
+    if (initialComponentId) {
+      useDiagramStore.getState().openNodeTab(initialComponentId, 'overview');
+      setSkipAutoTour(true);
+      setActiveTab('design');
+    } else if (initialOperations) {
+      setActiveTab('operations');
+    }
+  }, [diagram.id, initialComponentId, initialOperations]);
 
   // The IEC option and operating profile only come from the server when a project is opened:
   // a freeze or a new version must not undo a change made in the product data
@@ -308,7 +321,7 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
         {/* ── Operations & Vulnerabilities tab content ──────────────────────── */}
         {activeTab === 'operations' && currentVersionId && (
           <div className="flex flex-1 overflow-hidden">
-            <OperationsView projectId={diagram.projectId} versionId={currentVersionId} />
+            <OperationsView projectId={diagram.projectId} versionId={currentVersionId} canEdit={canEdit} />
           </div>
         )}
 

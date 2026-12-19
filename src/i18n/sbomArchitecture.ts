@@ -1,0 +1,61 @@
+import { useLanguageStore } from '@/store/languageStore';
+
+const en = {
+  architecture: 'Architecture',
+  unassigned: 'Unassigned',
+  linkedPackages: 'Linked SBOM packages',
+  edit: 'Manage architecture links',
+  editPackage: (name: string) => `Manage architecture links for ${name}`,
+  close: 'Close',
+  search: 'Find architecture components',
+  noComponents: 'No architecture components match.',
+  openInCanvas: (name: string) => `Open ${name} in the canvas`,
+  link: 'Link',
+  unlink: 'Unlink',
+  linked: 'Linked',
+  saved: 'Architecture link updated.',
+  unknown: 'Architecture links could not be loaded.',
+  retry: 'Retry',
+  noSnapshot: 'This version has no architecture snapshot.',
+  stale: (count: number) => `Linked packages missing from this SBOM (${count})`,
+  staleDescription: 'These links still belong to their original package versions. Remove them here or link the replacement package from the inventory.',
+  more: (count: number) => `Show all ${count} locations`,
+  invalid: 'This item cannot be linked.',
+  missing: 'The architecture component no longer exists.',
+  'version-changed': 'The product version changed. Reload the diagram and try again.',
+  'package-missing': 'This package is no longer in the selected SBOM. Reload the inventory.',
+  failed: 'The link could not be saved. Try again.',
+  exposure: { internet: 'Internet-facing', 'local-network': 'Local network', physical: 'Physical access', none: 'No external access' },
+};
+
+const de: typeof en = {
+  architecture: 'Architektur',
+  unassigned: 'Nicht zugeordnet',
+  linkedPackages: 'Verknüpfte SBOM-Pakete',
+  edit: 'Architekturzuordnung bearbeiten',
+  editPackage: (name) => `Architekturzuordnung für ${name} bearbeiten`,
+  close: 'Schließen',
+  search: 'Architekturkomponenten suchen',
+  noComponents: 'Keine passenden Architekturkomponenten gefunden.',
+  openInCanvas: (name) => `${name} im Canvas öffnen`,
+  link: 'Zuordnen',
+  unlink: 'Zuordnung entfernen',
+  linked: 'Zugeordnet',
+  saved: 'Architekturzuordnung gespeichert.',
+  unknown: 'Architekturzuordnungen konnten nicht geladen werden.',
+  retry: 'Erneut versuchen',
+  noSnapshot: 'Für diese Version liegt kein Architektur-Snapshot vor.',
+  stale: (count) => `Zuordnungen zu Paketen, die in dieser SBOM fehlen (${count})`,
+  staleDescription: 'Die Zuordnungen gelten für die ursprünglichen Paketversionen. Entferne sie hier oder verknüpfe das Ersatzpaket aus dem Inventar.',
+  more: (count) => `Alle ${count} Einsatzorte anzeigen`,
+  invalid: 'Dieser Eintrag kann nicht zugeordnet werden.',
+  missing: 'Diese Architekturkomponente existiert nicht mehr.',
+  'version-changed': 'Die Produktversion hat sich geändert. Lade das Diagramm neu und versuche es erneut.',
+  'package-missing': 'Dieses Paket fehlt in der ausgewählten SBOM. Lade das Inventar neu.',
+  failed: 'Die Zuordnung konnte nicht gespeichert werden. Versuche es erneut.',
+  exposure: { internet: 'Über Internet erreichbar', 'local-network': 'Lokales Netzwerk', physical: 'Physischer Zugriff', none: 'Kein externer Zugriff' },
+};
+
+export function useSbomArchitectureT() {
+  return useLanguageStore((state) => state.lang) === 'de' ? de : en;
+}

@@ -25,3 +25,19 @@ export async function readReleaseDiagrams(projectId: string) {
 }
 
 export type ReleaseDiagrams = Awaited<ReturnType<typeof readReleaseDiagrams>>;
+
+/** Snapshot graph content is retained when a diagram is soft-deleted. */
+export async function readFrozenDiagramSnapshots(projectId: string, versionIds: string[]) {
+  const rows = await prisma.diagramVersion.findMany({
+    where: { projectVersionId: { in: versionIds }, diagram: { projectId } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: { projectVersionId: true, diagramId: true, diagram: { select: { name: true } }, nodes: true, edges: true },
+  });
+  const known = new Set<string>();
+  return rows.filter(({ diagramId, projectVersionId }) => {
+    const key = JSON.stringify([projectVersionId, diagramId]);
+    if (known.has(key)) return false;
+    known.add(key);
+    return true;
+  }).map(({ diagramId, diagram, ...row }) => ({ id: diagramId, name: diagram.name, ...row }));
+}

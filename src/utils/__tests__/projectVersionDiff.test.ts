@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DiagramEdge, DiagramNode, Risk } from '@/types';
+import type { DiagramEdge, DiagramNode, Risk, SecurityTest } from '@/types';
 import { compareVersionSnapshots, type VersionSide } from '../projectVersionDiff';
 
 const risk: Risk = {
@@ -15,8 +15,19 @@ const zone: DiagramNode = {
   id: 'zone', type: 'boundary', position: { x: 0, y: 0 }, width: 400, height: 300, data: { label: 'Protected network' },
 };
 const side = (nodes: DiagramNode[], edges: DiagramEdge[] = []): VersionSide => ({
-  diagrams: [{ id: 'diagram', name: 'Gateway', nodes, edges }], requirements: [], sboms: [],
+  diagrams: [{ id: 'diagram', name: 'Gateway', nodes, edges }], ciLatest: [], requirements: [], sboms: [],
 });
+
+function verifiableComponent(): DiagramNode {
+  const node = component('server', 10);
+  const test: SecurityTest = {
+    id: 'scan', title: 'Review scan outcome', targetComponent: 'server', source: 'manual', status: 'passed',
+    precondition: '', testSteps: [], expectedResult: '', ciSource: 'sast',
+  };
+  node.data.securityTests = [test, { ...test, id: 'unlinked', title: 'Unlinked scan' }];
+  node.data.measures = [{ id: 'measure', title: 'Review access', status: 'mitigated', securityTestIds: ['scan'] }];
+  return node;
+}
 
 describe('compareVersionSnapshots', () => {
   it('ignores layout changes that leave the same zone and flags reassessment after a zone change', () => {
@@ -62,6 +73,50 @@ describe('compareVersionSnapshots', () => {
     expect(result.changes.map(({ category, kind }) => [category, kind])).toEqual([
       ['components', 'added'], ['threats', 'added'], ['risks', 'added'], ['measures', 'added'],
     ]);
+  });
+
+  it('compares effective CI outcomes for linked tests and their measures', () => {
+    const snapshot = side([verifiableComponent()]);
+    const passed = { ...snapshot, ciLatest: [{ source: 'sast', result: 'ok' }] };
+    const failed = { ...snapshot, ciLatest: [{ source: 'sast', result: 'ok' }, { source: 'sast', result: 'findings' }] };
+    expect(compareVersionSnapshots(passed, failed).changes).toMatchObject([
+      { category: 'measures', kind: 'modified', fields: [{ name: 'verification', before: 'verified', after: 'failed' }] },
+      { category: 'tests', kind: 'modified', label: 'Review scan outcome', fields: [{ name: 'status', before: 'passed', after: 'failed' }] },
+    ]);
+    expect(compareVersionSnapshots(snapshot, passed).changes).toMatchObject([
+      { category: 'measures', fields: [{ name: 'verification', before: 'pending', after: 'verified' }] },
+      { category: 'tests', fields: [{ name: 'status', before: 'untested', after: 'passed' }] },
+    ]);
+  });
+
+  it('still compares planning edits when the baseline has no historical CI results', () => {
+    const original = verifiableComponent();
+    const updated = verifiableComponent();
+    updated.data.measures![0].dueDate = '2027-01-15';
+    const before = { ...side([original]), ciLatest: null };
+    const after = { ...side([updated]), ciLatest: [{ source: 'sast', result: 'findings' }] };
+
+    expect(compareVersionSnapshots(before, after)).toMatchObject({
+      missingCi: { base: true, target: false },
+      changes: [{ category: 'measures', fields: [{ name: 'dueDate', before: '', after: '2027-01-15' }] }],
+    });
+  });
+
+  it('compares manual outcomes when neither side has historical CI data', () => {
+    const original = verifiableComponent();
+    const updated = verifiableComponent();
+    const manual = { ...original.data.securityTests![0], ciSource: undefined };
+    original.data.securityTests = [manual];
+    updated.data.securityTests = [{ ...manual, status: 'failed' }];
+    const before = { ...side([original]), ciLatest: null };
+    const after = { ...side([updated]), ciLatest: null };
+    expect(compareVersionSnapshots(before, after)).toMatchObject({
+      missingCi: { base: false, target: false },
+      changes: [
+        { category: 'measures', fields: [{ name: 'verification', before: 'verified', after: 'failed' }] },
+        { category: 'tests', fields: [{ name: 'status', before: 'passed', after: 'failed' }] },
+      ],
+    });
   });
 
   it('compares requirements even when an older release has no architecture snapshot', () => {

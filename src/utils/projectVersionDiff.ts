@@ -1,4 +1,6 @@
-import type { DiagramEdge, DiagramNode, Risk } from '@/types';
+import { effectiveTestStatus, type CiLatest } from '@/lib/ciTestStatus';
+import type { DiagramEdge, DiagramNode, Risk, SecurityTestStatus } from '@/types';
+import { getMeasureVerification } from './measureVerification';
 import { zonesOf } from './modelCheck';
 import { requirementCode, type ProductSecurityRequirement } from './productSecurityRequirements';
 import { formatSbomDeploymentKey } from './sbomArchitecture';
@@ -20,6 +22,8 @@ type Package = { name: string; version: string | null; purl: string | null; lice
 export interface VersionSide {
   /** null means the historical version has no stored architecture snapshot. */
   diagrams: VersionDiagram[] | null;
+  /** null means CI results were not saved at release. An empty array records that there were no runs. */
+  ciLatest: CiLatest[] | null;
   requirements: ProductSecurityRequirement[];
   sboms: { part: string; components: Package[] }[];
 }
@@ -62,9 +66,10 @@ function stable(value: unknown): string {
 const same = (left: unknown, right: unknown) => stable(left) === stable(right);
 const key = (...parts: string[]) => JSON.stringify(parts);
 const sortedIds = (ids?: string[]) => [...new Set(ids ?? [])].sort();
+const unavailableResult = Symbol('unavailable test result');
 
 function display(value: unknown): string {
-  if (value === undefined || value === null || value === '') return '';
+  if (value === undefined || value === null || value === '' || value === unavailableResult) return '';
   const content = typeof value === 'object' ? stable(value) : String(value);
   return content.length > 240 ? `${content.slice(0, 237)}…` : content;
 }
@@ -87,7 +92,11 @@ function compareEntities(category: ChangeCategory, before: Entity[], after: Enti
       continue;
     }
     const fields = [...new Set([...Object.keys(old.fields), ...Object.keys(current.fields)])]
-      .filter((name) => !same(old.fields[name], current.fields[name]))
+      .filter((name) => {
+        const left = old.fields[name];
+        const right = current.fields[name];
+        return left !== unavailableResult && right !== unavailableResult && !same(left, right);
+      })
       .map((name) => ({ name, before: display(old.fields[name]), after: display(current.fields[name]) }));
     if (fields.length) changes.push({ ...base, kind: 'modified', fields });
   }
@@ -111,7 +120,7 @@ function protectionProfile(node?: DiagramNode) {
   return profile && { ...profile, assumptions: sortedIds(profile.assumptions) };
 }
 
-function diagramEntities(diagrams: VersionDiagram[]) {
+function diagramEntities(diagrams: VersionDiagram[], ciLatest: VersionSide['ciLatest']) {
   const components: Entity[] = [];
   const connections: Entity[] = [];
   const threats: Entity[] = [];
@@ -119,6 +128,7 @@ function diagramEntities(diagrams: VersionDiagram[]) {
   const measures: Entity[] = [];
   const tests: Entity[] = [];
   const review: ReviewCandidate[] = [];
+  let missingCi = false;
 
   for (const diagram of diagrams) {
     const nodes = diagram.nodes.filter((node) => node.type !== 'note');
@@ -189,11 +199,17 @@ function diagramEntities(diagrams: VersionDiagram[]) {
           assessment: [fields.initialRating, fields.residualRating, fields.threat, fields.bsiEnvironment],
         });
       }
-      for (const measure of data.measures ?? []) {
+      const measuresOnNode = data.measures ?? [];
+      const testsOnNode = data.securityTests ?? [];
+      // The release snapshot guarantees CI outcomes for tests linked to measures.
+      const linkedTestIds = new Set(node.type === 'boundary' ? [] : measuresOnNode.flatMap((measure) => measure.securityTestIds ?? []));
+      for (const measure of measuresOnNode) {
+        const verification = node.type === 'boundary' ? undefined : getMeasureVerification(measure, testsOnNode, ciLatest).status;
         measures.push({
           id: key(diagram.id, node.id, measure.id), label: measure.title, location,
           fields: {
-            label: measure.title, description: measure.description, status: measure.status, owner: measure.owner, dueDate: measure.dueDate,
+            label: measure.title, description: measure.description, status: measure.riskAccepted ? 'risk-accepted' : measure.status,
+            owner: measure.owner, dueDate: measure.dueDate, verification: verification === 'unknown' ? unavailableResult : verification,
             risk: measure.riskId, tests: sortedIds(measure.securityTestIds), requirements: sortedIds(measure.securityRequirementIds),
             evidence: {
               link: measure.evidenceLink,
@@ -203,18 +219,24 @@ function diagramEntities(diagrams: VersionDiagram[]) {
           },
         });
       }
-      for (const test of data.securityTests ?? []) {
+      for (const test of testsOnNode) {
+        let status: SecurityTestStatus | typeof unavailableResult = test.status;
+        if (test.ciSource) {
+          const linked = linkedTestIds.has(test.id);
+          missingCi ||= linked && ciLatest === null;
+          status = linked && ciLatest !== null ? effectiveTestStatus(test, ciLatest) : unavailableResult;
+        }
         tests.push({
           id: key(diagram.id, node.id, test.id), label: test.title, location,
           fields: {
-            label: test.title, status: test.ciSource ? undefined : test.status, ciSource: test.ciSource,
+            label: test.title, status, ciSource: test.ciSource,
             steps: test.testSteps, precondition: test.precondition, expectedResult: test.expectedResult,
           },
         });
       }
     }
   }
-  return { components, connections, threats, risks, measures, tests, review };
+  return { components, connections, threats, risks, measures, tests, review, missingCi };
 }
 
 function requirementEntities(requirements: ProductSecurityRequirement[]): Entity[] {
@@ -249,9 +271,12 @@ function sbomEntities(sboms: VersionSide['sboms'], comparableParts: Set<string>)
 export function compareVersionSnapshots(before: VersionSide, after: VersionSide) {
   const changes = compareEntities('requirements', requirementEntities(before.requirements), requirementEntities(after.requirements));
   const review: { id: string; label: string; location: string; reasons: ReviewReason[] }[] = [];
+  const missingCi = { base: false, target: false };
   if (before.diagrams && after.diagrams) {
-    const old = diagramEntities(before.diagrams);
-    const current = diagramEntities(after.diagrams);
+    const old = diagramEntities(before.diagrams, before.ciLatest);
+    const current = diagramEntities(after.diagrams, after.ciLatest);
+    missingCi.base = old.missingCi;
+    missingCi.target = current.missingCi;
     for (const category of ['components', 'connections', 'threats', 'risks', 'measures', 'tests'] as const) {
       changes.push(...compareEntities(category, old[category], current[category]));
     }
@@ -272,7 +297,7 @@ export function compareVersionSnapshots(before: VersionSide, after: VersionSide)
   changes.push(...compareEntities('sbom', sbomEntities(before.sboms, common), sbomEntities(after.sboms, common)));
 
   return {
-    changes, review,
+    changes, review, missingCi,
     missingArchitecture: before.diagrams === null || after.diagrams === null,
     sbomBaseOnly: [...baseParts].filter((part) => !targetParts.has(part)).sort(),
     sbomTargetOnly: [...targetParts].filter((part) => !baseParts.has(part)).sort(),

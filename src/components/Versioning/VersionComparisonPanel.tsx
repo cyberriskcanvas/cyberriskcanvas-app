@@ -4,6 +4,9 @@ import { useEffect, useId, useState } from 'react';
 import { getProjectVersions } from '@/actions/baselines';
 import { compareProjectVersions } from '@/actions/versionComparison';
 import { useVersionComparisonT, type VersionComparisonT } from '@/i18n/versionComparison';
+import { useVerificationT } from '@/i18n/verification';
+import type { VerificationStatus } from '@/utils/measureVerification';
+import type { SecurityTestStatus } from '@/types';
 import { changeCategories, changeKinds, type ChangeCategory, type ChangeKind, type VersionChange } from '@/utils/projectVersionDiff';
 import { cn } from '@/utils/cn';
 
@@ -22,7 +25,17 @@ function displayValue(value: string, t: VersionComparisonT): string {
   return value || '—';
 }
 
-function ChangeRow({ change, t }: { change: VersionChange; t: VersionComparisonT }) {
+function ChangeRow({ change, t, verification }: {
+  change: VersionChange; t: VersionComparisonT; verification: ReturnType<typeof useVerificationT>;
+}) {
+  function displayField(name: string, value: string) {
+    if (name === 'verification') return verification.statuses[value as VerificationStatus] ?? displayValue(value, t);
+    if (change.category === 'tests' && name === 'status' && Object.hasOwn(verification.testStatuses, value)) {
+      return verification.testStatuses[value as SecurityTestStatus];
+    }
+    return displayValue(value, t);
+  }
+
   return (
     <details className="border-b border-[#eeeae4] last:border-0">
       <summary className="cursor-pointer px-3 py-2.5 text-sm hover:bg-[#faf9f7]">
@@ -35,11 +48,14 @@ function ChangeRow({ change, t }: { change: VersionChange; t: VersionComparisonT
       <dl className="grid gap-2 bg-[#faf9f7] px-4 py-3 text-xs sm:grid-cols-2">
         {change.fields.map((field) => (
           <div key={field.name} className="min-w-0">
-            <dt className="font-semibold">{t.fields[field.name as keyof typeof t.fields] ?? field.name}</dt>
+            <dt className="font-semibold">
+              {change.category === 'tests' && field.name === 'status' ? verification.details.result
+                : t.fields[field.name as keyof typeof t.fields] ?? field.name}
+            </dt>
             <dd className="mt-0.5 break-words">
-              {change.kind !== 'added' && displayValue(field.before, t)}
+              {change.kind !== 'added' && displayField(field.name, field.before)}
               {change.kind === 'modified' && <span className="px-1 text-[#6b6460]">→</span>}
-              {change.kind !== 'removed' && displayValue(field.after, t)}
+              {change.kind !== 'removed' && displayField(field.name, field.after)}
             </dd>
           </div>
         ))}
@@ -50,6 +66,7 @@ function ChangeRow({ change, t }: { change: VersionChange; t: VersionComparisonT
 
 export function VersionComparisonPanel({ projectId }: { projectId: string }) {
   const t = useVersionComparisonT();
+  const verification = useVerificationT();
   const fieldId = useId();
   const [versions, setVersions] = useState<Version[]>([]);
   const [reload, setReload] = useState(0);
@@ -99,6 +116,10 @@ export function VersionComparisonPanel({ projectId }: { projectId: string }) {
   }
 
   const available = result?.comparison;
+  const missingCiVersions = result ? [
+    result.comparison.missingCi.base ? `v${result.base.number}` : '',
+    result.comparison.missingCi.target ? `v${result.target.number}` : '',
+  ].filter(Boolean) : [];
   const changes = available?.changes ?? [];
   const filtered = changes.filter((change) => (!category || change.category === category) && (!kind || change.kind === kind));
   const start = page * pageSize;
@@ -148,9 +169,11 @@ export function VersionComparisonPanel({ projectId }: { projectId: string }) {
             </div>
           ))}
         </div>
-        {(available.missingArchitecture || !available.sbomCompared || available.sbomBaseOnly.length > 0 || available.sbomTargetOnly.length > 0) && (
+        {(available.missingArchitecture || missingCiVersions.length > 0 || !available.sbomCompared ||
+          available.sbomBaseOnly.length > 0 || available.sbomTargetOnly.length > 0) && (
           <ul className="space-y-1 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
             {available.missingArchitecture && <li>{t.missingArchitecture}</li>}
+            {missingCiVersions.length > 0 && <li>{t.missingCi(missingCiVersions.join(', '))}</li>}
             {!available.sbomCompared && <li>{t.noSboms}</li>}
             {available.sbomBaseOnly.length > 0 && <li>{t.baseOnly} · {parts(available.sbomBaseOnly)}</li>}
             {available.sbomTargetOnly.length > 0 && <li>{t.targetOnly} · {parts(available.sbomTargetOnly)}</li>}
@@ -185,7 +208,7 @@ export function VersionComparisonPanel({ projectId }: { projectId: string }) {
           </div>
         </div>}
         <div className="overflow-hidden rounded-lg border border-[#e5e1d8] bg-white">
-          {shown.map((change) => <ChangeRow key={`${change.category}:${change.id}`} change={change} t={t} />)}
+          {shown.map((change) => <ChangeRow key={`${change.category}:${change.id}`} change={change} t={t} verification={verification} />)}
           {shown.length === 0 && <p className="p-4 text-sm text-[#6b6460]">{changes.length ? t.noMatches : t.noChanges}</p>}
         </div>
         {filtered.length > pageSize && <nav className="flex items-center justify-between gap-2 text-sm">

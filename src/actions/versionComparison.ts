@@ -2,6 +2,8 @@
 
 import { assertProjectAccess } from '@/lib/access';
 import { requireSession } from '@/lib/auth';
+import { readCiTestRuns } from '@/lib/ciTestRuns';
+import { readFrozenCiTestRuns } from '@/lib/ciTestStatus';
 import { prisma } from '@/lib/db';
 import { readFrozenDiagramSnapshots, readReleaseDiagrams } from '@/lib/releaseDiagrams';
 import type { DiagramEdge, DiagramNode } from '@/types';
@@ -30,7 +32,7 @@ export async function compareProjectVersions(projectId: string, baseId: string, 
   const versions = await prisma.projectVersion.findMany({
     where: { projectId, id: { in: [baseId, targetId] }, status: { in: ['active', 'frozen'] } },
     select: {
-      id: true, number: true, label: true, status: true, securityRequirements: true,
+      id: true, number: true, label: true, status: true, securityRequirements: true, frozenCiTestRuns: true,
       sboms: {
         orderBy: { uploadedAt: 'desc' },
         select: { part: true, components: { select: { name: true, version: true, purl: true, licenses: true, direct: true } } },
@@ -41,9 +43,10 @@ export async function compareProjectVersions(projectId: string, baseId: string, 
   const target = versions.find(({ id }) => id === targetId);
   if (!base || !target) return { status: 'invalid' };
   const active = versions.find(({ status }) => status === 'active');
-  const [frozen, live] = await Promise.all([
+  const [frozen, live, activeCi] = await Promise.all([
     readFrozenDiagramSnapshots(projectId, versions.filter(({ status }) => status === 'frozen').map(({ id }) => id)),
     active ? readReleaseDiagrams(projectId) : [],
+    active ? readCiTestRuns(projectId, active.id) : [],
   ]);
   if (active && !await prisma.projectVersion.findFirst({ where: { id: active.id, projectId, status: 'active' }, select: { id: true } })) {
     return { status: 'version-changed' };
@@ -61,7 +64,8 @@ export async function compareProjectVersions(projectId: string, baseId: string, 
       parts.add(part);
       return true;
     });
-    return { diagrams, sboms, requirements: readSecurityRequirements(version.securityRequirements) };
+    const ciLatest = version.status === 'active' ? activeCi : readFrozenCiTestRuns(version.frozenCiTestRuns);
+    return { diagrams, ciLatest, sboms, requirements: readSecurityRequirements(version.securityRequirements) };
   }
   const label = ({ id, number, label, status }: VersionLabel) => ({ id, number, label, status });
   return { status: 'ok', comparison: compareVersionSnapshots(side(base), side(target)), base: label(base), target: label(target) };

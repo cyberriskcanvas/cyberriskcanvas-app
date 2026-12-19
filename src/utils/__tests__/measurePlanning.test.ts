@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Measure } from '@/types';
 import {
-  addCalendarDays, applyMeasurePlanning, matchingWorkFilters, measurePlanningRevision,
-  parseMeasurePlanning, preserveMeasurePlanning, readMeasurePlanning, type MeasureWorkItem,
+  addCalendarDays, applyMeasurePlanning, matchingWorkFilters, measureCanvasHref, measurePlanningRevision,
+  measureTargetKey, measureWorklistHref, parseMeasurePlanning, preserveMeasurePlanning, readMeasurePlanning,
+  readMeasureTarget, type MeasureWorkItem,
 } from '../measurePlanning';
 
 const simple: Measure = { id: 'm', title: 'Verify gateway access', status: 'open' };
@@ -48,5 +49,22 @@ describe('measure planning', () => {
     });
     expect(preserveMeasurePlanning({ ...simple, riskAccepted: true, status: 'risk-accepted' }, saved).status).toBe('risk-accepted');
     expect(preserveMeasurePlanning({ ...saved, status: 'mitigated' }, saved).status).toBe('mitigated');
+  });
+
+  it('links the exact measure in its diagram and component in both directions', () => {
+    const target = { diagramId: 'diagram/a', componentId: 'component & ä', measureId: 'measure/#1' };
+    const canvas = new URL(measureCanvasHref(target), 'https://example.test');
+    const worklist = new URL(measureWorklistHref(target, 'mine'), 'https://example.test');
+    expect(canvas.pathname).toBe('/diagram/diagram%2Fa');
+    expect(canvas.searchParams.get('view')).toBe('measures');
+    expect(worklist.pathname).toBe('/diagram/diagram%2Fa/dashboard');
+    expect(worklist.searchParams.get('tab')).toBe('measures');
+    expect(worklist.searchParams.get('filter')).toBe('mine');
+    for (const { searchParams } of [canvas, worklist]) {
+      expect(readMeasureTarget(target.diagramId, searchParams.get('component'), searchParams.get('measure'))).toEqual(target);
+    }
+    expect(measureTargetKey(target)).not.toBe(measureTargetKey({ ...target, diagramId: 'diagram/b' }));
+    expect(readMeasureTarget('diagram', 'component', ['duplicate', 'query'])).toBeNull();
+    expect(readMeasureTarget('diagram', 'component', '')).toBeNull();
   });
 });

@@ -1,14 +1,14 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, History, Pencil, RefreshCw, Search } from 'lucide-react';
 import { getProductMeasureWorklist, saveMeasurePlanning } from '@/actions/measurePlanning';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useVerificationT } from '@/i18n/verification';
 import {
-  addCalendarDays, localDateKey, matchingWorkFilters, measureCanvasHref, measureStatuses, measureWorkFilters,
-  type MeasurePlanning, type MeasurePlanningState, type MeasureWorkFilter, type MeasureWorkItem,
+  addCalendarDays, localDateKey, matchingWorkFilters, measureCanvasHref, measureStatuses, measureTargetKey, measureWorkFilters,
+  type MeasurePlanning, type MeasurePlanningState, type MeasureTarget, type MeasureWorkFilter, type MeasureWorkItem,
 } from '@/utils/measurePlanning';
 import { cn } from '@/utils/cn';
 import { MeasurePlanForm } from './MeasurePlanForm';
@@ -22,7 +22,7 @@ const statusClass: Record<MeasurePlanning['status'], string> = {
   open: 'bg-red-50 text-red-700', 'in-progress': 'bg-amber-50 text-amber-800',
   mitigated: 'bg-green-50 text-green-800', 'risk-accepted': 'bg-orange-50 text-orange-800',
 };
-const rowKey = (row: MeasureWorkItem) => JSON.stringify([row.diagramId, row.componentId, row.measureId]);
+const rowKey = measureTargetKey;
 
 function updatePlan(item: MeasureWorkItem, plan: MeasurePlanningState): MeasureWorkItem {
   const verification = plan.riskAccepted ? 'not-applicable'
@@ -30,10 +30,11 @@ function updatePlan(item: MeasureWorkItem, plan: MeasurePlanningState): MeasureW
   return { ...item, plan, verification };
 }
 
-export function ProductMeasuresPanel({ projectId, projectName, initialFilter }: {
+export function ProductMeasuresPanel({ projectId, projectName, initialFilter, target }: {
   projectId: string;
   projectName: string;
   initialFilter: MeasureWorkFilter;
+  target: MeasureTarget | null;
 }) {
   const { t, language } = useMeasurePlanningT();
   const vt = useVerificationT();
@@ -47,7 +48,9 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter }: 
   const [editing, setEditing] = useState<string | null>(null);
   const [historyItem, setHistoryItem] = useState<MeasureWorkItem | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState<number | null>(null);
+  const linkedRow = useRef<HTMLTableRowElement>(null);
+  const didFocus = useRef(false);
 
   useEffect(() => {
     let ignore = false;
@@ -80,9 +83,19 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter }: 
   const filtered = entries.filter(({ item, filters }) => filters.includes(filter) &&
     (!status || (item.plan.riskAccepted ? 'risk-accepted' : item.plan.status) === status) &&
     [item.title, item.diagramName, item.componentLabel, item.plan.owner].some((value) => value.toLocaleLowerCase().includes(search)));
-  const shownPage = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
+  const linkedKey = target ? rowKey(target) : null;
+  const linkedIndex = linkedKey ? filtered.findIndex(({ item }) => rowKey(item) === linkedKey) : -1;
+  const initialPage = linkedIndex < 0 ? 0 : Math.floor(linkedIndex / pageSize);
+  const shownPage = Math.min(page ?? initialPage, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
   const start = shownPage * pageSize;
   const rows = filtered.slice(start, start + pageSize);
+
+  useEffect(() => {
+    if (didFocus.current || !linkedRow.current) return;
+    didFocus.current = true;
+    linkedRow.current.focus({ preventScroll: true });
+    linkedRow.current.scrollIntoView({ block: 'nearest' });
+  }, [loading, linkedIndex, shownPage]);
 
   async function save(item: MeasureWorkItem, expected: string, planning: MeasurePlanning) {
     if (!worklist?.canEdit) return;
@@ -133,6 +146,9 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter }: 
       {!loading && !loadError && !worklist && <p className="text-sm text-[#6b6460]">{t.inactive}</p>}
       {feedback && <p role={feedback.error ? 'alert' : 'status'} className={cn('text-sm', feedback.error ? 'text-red-700' : 'text-green-800')}>{feedback.text}</p>}
       {!loading && worklist && <>
+        {linkedKey && linkedIndex < 0 && <p role="status" className="text-sm text-[#6b6460]">
+          {entries.some(({ item }) => rowKey(item) === linkedKey) ? t.linkedFiltered : t.linkedMissing}
+        </p>}
         {entries.length > 0 && <div>
           <div className="mb-1 text-xs text-[#6b6460]">{t.resolved(resolved, entries.length)}</div>
           <div className="h-1.5 overflow-hidden rounded-full bg-[#eeeae4]" aria-hidden="true">
@@ -175,10 +191,13 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter }: 
             <tbody className="divide-y divide-[#eeeae4]">
               {rows.map(({ item, filters }) => {
                 const key = rowKey(item);
+                const linked = key === linkedKey;
                 const planStatus = item.plan.riskAccepted ? 'risk-accepted' : item.plan.status;
                 return (
                   <Fragment key={key}>
-                    <tr className="hover:bg-[#faf9f7]">
+                    <tr ref={linked ? linkedRow : undefined} tabIndex={linked ? -1 : undefined}
+                      aria-current={linked ? true : undefined}
+                      className={cn('hover:bg-[#faf9f7]', linked && 'bg-indigo-50 hover:bg-indigo-50')}>
                       <th scope="row" className="px-3 py-2.5 font-medium">{item.title}</th>
                       <td className="px-3 py-2.5">{item.componentLabel}<span className="block text-xs text-[#6b6460]">{item.diagramName}</span></td>
                       <td className="px-3 py-2.5">{item.plan.owner || t.unassigned}</td>

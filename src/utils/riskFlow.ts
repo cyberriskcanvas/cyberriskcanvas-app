@@ -22,8 +22,8 @@ export function flowStep(threat: Threat, risk: Risk | null, measures: Measure[])
   return 'done';
 }
 
-/** One card per threat, the ones that need a person first, then by risk level. Risks whose threat is gone are returned separately. */
-export function buildFlow(threats: Threat[], risks: Risk[], measures: Measure[]): { cards: FlowCard[]; orphanRisks: Risk[] } {
+/** One card per threat, the ones that need a person first, then by risk level. */
+export function buildFlow(threats: Threat[], risks: Risk[], measures: Measure[]): { cards: FlowCard[]; ungroupedRisks: Risk[] } {
   const cards = threats.map((threat): FlowCard => {
     const risk = risks.find((r) => r.threatId === threat.id) ?? null;
     const own = risk ? measures.filter((m) => m.riskId === risk.id) : [];
@@ -32,5 +32,7 @@ export function buildFlow(threats: Threat[], risks: Risk[], measures: Measure[])
   cards.sort((a, b) =>
     STEP_ORDER.indexOf(a.step) - STEP_ORDER.indexOf(b.step) ||
     LEVEL_ORDER.indexOf(a.risk?.level ?? 'negligible') - LEVEL_ORDER.indexOf(b.risk?.level ?? 'negligible'));
-  return { cards, orphanRisks: risks.filter((r) => !threats.some((t) => t.id === r.threatId)) };
+  // Keep risks from imports visible even when several share a threat card.
+  const groupedIds = new Set(cards.map(({ risk }) => risk?.id));
+  return { cards, ungroupedRisks: risks.filter((risk) => !groupedIds.has(risk.id)) };
 }

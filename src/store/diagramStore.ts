@@ -15,6 +15,8 @@ interface DiagramStore {
   isDetailPanelOpen: boolean;
   /** One-shot request for the detail panel to open a specific tab (set by the task view). */
   detailTab: string | null;
+  focusedMeasureId: string | null;
+  pendingMeasureEdit: symbol | null;
 
   setDiagramId: (id: string) => void;
   setNodes: (nodes: DiagramNode[]) => void;
@@ -23,7 +25,7 @@ interface DiagramStore {
   onNodesChange: (changes: NodeChange<DiagramNode>[]) => void;
   onEdgesChange: (changes: EdgeChange<DiagramEdge>[]) => void;
   addNode: (node: DiagramNode) => void;
-  updateNodeData: (id: string, data: Partial<NodeData>) => void;
+  updateNodeData: (id: string, data: Partial<NodeData>, options?: { measureEdit?: boolean }) => void;
   replaceRisk: (componentId: string, risk: Risk) => void;
   setMeasureLinks: (componentId: string, measureId: string, testIds: string[], requirementIds: string[]) => void;
   setMeasurePlan: (componentId: string, measureId: string, plan: MeasurePlanningState) => void;
@@ -45,7 +47,7 @@ interface DiagramStore {
   selectNode: (id: string | null) => void;
   selectEdge: (id: string | null) => void;
   closeDetailPanel: () => void;
-  openNodeTab: (id: string, tab: string) => void;
+  openNodeTab: (id: string, tab: string, measureId?: string | null) => void;
   clearDetailTab: () => void;
 }
 
@@ -58,10 +60,14 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
   cursors: new Map(),
   selectedNodeId: null,
   detailTab: null,
+  focusedMeasureId: null,
+  pendingMeasureEdit: null,
   selectedEdgeId: null,
   isDetailPanelOpen: false,
 
-  setDiagramId: (id) => set({ diagramId: id }),
+  setDiagramId: (id) => set((state) => state.diagramId === id ? state : {
+    diagramId: id, focusedMeasureId: null, pendingMeasureEdit: null,
+  }),
   setNodes: (nodes) => set({ nodes }),
   setEdges: (edges) => set({ edges }),
   setViewport: (viewport) => set({ viewport }),
@@ -78,9 +84,10 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
 
   addNode: (node) => set((state) => ({ nodes: [...state.nodes, node] })),
 
-  updateNodeData: (id, data) =>
+  updateNodeData: (id, data, { measureEdit = false } = {}) =>
     set((state) => ({
       nodes: state.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...data } } : n)),
+      pendingMeasureEdit: measureEdit ? Symbol() : state.pendingMeasureEdit,
     })),
 
   replaceRisk: (componentId, risk) =>
@@ -233,9 +240,11 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
       return { cursors: next };
     }),
 
-  selectNode: (id) => set({ selectedNodeId: id, selectedEdgeId: null, isDetailPanelOpen: id !== null }),
-  selectEdge: (id) => set({ selectedEdgeId: id, selectedNodeId: null, isDetailPanelOpen: id !== null }),
-  openNodeTab: (id, tab) => set({ selectedNodeId: id, selectedEdgeId: null, isDetailPanelOpen: true, detailTab: tab }),
+  selectNode: (id) => set({ selectedNodeId: id, selectedEdgeId: null, isDetailPanelOpen: id !== null, focusedMeasureId: null }),
+  selectEdge: (id) => set({ selectedEdgeId: id, selectedNodeId: null, isDetailPanelOpen: id !== null, focusedMeasureId: null }),
+  openNodeTab: (id, tab, measureId = null) => set({
+    selectedNodeId: id, selectedEdgeId: null, isDetailPanelOpen: true, detailTab: tab, focusedMeasureId: measureId,
+  }),
   clearDetailTab: () => set({ detailTab: null }),
-  closeDetailPanel: () => set({ isDetailPanelOpen: false, selectedNodeId: null, selectedEdgeId: null }),
+  closeDetailPanel: () => set({ isDetailPanelOpen: false, selectedNodeId: null, selectedEdgeId: null, focusedMeasureId: null }),
 }));

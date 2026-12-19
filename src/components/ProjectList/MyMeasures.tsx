@@ -8,7 +8,7 @@ import { MeasureCsvButton } from '@/components/Dashboard/MeasureCsvButton';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useVerificationT } from '@/i18n/verification';
 import { cn } from '@/utils/cn';
-import { addCalendarDays, localDateKey, measureCanvasHref, measureDueFilter, type PersonalMeasure } from '@/utils/measurePlanning';
+import { addCalendarDays, localDateKey, measureCanvasHref, measureDueFilter, measureWorklistHref, type PersonalMeasure } from '@/utils/measurePlanning';
 
 const filters = ['all', 'overdue', 'dueSoon', 'verification'] as const;
 const pageSize = 15;
@@ -100,7 +100,7 @@ function MyMeasureList() {
                   {item.title} <ArrowUpRight size={13} className="shrink-0" />
                 </Link>
                 <div className="break-words text-xs text-[#6b6460]">
-                  <Link href={`/diagram/${encodeURIComponent(item.diagramId)}/dashboard?tab=measures&filter=mine`}
+                  <Link href={measureWorklistHref(item, 'mine')}
                     aria-label={t.personal.openProduct(item.projectName)} className="font-medium text-indigo-700 hover:underline">
                     {item.projectName}
                   </Link>

@@ -1,9 +1,14 @@
-import { useState, useRef, useTransition } from 'react';
+import { useEffect, useState, useRef, useTransition } from 'react';
+import NextLink from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Plus, Trash2, CheckSquare, Calendar, User, Pencil, X, Link, AlertTriangle, BookOpen, ChevronDown, Paperclip, Download, FileText } from 'lucide-react';
 import { useDiagramStore } from '@/store/diagramStore';
 import { useProjectStore } from '@/store/projectStore';
 import type { NodeData, Measure, Risk } from '@/types';
 import { useT } from '@/hooks/useT';
+import { useMeasurePlanningT } from '@/i18n/measurePlanning';
+import { measureWorklistHref } from '@/utils/measurePlanning';
+import { saveCanvasDiagram } from '@/services/saveCanvasDiagram';
 import { cn } from '@/utils/cn';
 import { MEASURE_TEMPLATES, CATEGORY_LABELS, IEC_CATEGORIES, type MeasureTemplate } from '@/data/measureTemplates';
 
@@ -56,12 +61,26 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
   const scoped = scopedRiskId !== undefined;
   const { updateNodeData } = useDiagramStore();
   const diagramId = useDiagramStore((s) => s.diagramId);
+  const focusedMeasureId = useDiagramStore((s) => s.selectedNodeId === nodeId ? s.focusedMeasureId : null);
   const projectId = useProjectStore((s) => s.projectId);
   const allMeasures = (data.measures ?? []) as Measure[];
   const risks = (data.risks ?? []) as Risk[];
   const inScope = (m: Measure) => !scoped || (scopedRiskId === null ? !m.riskId || !risks.some((r) => r.id === m.riskId) : m.riskId === scopedRiskId);
   const measures = allMeasures.filter(inScope);
   const t = useT();
+  const { t: measureT } = useMeasurePlanningT();
+  const router = useRouter();
+  const linkedCard = useRef<HTMLDivElement>(null);
+  const linkedMeasure = measures.find((measure) => measure.id === focusedMeasureId)?.id;
+  const openingWorklist = useRef(false);
+  const [leavingFor, setLeavingFor] = useState<string | null>(null);
+  const [worklistError, setWorklistError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!linkedMeasure) return;
+    linkedCard.current?.focus({ preventScroll: true });
+    linkedCard.current?.scrollIntoView({ block: 'nearest' });
+  }, [linkedMeasure]);
 
   const STATUS_CONFIG: Record<Measure['status'], { label: string; color: string; dot: string }> = {
     open: { label: t.measures.statusOpen, ...STATUS_STYLE.open },
@@ -94,7 +113,30 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
   const [, startTransition] = useTransition();
 
   // a scoped tab only sees its own measures: write them back next to the others
-  const save = (updated: Measure[]) => updateNodeData(nodeId, { measures: scoped ? [...allMeasures.filter((m) => !inScope(m)), ...updated] : updated });
+  const save = (updated: Measure[]) => updateNodeData(
+    nodeId, { measures: scoped ? [...allMeasures.filter((m) => !inScope(m)), ...updated] : updated }, { measureEdit: true },
+  );
+
+  function hasPendingMeasureEdit(id: string) {
+    const state = useDiagramStore.getState();
+    return state.diagramId === id && state.pendingMeasureEdit !== null;
+  }
+
+  async function saveAndOpenWorklist(id: string, measureId: string, href: string) {
+    if (openingWorklist.current) return;
+    openingWorklist.current = true;
+    setLeavingFor(measureId);
+    setWorklistError(null);
+    try {
+      while (hasPendingMeasureEdit(id)) await saveCanvasDiagram(id);
+      if (useDiagramStore.getState().diagramId === id) router.push(href);
+    } catch {
+      setWorklistError(measureId);
+    } finally {
+      openingWorklist.current = false;
+      setLeavingFor(null);
+    }
+  }
 
   const resetForm = () => {
     setEditingId(null);
@@ -279,8 +321,13 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
             const linkedRisk = risks.find((r) => r.id === m.riskId);
             const evidenceFiles = m.evidenceFiles ?? [];
             const isUploading = uploadingFor === m.id;
+            const linked = m.id === linkedMeasure;
+            const worklistHref = diagramId ? measureWorklistHref({ diagramId, componentId: nodeId, measureId: m.id }) : null;
             return (
-              <div key={m.id} className={cn('rounded-lg border bg-white p-3', editingId === m.id ? 'border-indigo-400' : 'border-[#e5e1d8]')}>
+              <div key={m.id} ref={linked ? linkedCard : undefined} tabIndex={linked ? -1 : undefined}
+                aria-current={linked ? true : undefined}
+                className={cn('rounded-lg border bg-white p-3', linked || editingId === m.id ? 'border-indigo-400' : 'border-[#e5e1d8]',
+                  linked && 'ring-2 ring-indigo-200')}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -357,6 +404,17 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
                       {m.owner && <span className="flex items-center gap-1"><User size={10} />{m.owner}</span>}
                       {m.dueDate && <span className="flex items-center gap-1"><Calendar size={10} />{m.dueDate}</span>}
                     </div>
+                    {diagramId && worklistHref && <NextLink href={worklistHref} prefetch={false}
+                      aria-busy={leavingFor === m.id}
+                      onNavigate={(event) => {
+                        if (!openingWorklist.current && !hasPendingMeasureEdit(diagramId)) return;
+                        event.preventDefault();
+                        void saveAndOpenWorklist(diagramId, m.id, worklistHref);
+                      }}
+                      className="mt-1 inline-block text-xs font-medium text-indigo-700 hover:underline">
+                      {leavingFor === m.id ? measureT.saving : measureT.openWorklist}
+                    </NextLink>}
+                    {worklistError === m.id && <p role="alert" className="mt-1 text-xs text-red-700">{measureT.worklistSaveFailed}</p>}
 
                     {!readOnly && (
                       <div className="mt-2 flex flex-wrap gap-1">

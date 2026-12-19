@@ -10,7 +10,7 @@ import type { IEC62443Mapping, NodeData } from '@/types';
 import { cn } from '@/utils/cn';
 import { useDiagramStore } from '@/store/diagramStore';
 import { useProjectStore, selectIsLocked } from '@/store/projectStore';
-import { saveDiagram } from '@/actions/diagrams';
+import { saveCanvasDiagram } from '@/services/saveCanvasDiagram';
 import { importFromDrawio } from '@/utils/drawioImport';
 import { CanvasImportDialog } from './CanvasImportDialog';
 import type { CollabUser } from '@/types';
@@ -169,7 +169,7 @@ export function Toolbar({
   onFreezeBaseline,
   onBranchProject,
 }: ToolbarProps) {
-  const { nodes, edges, viewport, collaborators, setNodes, setEdges } = useDiagramStore();
+  const { nodes, collaborators, setNodes, setEdges } = useDiagramStore();
   const isLocked = useProjectStore(selectIsLocked);
   const { lang, toggleLang } = useLanguageStore();
   const t = useT();
@@ -227,7 +227,7 @@ export function Toolbar({
   const handleSave = async () => {
     setSaving(true);
     try {
-      await saveDiagram(diagramId, { nodes, edges, viewport }, { canvasAutosave: true });
+      await saveCanvasDiagram(diagramId);
     } catch (e) {
       console.error('Save failed', e);
     } finally {

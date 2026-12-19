@@ -25,7 +25,7 @@ import { CursorOverlay } from '../Collaboration/CursorOverlay';
 import { ContextMenu } from './ContextMenu';
 import { useDiagramStore } from '@/store/diagramStore';
 import { useCollaboration } from '@/hooks/useCollaboration';
-import { saveDiagram } from '@/actions/diagrams';
+import { saveCanvasDiagram } from '@/services/saveCanvasDiagram';
 import type { DiagramNode, DiagramEdge, DragData, HardwareNodeData, SoftwareNodeData, BoundaryNodeData, NoteNodeData } from '@/types';
 import type { AttackPath } from '@/utils/attackPaths';
 import { detectEdgeProtocol } from '@/utils/detectEdgeProtocol';
@@ -161,9 +161,8 @@ export function DiagramCanvas({ diagramId, highlightedPath }: DiagramCanvasProps
   const scheduleSave = useCallback(() => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
-      const { diagramId: currentId, nodes: n, edges: e, viewport: vp } = useDiagramStore.getState();
-      if (currentId !== diagramId) return;
-      saveDiagram(diagramId, { nodes: n, edges: e, viewport: vp }, { canvasAutosave: true })
+      if (useDiagramStore.getState().diagramId !== diagramId) return;
+      saveCanvasDiagram(diagramId)
         .then(() => setSaveError(null))
         .catch((err: unknown) => {
           const msg = err instanceof Error ? err.message : 'Save failed';

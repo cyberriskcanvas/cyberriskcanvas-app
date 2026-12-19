@@ -7,11 +7,12 @@ import { getActiveVersion } from '@/actions/baselines';
 import { getProjectNotes, getIec62443, getOperatingProfile } from '@/actions/projects';
 import DiagramEditorClient from '@/components/DiagramEditor/DiagramEditorClient';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
+import { readMeasureTarget } from '@/utils/measurePlanning';
 import type { DiagramNode } from '@/types';
 
 interface Props {
   params: Promise<{ diagramId: string }>;
-  searchParams: Promise<{ component?: string | string[]; tab?: string | string[]; view?: string | string[] }>;
+  searchParams: Promise<{ component?: string | string[]; tab?: string | string[]; view?: string | string[]; measure?: string | string[] }>;
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -34,6 +35,8 @@ export default async function DiagramEditorPage({ params, searchParams }: Props)
   const nodes = diagram.nodes as DiagramNode[];
   const initialComponentId = typeof search.component === 'string' &&
     nodes.some((node) => node.id === search.component && node.type !== 'note') ? search.component : null;
+  const initialMeasureId = search.view === 'measures'
+    ? readMeasureTarget(diagramId, initialComponentId, search.measure)?.measureId ?? null : null;
   const [activeVersion, projectNotes, iec62443, operatingProfile, canEdit] = await Promise.all([
     getActiveVersion(diagram.projectId),
     getProjectNotes(diagram.projectId),
@@ -50,6 +53,7 @@ export default async function DiagramEditorPage({ params, searchParams }: Props)
       initialRequirements={readSecurityRequirements(activeVersion?.securityRequirements)}
       initialComponentId={initialComponentId}
       initialComponentTab={search.view === 'measures' ? 'measures' : 'overview'}
+      initialMeasureId={initialMeasureId}
       initialOperations={search.tab === 'operations'}
       diagram={{
         id: diagram.id,

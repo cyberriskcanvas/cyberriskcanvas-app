@@ -30,6 +30,7 @@ export type PersonalMeasure = Omit<MeasureWorkItem, 'plan' | 'verificationWhenMi
   dueDate: MeasurePlanning['dueDate'];
   status: MeasurePlanning['status'];
 };
+export type MeasureTarget = Pick<MeasureWorkItem, 'diagramId' | 'componentId' | 'measureId'>;
 
 function isStatus(value: unknown): value is Measure['status'] {
   return measureStatuses.some((status) => value === status);
@@ -111,8 +112,25 @@ export function measureDueFilter(dueDate: string | null, today: string, upcoming
   return dueDate <= upcoming ? 'dueSoon' : null;
 }
 
-export function measureCanvasHref({ diagramId, componentId }: Pick<MeasureWorkItem, 'diagramId' | 'componentId'>) {
-  return `/diagram/${encodeURIComponent(diagramId)}?component=${encodeURIComponent(componentId)}&view=measures`;
+export function readMeasureTarget(diagramId: string, componentId: unknown, measureId: unknown): MeasureTarget | null {
+  if (typeof componentId !== 'string' || typeof measureId !== 'string' ||
+      !componentId || !measureId || componentId.length > 200 || measureId.length > 200) return null;
+  return { diagramId, componentId, measureId };
+}
+
+export function measureTargetKey({ diagramId, componentId, measureId }: MeasureTarget) {
+  return JSON.stringify([diagramId, componentId, measureId]);
+}
+
+export function measureCanvasHref({ diagramId, componentId, measureId }: MeasureTarget) {
+  const query = new URLSearchParams({ component: componentId, view: 'measures', measure: measureId });
+  return `/diagram/${encodeURIComponent(diagramId)}?${query}`;
+}
+
+export function measureWorklistHref({ diagramId, componentId, measureId }: MeasureTarget, filter?: MeasureWorkFilter) {
+  const query = new URLSearchParams({ tab: 'measures', component: componentId, measure: measureId });
+  if (filter) query.set('filter', filter);
+  return `/diagram/${encodeURIComponent(diagramId)}/dashboard?${query}`;
 }
 
 export function matchingWorkFilters(item: MeasureWorkItem, userId: string, today: string, upcoming: string): MeasureWorkFilter[] {

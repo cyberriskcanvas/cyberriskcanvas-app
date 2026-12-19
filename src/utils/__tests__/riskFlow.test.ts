@@ -27,10 +27,10 @@ describe('buildFlow', () => {
     const { cards } = buildFlow(threats, risks, [measure('m', 'r1', 'mitigated')]);
     expect(cards.map((c) => c.threat.id)).toEqual(['draft', 'rate', 'measureHigh', 'measureLow', 'done']);
   });
-  it('returns risks without a threat separately', () => {
-    const { cards, orphanRisks } = buildFlow([threat('a')], [risk('r1', 'a'), risk('r2', 'gone')], []);
+  it('returns risks without a card separately, including extra risks imported for the same threat', () => {
+    const { cards, ungroupedRisks } = buildFlow([threat('a')], [risk('r1', 'a'), risk('r2', 'gone'), risk('r3', 'a')], []);
     expect(cards).toHaveLength(1);
-    expect(orphanRisks.map((r) => r.id)).toEqual(['r2']);
+    expect(ungroupedRisks.map((r) => r.id)).toEqual(['r2', 'r3']);
   });
   it('gives a card only the measures of its risk', () => {
     const { cards } = buildFlow([threat('a')], [risk('r1', 'a')], [measure('m1', 'r1'), measure('m2', 'other')]);

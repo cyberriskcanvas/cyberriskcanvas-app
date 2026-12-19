@@ -3,7 +3,7 @@
 import { Download } from 'lucide-react';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useVerificationT } from '@/i18n/verification';
-import { formatMeasureCsv } from '@/utils/measureCsv';
+import { formatMeasureCsv, measureCsvLabels } from '@/utils/measureCsv';
 import { measureExportFilename, type MeasureExportRow } from '@/utils/measureExport';
 import { localDateKey } from '@/utils/measurePlanning';
 
@@ -18,11 +18,7 @@ export function MeasureCsvButton({ count, getRows, product, disabled, className 
   const verification = useVerificationT();
 
   function download() {
-    const csv = formatMeasureCsv(getRows(), {
-      product: t.csv.product, version: t.csv.version, diagram: t.csv.diagram,
-      component: t.component, measure: t.measure, owner: t.owner, dueDate: t.dueDate, status: t.status,
-      verification: verification.title, statuses: t.statuses, verificationStatuses: verification.statuses,
-    }, language);
+    const csv = formatMeasureCsv(getRows(), measureCsvLabels(t, verification), language);
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;

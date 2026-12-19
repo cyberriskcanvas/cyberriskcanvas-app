@@ -16,7 +16,7 @@ export function measureExportFilename(
   language: Lang,
   day: string,
   product?: { name: string; versionNumber: number; frozen?: boolean },
-  format: 'csv' | 'pdf' = 'csv',
+  format: 'csv' | 'pdf' | 'zip' = 'csv',
 ) {
   if (!product) return `${language === 'de' ? 'meine-massnahmen' : 'my-measures'}-${day}.${format}`;
   const slug = product.name.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 72);

@@ -12,10 +12,12 @@ import {
 } from '@/utils/measurePlanning';
 import { cn } from '@/utils/cn';
 import { measureExportRow } from '@/utils/measureExport';
+import type { MeasureReleaseBundleRow } from '@/utils/measureReleaseBundle';
 import { measureVerificationStatus } from '@/utils/measureVerification';
 import { MeasurePlanForm } from './MeasurePlanForm';
 import { MeasureCsvButton } from './MeasureCsvButton';
 import { MeasureHistoryDialog } from './MeasureHistoryDialog';
+import { MeasureReleaseBundleButton } from './MeasureReleaseBundleButton';
 import { MeasureReleasePdfButton } from './MeasureReleasePdfButton';
 import { MeasureVerificationDialog } from './MeasureVerificationDialog';
 
@@ -109,6 +111,18 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
   const shownPage = Math.min(page ?? initialPage, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
   const start = shownPage * pageSize;
   const rows = filtered.slice(start, start + pageSize);
+  const release = worklist && frozen && !worklist.snapshotsMissing && worklist.version.id === versionId ? {
+    projectName, number: worklist.version.number, label: worklist.version.label,
+    frozenAt: worklist.version.frozenAt, diagramNamesMissing: worklist.diagramNamesMissing,
+  } : null;
+
+  function getReleaseRows(): MeasureReleaseBundleRow[] {
+    if (!release) return [];
+    return entries.map(({ item }) => ({
+      ...measureExportRow(item, projectName, release.number), tests: item.verificationTests,
+      diagramId: item.diagramId, componentId: item.componentId, measureId: item.measureId, evidenceFiles: item.evidenceFiles,
+    }));
+  }
 
   useEffect(() => {
     if (didFocus.current || !linkedRow.current) return;
@@ -173,17 +187,11 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
             product={{ name: projectName, versionNumber: worklist.version.number, frozen }}
             getRows={() => filtered.map(({ item }) => measureExportRow(item, projectName, worklist.version.number))}
           />}
-          {worklist && frozen && !worklist.snapshotsMissing && worklist.version.id === versionId && (
-            <MeasureReleasePdfButton key={worklist.version.id} className={buttonClass} disabled={loading}
-              release={{
-                projectName, number: worklist.version.number, label: worklist.version.label,
-                frozenAt: worklist.version.frozenAt, diagramNamesMissing: worklist.diagramNamesMissing,
-              }}
-              getRows={() => entries.map(({ item }) => ({
-                ...measureExportRow(item, projectName, worklist.version.number), tests: item.verificationTests,
-              }))}
-            />
-          )}
+          {release && <Fragment key={`${projectId}:${versionId}`}>
+            <MeasureReleasePdfButton className={buttonClass} disabled={loading} release={release} getRows={getReleaseRows} />
+            <MeasureReleaseBundleButton className={buttonClass} disabled={loading} release={release}
+              projectId={projectId} versionId={versionId} getRows={getReleaseRows} />
+          </Fragment>}
           <button type="button" onClick={() => setRefresh((value) => value + 1)} disabled={loading || editing !== null} className={buttonClass}>
             <RefreshCw size={14} /> {t.reload}
           </button>

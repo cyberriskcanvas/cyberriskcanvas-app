@@ -77,10 +77,18 @@ export function pdfDocument(content: Content, extra: Partial<TDocumentDefinition
 }
 
 /** pdfmake and its fonts (about 1 MB) load only when a PDF is made. */
-export async function downloadPdf(definition: TDocumentDefinitions, filename: string): Promise<void> {
+async function createPdfDocument(definition: TDocumentDefinitions) {
   const [pdfModule, fontModule] = await Promise.all([import('pdfmake/build/pdfmake'), import('pdfmake/build/vfs_fonts')]);
   const pdfMake = (pdfModule as unknown as { default?: typeof pdfModule }).default ?? pdfModule;
   const vfs = (fontModule as unknown as { default?: Record<string, string> }).default ?? (fontModule as unknown as Record<string, string>);
   pdfMake.addVirtualFileSystem(vfs);
-  await pdfMake.createPdf(definition).download(filename);
+  return pdfMake.createPdf(definition);
+}
+
+export async function downloadPdf(definition: TDocumentDefinitions, filename: string): Promise<void> {
+  await (await createPdfDocument(definition)).download(filename);
+}
+
+export async function renderPdfBytes(definition: TDocumentDefinitions): Promise<Uint8Array> {
+  return (await createPdfDocument(definition)).getBuffer();
 }

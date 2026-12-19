@@ -1,7 +1,7 @@
 import type { Measure } from '@/types';
 
-export type MeasureEvidenceFile = { id: string; name: string; available: boolean };
-export type EvidenceRecord = { id: string; name: string; diagramId: string; measureId: string; removedAt: Date | null };
+export type MeasureEvidenceFile = { id: string; name: string; available: boolean; size: number | null };
+export type EvidenceRecord = { id: string; name: string; size: number; diagramId: string; measureId: string; removedAt: Date | null };
 
 export function measureEvidenceFiles(
   measure: Pick<Measure, 'id' | 'evidenceFiles'>,
@@ -16,7 +16,7 @@ export function measureEvidenceFiles(
     const record = records.get(id);
     const matches = record?.diagramId === diagramId && record.measureId === measure.id;
     if (!frozen && matches && record.removedAt) return [];
-    return [{ id, name: !frozen && matches ? record.name : name, available: matches }];
+    return [{ id, name: !frozen && matches ? record.name : name, available: matches, size: matches ? record.size : null }];
   });
 }
 

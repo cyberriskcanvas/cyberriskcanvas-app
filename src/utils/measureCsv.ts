@@ -1,4 +1,6 @@
 import type { Lang } from '@/store/languageStore';
+import type { useMeasurePlanningT } from '@/i18n/measurePlanning';
+import type { useVerificationT } from '@/i18n/verification';
 import type { MeasureExportRow } from './measureExport';
 import type { VerificationStatus } from './measureVerification';
 
@@ -15,6 +17,14 @@ type Labels = {
   statuses: Record<MeasureExportRow['status'], string>;
   verificationStatuses: Record<VerificationStatus, string>;
 };
+
+export function measureCsvLabels(t: ReturnType<typeof useMeasurePlanningT>['t'], verification: ReturnType<typeof useVerificationT>): Labels {
+  return {
+    product: t.csv.product, version: t.csv.version, diagram: t.csv.diagram,
+    component: t.component, measure: t.measure, owner: t.owner, dueDate: t.dueDate, status: t.status,
+    verification: verification.title, statuses: t.statuses, verificationStatuses: verification.statuses,
+  };
+}
 
 function csvCell(value: string) {
   // Spreadsheet clients can interpret quoted cells as formulas. Keep those values as text.

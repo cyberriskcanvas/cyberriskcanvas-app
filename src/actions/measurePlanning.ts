@@ -115,7 +115,7 @@ export async function getProductMeasureWorklist(projectId: string, versionId?: s
       : hasLinkedCiTests(entries) ? readCiTestRuns(projectId, selected.id) : [],
     ids.length ? prisma.measureEvidence.findMany({
       where: { id: { in: ids }, projectId },
-      select: { id: true, name: true, diagramId: true, measureId: true, removedAt: true },
+      select: { id: true, name: true, size: true, diagramId: true, measureId: true, removedAt: true },
     }) : [],
   ]);
   const records = new Map(files.map((file) => [file.id, file]));

@@ -45,6 +45,7 @@ See [cyberriskcanvas.com](https://cyberriskcanvas.com) for the EU CRA / IEC 6244
 - Download the measures PDF appendix for a release to include its complete measure snapshot, with implementation and verification status, in the security dossier.
 - Open the verification details of a measure to see the linked security tests, their result sources and individual outcomes. The release PDF appendix includes those test records.
 - Download attached evidence from a measure's details. Removing a file from the working version keeps it available in releases that already reference it.
+- Download a release's evidence ZIP with the PDF appendix, the complete measures CSV, and the archived evidence files. The manifest maps the files to measures and lists unavailable attachments.
 - **BSI TR-03183-1 Asset Catalog** - pre-defined data, functional, and security protection assets with baseline C/I/A ratings
 - **BSI Annex D Environment Calculator** - objective likelihood formula based on interface, access, and user capability
 - **BSI TR-03185 SDL Checklists** - developer checklists for proprietary software (`PROD.*`), open source (`OSS.*`), and AI governance (`AI.*`)

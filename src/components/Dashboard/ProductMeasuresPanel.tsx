@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, Pencil, RefreshCw, Search } from 'lucide-react';
+import { ArrowUpRight, History, Pencil, RefreshCw, Search } from 'lucide-react';
 import { getProductMeasureWorklist, saveMeasurePlanning } from '@/actions/measurePlanning';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useVerificationT } from '@/i18n/verification';
@@ -13,6 +13,7 @@ import {
 import { cn } from '@/utils/cn';
 import { MeasurePlanForm } from './MeasurePlanForm';
 import { MeasureCsvButton } from './MeasureCsvButton';
+import { MeasureHistoryDialog } from './MeasureHistoryDialog';
 
 type Worklist = Awaited<ReturnType<typeof getProductMeasureWorklist>>;
 const pageSize = 25;
@@ -44,6 +45,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter }: 
   const [filter, setFilter] = useState(initialFilter);
   const [status, setStatus] = useState<MeasurePlanning['status'] | ''>('');
   const [editing, setEditing] = useState<string | null>(null);
+  const [historyItem, setHistoryItem] = useState<MeasureWorkItem | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const [page, setPage] = useState(0);
 
@@ -167,7 +169,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter }: 
             <thead className="bg-[#f4f1ec] text-xs text-[#6b6460]">
               <tr>{[t.measure, t.component, t.owner, t.dueDate, t.status, vt.title]
                 .map((label) => <th key={label} scope="col" className="whitespace-nowrap px-3 py-2.5">{label}</th>)}
-                <th scope="col" className="sr-only">{t.edit}</th>
+                <th scope="col" className="sr-only">{t.actions}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eeeae4]">
@@ -195,6 +197,10 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter }: 
                             className="inline-flex items-center gap-1 font-medium text-indigo-700 hover:underline disabled:opacity-50">
                             <Pencil size={14} /> {t.edit}
                           </button>}
+                          <button type="button" disabled={editing !== null} onClick={() => setHistoryItem(item)}
+                            className="inline-flex items-center gap-1 font-medium text-indigo-700 hover:underline disabled:opacity-50">
+                            <History size={14} /> {t.history.open}
+                          </button>
                           <Link href={measureCanvasHref(item)}
                             className="inline-flex items-center gap-1 font-medium text-indigo-700 hover:underline">
                             {t.openCanvas} <ArrowUpRight size={14} />
@@ -221,6 +227,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter }: 
           <button type="button" disabled={start + rows.length >= filtered.length || editing !== null} onClick={() => setPage(shownPage + 1)} className={buttonClass}>{t.next}</button>
         </nav>}
       </>}
+      {historyItem && <MeasureHistoryDialog key={rowKey(historyItem)} item={historyItem} onClose={() => setHistoryItem(null)} />}
     </section>
   );
 }

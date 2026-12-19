@@ -39,6 +39,7 @@ See [cyberriskcanvas.com](https://cyberriskcanvas.com) for the EU CRA / IEC 6244
 - Plan and track measures across all product diagrams in Reports & exports. Filter by assignment, due date, status, or pending verification.
 - Open My measures on the product overview to find your assigned work across active product versions, with links to the canvas and the filtered product worklist.
 - Download either measure worklist as a CSV with the current filters applied across all pages. The file includes product versions, due dates, implementation status and verification status.
+- Open a measure's planning history in the product worklist to review changes to assignment, due date and implementation status across working versions.
 - **BSI TR-03183-1 Asset Catalog** - pre-defined data, functional, and security protection assets with baseline C/I/A ratings
 - **BSI Annex D Environment Calculator** - objective likelihood formula based on interface, access, and user capability
 - **BSI TR-03185 SDL Checklists** - developer checklists for proprietary software (`PROD.*`), open source (`OSS.*`), and AI governance (`AI.*`)

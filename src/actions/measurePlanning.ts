@@ -3,12 +3,12 @@
 import type { Server } from 'socket.io';
 import { assertProjectAccess, canWriteProject } from '@/lib/access';
 import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeComponentEdit';
-import { audit } from '@/lib/audit';
 import { requireSession } from '@/lib/auth';
 import { readCiTestRuns } from '@/lib/ciTestRuns';
 import { prisma } from '@/lib/db';
 import { readMeasureDiagrams } from '@/lib/releaseDiagrams';
 import { collectMeasureEntries, hasLinkedCiTests, measureWorkItems } from '@/utils/measureWorklist';
+import { compareMeasurePlans, measurePlanSnapshot, readMeasurePlanHistory, type MeasureHistoryCursor, type MeasureHistoryPage } from '@/utils/measureHistory';
 import { applyMeasurePlanning, isMyPendingMeasure, measurePlanningRevision, parseMeasurePlanning, readMeasurePlanning, type MeasurePlanningState, type PersonalMeasure } from '@/utils/measurePlanning';
 import type { Prisma } from '@/generated/prisma/client';
 import { visibleProjectIds } from './projects';
@@ -20,6 +20,70 @@ function assignableMember(projectId: string): Prisma.UserWhereInput {
       { memberships: { some: { team: { type: { not: 'review' }, projects: { some: { id: projectId } } } } } },
     ],
   };
+}
+
+function validId(id: unknown): id is string {
+  return typeof id === 'string' && id.length > 0 && id.length <= 200;
+}
+
+export async function getMeasurePlanningHistory(
+  target: { diagramId: string; componentId: string; measureId: string },
+  before: MeasureHistoryCursor | null = null,
+): Promise<MeasureHistoryPage> {
+  const { user } = await requireSession();
+  if (!target || ![target.diagramId, target.componentId, target.measureId].every(validId)) throw new Error('Invalid measure');
+  const diagram = await prisma.diagram.findUnique({
+    where: { id: target.diagramId, deletedAt: null }, select: { projectId: true },
+  });
+  if (!diagram) throw new Error('Diagram not found');
+  await assertProjectAccess(diagram.projectId, user.id);
+
+  let older: Prisma.AuditLogEntryWhereInput | undefined;
+  if (before !== null) {
+    if (!validId(before.id) || typeof before.createdAt !== 'string' || before.createdAt.length !== 24) {
+      throw new Error('Invalid history cursor');
+    }
+    const date = new Date(before.createdAt);
+    if (!Number.isFinite(date.getTime()) || date.toISOString() !== before.createdAt) throw new Error('Invalid history cursor');
+    older = { OR: [{ createdAt: { lt: date } }, { createdAt: date, id: { lt: before.id } }] };
+  }
+
+  const pageSize = 15;
+  const records = await prisma.auditLogEntry.findMany({
+    where: {
+      action: 'measure.plan', targetType: 'measure', targetId: target.measureId,
+      AND: [
+        { details: { path: ['projectId'], equals: diagram.projectId } },
+        { details: { path: ['diagramId'], equals: target.diagramId } },
+        { details: { path: ['componentId'], equals: target.componentId } },
+        ...(older ? [older] : []),
+      ],
+    },
+    select: { id: true, createdAt: true, actorId: true, details: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: pageSize + 1,
+  });
+  const page = records.slice(0, pageSize).map((record) => ({ ...record, details: record.details as Record<string, unknown> }));
+  const legacyIds = [...new Set(page.flatMap(({ actorId, details }) =>
+    [details.actorName ? null : actorId, typeof details.owner === 'string' ? null : details.ownerUserId].filter(validId)))];
+  const versionIds = [...new Set(page.map(({ details }) => details.versionId).filter(validId))];
+  const [members, versions] = await Promise.all([
+    legacyIds.length ? prisma.user.findMany({
+      where: { ...assignableMember(diagram.projectId), id: { in: legacyIds } }, select: { id: true, name: true },
+    }) : [],
+    versionIds.length ? prisma.projectVersion.findMany({
+      where: { projectId: diagram.projectId, id: { in: versionIds } }, select: { id: true, number: true },
+    }) : [],
+  ]);
+  const names = new Map(members.map(({ id, name }) => [id, name]));
+  const numbers = new Map(versions.map(({ id, number }) => [id, number]));
+  const entries = page.map(({ id, createdAt, actorId, details }) => ({
+    id, createdAt: createdAt.toISOString(),
+    actorName: typeof details.actorName === 'string' && details.actorName ? details.actorName : names.get(actorId ?? '') ?? null,
+    versionNumber: validId(details.versionId) ? numbers.get(details.versionId) ?? null : null,
+    ...readMeasurePlanHistory(details, validId(details.ownerUserId) ? names.get(details.ownerUserId) : undefined),
+  }));
+  const last = entries.at(-1);
+  return { entries, next: last && records.length > pageSize ? { id: last.id, createdAt: last.createdAt } : null };
 }
 
 export async function getProductMeasureWorklist(projectId: string) {
@@ -83,19 +147,15 @@ export async function getMyMeasureWorklist(): Promise<PersonalMeasure[]> {
 
 type Result = { status: 'saved' | 'conflict'; plan: MeasurePlanningState } |
   { status: 'invalid' | 'missing' | 'version-changed' | 'invalid-assignee' };
-type Saved = { status: 'saved'; plan: MeasurePlanningState; projectId: string; actorId: string };
-type InternalResult = Exclude<Result, { status: 'saved' | 'conflict' }> | { status: 'conflict'; plan: MeasurePlanningState } | Saved;
-
 export async function saveMeasurePlanning(input: ComponentEditTarget & {
   measureId: string; expected: string; planning: unknown;
 }): Promise<Result> {
-  if (!input || [input.diagramId, input.versionId, input.componentId, input.measureId].some(
-    (id) => typeof id !== 'string' || id.length === 0 || id.length > 200,
-  ) || typeof input.expected !== 'string') return { status: 'invalid' };
+  if (!input || ![input.diagramId, input.versionId, input.componentId, input.measureId].every(validId) ||
+      typeof input.expected !== 'string') return { status: 'invalid' };
   const draft = parseMeasurePlanning(input.planning);
   if (!draft) return { status: 'invalid' };
 
-  const result = await editActiveComponent<InternalResult>(input, async (data, user, _requirements, { tx, projectId }) => {
+  const result = await editActiveComponent<Result>(input, async (data, user, _requirements, { tx, projectId }) => {
     const measures = data.measures ?? [];
     const current = measures.find((measure) => measure.id === input.measureId);
     if (!current) return { result: { status: 'missing' } };
@@ -113,19 +173,29 @@ export async function saveMeasurePlanning(input: ComponentEditTarget & {
       owner = assignee?.name ?? plan.owner;
     }
     const measure = applyMeasurePlanning(current, { ...draft, owner });
+    const updated = readMeasurePlanning(measure);
+    const before = measurePlanSnapshot(plan);
+    const after = measurePlanSnapshot(updated);
+    if (!compareMeasurePlans(before, after).length) return { result: { status: 'saved', plan } };
+
+    await tx.auditLogEntry.create({
+      data: {
+        action: 'measure.plan', actorId: user.id, targetType: 'measure', targetId: input.measureId,
+        createdAt: new Date(),
+        details: {
+          projectId, diagramId: input.diagramId, componentId: input.componentId, versionId: input.versionId,
+          actorName: user.name ?? null, ...after,
+          previousOwner: before.owner, previousOwnerUserId: before.ownerUserId,
+          previousDueDate: before.dueDate, previousStatus: before.status,
+        },
+      },
+    });
     return {
-      result: { status: 'saved', plan: readMeasurePlanning(measure), projectId, actorId: user.id },
+      result: { status: 'saved', plan: updated },
       patch: { measures: measures.map((entry) => entry === current ? measure : entry) },
     };
   });
   if (result.status !== 'saved') return result;
-  audit({
-    action: 'measure.plan', actorId: result.actorId, targetType: 'measure', targetId: input.measureId,
-    details: {
-      projectId: result.projectId, diagramId: input.diagramId, componentId: input.componentId, versionId: input.versionId,
-      ownerUserId: result.plan.ownerUserId, dueDate: result.plan.dueDate, status: result.plan.status,
-    },
-  });
   (globalThis as { io?: Server }).io?.to(input.diagramId).emit('measure-plan-saved', {
     componentId: input.componentId, measureId: input.measureId, plan: result.plan,
   });

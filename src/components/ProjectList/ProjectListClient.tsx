@@ -5,6 +5,7 @@ import { usePortfolioT } from '@/i18n/portfolio';
 import { useProtectionProfileT } from '@/i18n/protectionProfile';
 import { getPortfolio, type Portfolio, type PortfolioRow } from '@/actions/portfolio';
 import { OrganisationStrip, ProductStatus, ProductTable } from './PortfolioParts';
+import { MyMeasures } from './MyMeasures';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -370,6 +371,7 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
         )}
 
         {portfolio && <OrganisationStrip stations={portfolio.org} />}
+        {projects.length > 0 && <MyMeasures />}
 
         {projects.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">

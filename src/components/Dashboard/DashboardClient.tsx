@@ -39,6 +39,7 @@ import { BaselineBanner } from '@/components/Baseline/BaselineBanner';
 import { SecurityTxtModal } from '@/components/Compliance/SecurityTxtModal';
 import { useProjectStore } from '@/store/projectStore';
 import type { DiagramNode, DiagramEdge } from '@/types';
+import { measureWorkFilters } from '@/utils/measurePlanning';
 
 const TABS = ['overview', 'risks', 'compliance', 'sdl_checklist', 'measures', 'compare'] as const;
 
@@ -83,6 +84,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
 
   const activeTab = (searchParams.get('tab') as TabId | null) ?? 'overview';
   const validTab = TABS.includes(activeTab as TabId) ? activeTab : 'overview';
+  const measureFilter = measureWorkFilters.find((filter) => filter === searchParams.get('filter')) ?? 'all';
 
   const setTab = useCallback((id: TabId) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -313,7 +315,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
         )}
 
         {validTab === 'measures' && (
-          <ProductMeasuresPanel key={projectId} projectId={projectId} />
+          <ProductMeasuresPanel key={`${projectId}:${measureFilter}`} projectId={projectId} initialFilter={measureFilter} />
         )}
 
         {validTab === 'compare' && <VersionComparisonPanel key={projectId} projectId={projectId} />}

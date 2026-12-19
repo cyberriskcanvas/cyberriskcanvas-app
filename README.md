@@ -37,6 +37,7 @@ See [cyberriskcanvas.com](https://cyberriskcanvas.com) for the EU CRA / IEC 6244
 - Compare product versions in Reports & exports. Review changes in the architecture, risk assessment, requirements and SBOM uploads.
 - Link exact SBOM package versions to architecture components in Operations. The inventory and vulnerability list show the configured deployment locations and their zones and exposure.
 - Plan and track measures across all product diagrams in Reports & exports. Filter by assignment, due date, status, or pending verification.
+- Open My measures on the product overview to find your assigned work across active product versions, with links to the canvas and the filtered product worklist.
 - **BSI TR-03183-1 Asset Catalog** - pre-defined data, functional, and security protection assets with baseline C/I/A ratings
 - **BSI Annex D Environment Calculator** - objective likelihood formula based on interface, access, and user capability
 - **BSI TR-03185 SDL Checklists** - developer checklists for proprietary software (`PROD.*`), open source (`OSS.*`), and AI governance (`AI.*`)

@@ -1,15 +1,20 @@
 import { prisma } from './db';
 import { readBufferedDiagramPatches } from './redis';
 
-/** Acknowledged editor state, including edits that still await the background flush. */
-export async function readReleaseDiagrams(projectId: string) {
-  const where = { projectId, deletedAt: null };
+async function workingDiagramPatches(projectIds: string[]) {
+  const where = { projectId: { in: projectIds }, deletedAt: null };
   const diagramIds = await prisma.diagram.findMany({ where, select: { id: true } });
   const ids = diagramIds.map(({ id }) => id);
   const pending = await readBufferedDiagramPatches(ids);
+  return { where: { ...where, id: { in: ids } }, pending };
+}
+
+/** Acknowledged editor state, including edits that still await the background flush. */
+export async function readReleaseDiagrams(projectId: string) {
+  const { where, pending } = await workingDiagramPatches([projectId]);
   // A buffer removed by a completed flush is already in PostgreSQL by the time we read it here.
   const diagrams = await prisma.diagram.findMany({
-    where: { ...where, id: { in: ids } },
+    where,
     select: { id: true, name: true, nodes: true, edges: true, viewport: true },
   });
   return diagrams.map((diagram) => {
@@ -25,6 +30,19 @@ export async function readReleaseDiagrams(projectId: string) {
 }
 
 export type ReleaseDiagrams = Awaited<ReturnType<typeof readReleaseDiagrams>>;
+
+/** Only the fields the measure worklists need from each working diagram. */
+export async function readMeasureDiagrams(projectIds: string[]) {
+  if (projectIds.length === 0) return [];
+  const { where, pending } = await workingDiagramPatches(projectIds);
+  const diagrams = await prisma.diagram.findMany({
+    where, select: { id: true, name: true, projectId: true, nodes: true },
+  });
+  return diagrams.map((diagram) => {
+    const patch = pending.get(diagram.id);
+    return { ...diagram, name: patch?.name ?? diagram.name, nodes: patch?.nodes ?? diagram.nodes };
+  });
+}
 
 /** Snapshot graph content is retained when a diagram is soft-deleted. */
 export async function readFrozenDiagramSnapshots(projectId: string, versionIds: string[]) {

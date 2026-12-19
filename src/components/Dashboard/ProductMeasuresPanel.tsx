@@ -7,7 +7,7 @@ import { getProductMeasureWorklist, saveMeasurePlanning } from '@/actions/measur
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useVerificationT } from '@/i18n/verification';
 import {
-  addCalendarDays, localDateKey, matchingWorkFilters, measureStatuses, measureWorkFilters,
+  addCalendarDays, localDateKey, matchingWorkFilters, measureCanvasHref, measureStatuses, measureWorkFilters,
   type MeasurePlanning, type MeasurePlanningState, type MeasureWorkFilter, type MeasureWorkItem,
 } from '@/utils/measurePlanning';
 import { cn } from '@/utils/cn';
@@ -28,7 +28,7 @@ function updatePlan(item: MeasureWorkItem, plan: MeasurePlanningState): MeasureW
   return { ...item, plan, verification };
 }
 
-export function ProductMeasuresPanel({ projectId }: { projectId: string }) {
+export function ProductMeasuresPanel({ projectId, initialFilter }: { projectId: string; initialFilter: MeasureWorkFilter }) {
   const { t, language } = useMeasurePlanningT();
   const vt = useVerificationT();
   const [worklist, setWorklist] = useState<Worklist>(null);
@@ -36,7 +36,7 @@ export function ProductMeasuresPanel({ projectId }: { projectId: string }) {
   const [loadError, setLoadError] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState('');
-  const [filter, setFilter] = useState<MeasureWorkFilter>('all');
+  const [filter, setFilter] = useState(initialFilter);
   const [status, setStatus] = useState<MeasurePlanning['status'] | ''>('');
   const [editing, setEditing] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
@@ -177,7 +177,7 @@ export function ProductMeasuresPanel({ projectId }: { projectId: string }) {
                             className="inline-flex items-center gap-1 font-medium text-indigo-700 hover:underline disabled:opacity-50">
                             <Pencil size={14} /> {t.edit}
                           </button>}
-                          <Link href={`/diagram/${encodeURIComponent(item.diagramId)}?component=${encodeURIComponent(item.componentId)}&view=measures`}
+                          <Link href={measureCanvasHref(item)}
                             className="inline-flex items-center gap-1 font-medium text-indigo-700 hover:underline">
                             {t.openCanvas} <ArrowUpRight size={14} />
                           </Link>

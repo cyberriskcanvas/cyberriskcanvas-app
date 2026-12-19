@@ -23,6 +23,11 @@ export type MeasureWorkItem = {
   verification: VerificationStatus;
   verificationWhenMitigated: VerificationStatus;
 };
+export type PersonalMeasure = Omit<MeasureWorkItem, 'plan' | 'verificationWhenMitigated'> & {
+  projectName: string;
+  dueDate: MeasurePlanning['dueDate'];
+  status: MeasurePlanning['status'];
+};
 
 function isStatus(value: unknown): value is Measure['status'] {
   return measureStatuses.some((status) => value === status);
@@ -94,14 +99,28 @@ export function isOpenMeasure(plan: MeasurePlanningState) {
   return !plan.riskAccepted && (plan.status === 'open' || plan.status === 'in-progress');
 }
 
+export function isMyPendingMeasure({ plan, verification }: Pick<MeasureWorkItem, 'plan' | 'verification'>, userId: string) {
+  return plan.ownerUserId === userId && !plan.riskAccepted && (isOpenMeasure(plan) || verification !== 'verified');
+}
+
+export function measureDueFilter(dueDate: string | null, today: string, upcoming: string): 'overdue' | 'dueSoon' | null {
+  if (!dueDate) return null;
+  if (dueDate < today) return 'overdue';
+  return dueDate <= upcoming ? 'dueSoon' : null;
+}
+
+export function measureCanvasHref({ diagramId, componentId }: Pick<MeasureWorkItem, 'diagramId' | 'componentId'>) {
+  return `/diagram/${encodeURIComponent(diagramId)}?component=${encodeURIComponent(componentId)}&view=measures`;
+}
+
 export function matchingWorkFilters(item: MeasureWorkItem, userId: string, today: string, upcoming: string): MeasureWorkFilter[] {
   const filters: MeasureWorkFilter[] = ['all'];
   const { plan } = item;
-  if (plan.ownerUserId === userId && !plan.riskAccepted && (isOpenMeasure(plan) || item.verification !== 'verified')) filters.push('mine');
+  if (isMyPendingMeasure(item, userId)) filters.push('mine');
   if (isOpenMeasure(plan)) {
     if (!plan.owner && !plan.ownerUserId) filters.push('unassigned');
-    if (plan.dueDate && plan.dueDate < today) filters.push('overdue');
-    else if (plan.dueDate && plan.dueDate <= upcoming) filters.push('dueSoon');
+    const due = measureDueFilter(plan.dueDate, today, upcoming);
+    if (due) filters.push(due);
   }
   if (plan.status === 'mitigated' && !plan.riskAccepted && item.verification !== 'verified') filters.push('verification');
   return filters;

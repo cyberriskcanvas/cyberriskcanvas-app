@@ -39,6 +39,14 @@ const en = {
   back: 'Previous page',
   next: 'Next page',
   page: (first: number, last: number, count: number) => `${first}–${last} of ${count}`,
+  personal: {
+    title: 'My measures',
+    scope: 'Assigned measures in active versions of products you can access.',
+    empty: 'You have no measures to implement or verify.',
+    all: 'All',
+    openProduct: (name: string) => `Open my measures for ${name}`,
+    more: (count: number) => `Show ${count} more`,
+  },
 };
 
 const de: typeof en = {
@@ -80,6 +88,14 @@ const de: typeof en = {
   back: 'Vorherige Seite',
   next: 'Nächste Seite',
   page: (first, last, count) => `${first}–${last} von ${count}`,
+  personal: {
+    title: 'Meine Maßnahmen',
+    scope: 'Dir zugewiesene Maßnahmen in den aktiven Versionen der Produkte, auf die du Zugriff hast.',
+    empty: 'Dir sind keine Maßnahmen zur Umsetzung oder Verifizierung zugewiesen.',
+    all: 'Alle',
+    openProduct: (name) => `Meine Maßnahmen für ${name} öffnen`,
+    more: (count) => `${count} weitere anzeigen`,
+  },
 };
 
 export function useMeasurePlanningT() {

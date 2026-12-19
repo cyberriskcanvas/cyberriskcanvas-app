@@ -7,11 +7,11 @@ import { audit } from '@/lib/audit';
 import { requireSession } from '@/lib/auth';
 import { readCiTestRuns } from '@/lib/ciTestRuns';
 import { prisma } from '@/lib/db';
-import { readReleaseDiagrams } from '@/lib/releaseDiagrams';
-import type { DiagramNode } from '@/types';
-import { applyMeasurePlanning, measurePlanningRevision, parseMeasurePlanning, readMeasurePlanning, type MeasurePlanningState, type MeasureWorkItem } from '@/utils/measurePlanning';
-import { getMeasureVerification } from '@/utils/measureVerification';
+import { readMeasureDiagrams } from '@/lib/releaseDiagrams';
+import { collectMeasureEntries, hasLinkedCiTests, measureWorkItems } from '@/utils/measureWorklist';
+import { applyMeasurePlanning, isMyPendingMeasure, measurePlanningRevision, parseMeasurePlanning, readMeasurePlanning, type MeasurePlanningState, type PersonalMeasure } from '@/utils/measurePlanning';
 import type { Prisma } from '@/generated/prisma/client';
+import { visibleProjectIds } from './projects';
 
 function assignableMember(projectId: string): Prisma.UserWhereInput {
   return {
@@ -35,26 +35,49 @@ export async function getProductMeasureWorklist(projectId: string) {
   ]);
   if (!version) return null;
   const [diagrams, assignees] = await Promise.all([
-    readReleaseDiagrams(projectId),
+    readMeasureDiagrams([projectId]),
     canEdit ? prisma.user.findMany({ where: assignableMember(projectId), select: { id: true, name: true, email: true }, orderBy: [{ name: 'asc' }, { email: 'asc' }] }) : [],
   ]);
-  const views = diagrams.map((diagram) => ({ ...diagram, nodes: Array.isArray(diagram.nodes) ? diagram.nodes as DiagramNode[] : [] }));
-  const usesCi = views.some((diagram) => diagram.nodes.some((node) => node.data?.securityTests?.some((test) => test.ciSource)));
-  const ci = usesCi ? await readCiTestRuns(projectId, version.id) : [];
+  const entries = collectMeasureEntries(diagrams);
+  const ci = hasLinkedCiTests(entries) ? await readCiTestRuns(projectId, version.id) : [];
   if (!await prisma.projectVersion.findFirst({ where: { id: version.id, status: 'active' }, select: { id: true } })) return null;
-  const items = views.flatMap((diagram) => diagram.nodes.flatMap((node): MeasureWorkItem[] => {
-    if (!node.data || node.type === 'boundary' || node.type === 'note') return [];
-    return (node.data.measures ?? []).map((measure) => {
-      const plan = readMeasurePlanning(measure);
-      return {
-        diagramId: diagram.id, diagramName: diagram.name, componentId: node.id, componentLabel: node.data.label || node.id,
-        measureId: measure.id, title: measure.title, plan,
-        verification: getMeasureVerification(measure, node.data.securityTests ?? [], ci).status,
-        verificationWhenMitigated: getMeasureVerification({ ...measure, status: 'mitigated' }, node.data.securityTests ?? [], ci).status,
-      };
-    });
+  return { version, canEdit, assignees, items: measureWorkItems(entries, ci), userId: session.user.id };
+}
+
+export async function getMyMeasureWorklist(): Promise<PersonalMeasure[]> {
+  const { user } = await requireSession();
+  const visible = await visibleProjectIds(user.id);
+  const projects = await prisma.project.findMany({
+    where: {
+      ...(visible !== null && { id: { in: visible } }),
+      versions: { some: { status: 'active' } },
+    },
+    select: {
+      id: true, name: true,
+      versions: { where: { status: 'active' }, orderBy: { number: 'desc' }, take: 1, select: { id: true } },
+    },
+  });
+  const diagrams = await readMeasureDiagrams(projects.map(({ id }) => id));
+  const diagramsByProject = Map.groupBy(diagrams, (diagram) => diagram.projectId);
+  const assignments = await Promise.all(projects.map(async ({ id, name, versions }) => {
+    const version = versions[0];
+    if (!version) return { items: [], versionId: '' };
+    const entries = collectMeasureEntries(diagramsByProject.get(id) ?? [], user.id);
+    const awaitingVerification = entries.filter(({ measure }) => measure.status === 'mitigated' && !measure.riskAccepted);
+    const ci = hasLinkedCiTests(awaitingVerification) ? await readCiTestRuns(id, version.id) : [];
+    const items = measureWorkItems(entries, ci).filter((item) => isMyPendingMeasure(item, user.id))
+      .map(({ plan, verification, verificationWhenMitigated: _verificationWhenMitigated, ...item }): PersonalMeasure => ({
+        ...item, projectName: name, dueDate: plan.dueDate, status: plan.status, verification,
+      }));
+    return { items, versionId: version.id };
   }));
-  return { version, canEdit, assignees, items, userId: session.user.id };
+  const candidateVersions = assignments.filter(({ items }) => items.length).map(({ versionId }) => versionId);
+  if (!candidateVersions.length) return [];
+  const active = await prisma.projectVersion.findMany({
+    where: { id: { in: candidateVersions }, status: 'active' }, select: { id: true },
+  });
+  const activeIds = new Set(active.map(({ id }) => id));
+  return assignments.flatMap(({ items, versionId }) => activeIds.has(versionId) ? items : []);
 }
 
 type Result = { status: 'saved' | 'conflict'; plan: MeasurePlanningState } |

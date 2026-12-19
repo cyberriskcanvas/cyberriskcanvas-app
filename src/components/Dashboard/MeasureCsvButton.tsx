@@ -3,12 +3,13 @@
 import { Download } from 'lucide-react';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useVerificationT } from '@/i18n/verification';
-import { formatMeasureCsv, measureCsvFilename, type MeasureCsvRow } from '@/utils/measureCsv';
+import { formatMeasureCsv } from '@/utils/measureCsv';
+import { measureExportFilename, type MeasureExportRow } from '@/utils/measureExport';
 import { localDateKey } from '@/utils/measurePlanning';
 
 export function MeasureCsvButton({ count, getRows, product, disabled, className }: {
   count: number;
-  getRows: () => MeasureCsvRow[];
+  getRows: () => MeasureExportRow[];
   product?: { name: string; versionNumber: number; frozen?: boolean };
   disabled?: boolean;
   className: string;
@@ -25,7 +26,7 @@ export function MeasureCsvButton({ count, getRows, product, disabled, className 
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = measureCsvFilename(language, localDateKey(new Date()), product);
+    link.download = measureExportFilename(language, localDateKey(new Date()), product);
     document.body.append(link);
     link.click();
     link.remove();

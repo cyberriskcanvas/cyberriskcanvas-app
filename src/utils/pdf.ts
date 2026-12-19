@@ -18,13 +18,15 @@ const safe = (s: string) => s.replace(/[→⇒]/g, '->').replace(/✓/g, 'yes').
 export type Cell = string | { text: string; color?: string; bold?: boolean; alignment?: 'left' | 'center' | 'right' };
 
 /** Table with a coloured header row that repeats on every page and striped rows. widths: column index -> millimetres, others share the rest. */
-export function dataTable(head: string[], rows: Cell[][], opts: { fontSize?: number; widths?: Record<number, number>; padding?: number } = {}): Content {
-  const { fontSize = 8, widths = {}, padding = 3 } = opts;
+export function dataTable(head: string[], rows: Cell[][], opts: {
+  fontSize?: number; widths?: Record<number, number>; padding?: number; allowRowBreaks?: boolean;
+} = {}): Content {
+  const { fontSize = 8, widths = {}, padding = 3, allowRowBreaks = false } = opts;
   return {
     fontSize,
     table: {
       headerRows: 1,
-      dontBreakRows: true,
+      dontBreakRows: !allowRowBreaks,
       widths: head.map((_, i) => (widths[i] !== undefined ? widths[i] * MM : '*')),
       body: [
         head.map((h) => ({ text: h, bold: true, color: WHITE })),

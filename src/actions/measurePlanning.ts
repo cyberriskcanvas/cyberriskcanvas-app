@@ -118,6 +118,7 @@ export async function getProductMeasureWorklist(projectId: string, versionId?: s
     list: {
       version: selected, canEdit, assignees, items: measureWorkItems(entries, ci), userId: session.user.id,
       snapshotsMissing: frozen && diagrams.length === 0,
+      diagramNamesMissing: frozen && diagrams.some((diagram) => 'nameRecorded' in diagram && !diagram.nameRecorded),
     },
   };
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { formatMeasureCsv, measureCsvFilename, type MeasureCsvRow } from '../measureCsv';
+import { formatMeasureCsv } from '../measureCsv';
+import { measureExportFilename, type MeasureExportRow } from '../measureExport';
 
 const labels = {
   product: 'Product', version: 'Version', diagram: 'Diagram', component: 'Component', measure: 'Measure',
@@ -11,7 +12,7 @@ const labels = {
   },
 };
 
-const row: MeasureCsvRow = {
+const row: MeasureExportRow = {
   projectName: 'Gerät, II', versionNumber: 7, diagramName: 'Architecture',
   componentLabel: 'Zone "B"', title: 'Review; then verify', owner: 'Ada\nLovelace',
   dueDate: '2027-01-03', status: 'mitigated', verification: 'failed',
@@ -33,10 +34,12 @@ describe('measure CSV', () => {
   });
 
   it('builds a portable filename from the product and version or the personal list', () => {
-    expect(measureCsvFilename('de', '2027-01-03', { name: '../Gerät / Baugruppe ', versionNumber: 7 }))
+    expect(measureExportFilename('de', '2027-01-03', { name: '../Gerät / Baugruppe ', versionNumber: 7 }))
       .toBe('Gerät-Baugruppe-massnahmen-v7-2027-01-03.csv');
-    expect(measureCsvFilename('en', '2027-01-03')).toBe('my-measures-2027-01-03.csv');
-    expect(measureCsvFilename('en', '2027-01-03', { name: 'Appliance', versionNumber: 7, frozen: true }))
+    expect(measureExportFilename('en', '2027-01-03')).toBe('my-measures-2027-01-03.csv');
+    expect(measureExportFilename('en', '2027-01-03', { name: 'Appliance', versionNumber: 7, frozen: true }))
       .toBe('Appliance-measures-release-v7-2027-01-03.csv');
+    expect(measureExportFilename('de', '2027-01-03', { name: 'Gerät', versionNumber: 7, frozen: true }, 'pdf'))
+      .toBe('Gerät-massnahmen-freigabe-v7-2027-01-03.pdf');
   });
 });

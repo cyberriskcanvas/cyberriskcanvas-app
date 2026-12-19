@@ -11,9 +11,11 @@ import {
   type MeasurePlanning, type MeasurePlanningState, type MeasureTarget, type MeasureWorkFilter, type MeasureWorkItem,
 } from '@/utils/measurePlanning';
 import { cn } from '@/utils/cn';
+import { measureExportRow } from '@/utils/measureExport';
 import { MeasurePlanForm } from './MeasurePlanForm';
 import { MeasureCsvButton } from './MeasureCsvButton';
 import { MeasureHistoryDialog } from './MeasureHistoryDialog';
+import { MeasureReleasePdfButton } from './MeasureReleasePdfButton';
 
 type WorklistResult = Awaited<ReturnType<typeof getProductMeasureWorklist>>;
 const pageSize = 25;
@@ -164,12 +166,17 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
             count={filtered.length}
             disabled={loading || editing !== null}
             product={{ name: projectName, versionNumber: worklist.version.number, frozen }}
-            getRows={() => filtered.map(({ item }) => ({
-              ...item, projectName, versionNumber: worklist.version.number,
-              owner: item.plan.owner, dueDate: item.plan.dueDate,
-              status: item.plan.riskAccepted ? 'risk-accepted' : item.plan.status,
-            }))}
+            getRows={() => filtered.map(({ item }) => measureExportRow(item, projectName, worklist.version.number))}
           />}
+          {worklist && frozen && !worklist.snapshotsMissing && worklist.version.id === versionId && (
+            <MeasureReleasePdfButton key={worklist.version.id} className={buttonClass} disabled={loading}
+              release={{
+                projectName, number: worklist.version.number, label: worklist.version.label,
+                frozenAt: worklist.version.frozenAt, diagramNamesMissing: worklist.diagramNamesMissing,
+              }}
+              getRows={() => entries.map(({ item }) => measureExportRow(item, projectName, worklist.version.number))}
+            />
+          )}
           <button type="button" onClick={() => setRefresh((value) => value + 1)} disabled={loading || editing !== null} className={buttonClass}>
             <RefreshCw size={14} /> {t.reload}
           </button>
@@ -180,7 +187,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
       {!loading && !loadError && !worklist && <p className="text-sm text-[#6b6460]">{versionId ? t.archive.unavailable : t.inactive}</p>}
       {feedback && <p role={feedback.error ? 'alert' : 'status'} className={cn('text-sm', feedback.error ? 'text-red-700' : 'text-green-800')}>{feedback.text}</p>}
       {!loading && worklist && <>
-        {frozen && <p className="text-sm text-[#6b6460]">{t.archive.scope}</p>}
+        {frozen && !worklist.snapshotsMissing && <p className="text-sm text-[#6b6460]">{t.archive.scope}</p>}
         {worklist.snapshotsMissing && <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">{t.archive.missingSnapshots}</p>}
         {frozen && entries.some(({ item }) => item.verification === 'unknown') && (
           <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">{t.archive.missingCi}</p>

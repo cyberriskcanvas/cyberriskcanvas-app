@@ -42,6 +42,7 @@ See [cyberriskcanvas.com](https://cyberriskcanvas.com) for the EU CRA / IEC 6244
 - Open a measure's planning history in the product worklist to review changes to assignment, due date and implementation status across working versions.
 - Jump directly between an individual measure in the canvas and its row in the worklist, including when its risk card is collapsed or its row is on a later page.
 - In the measures worklist, select a release to review and export its read-only measure snapshot. New releases retain the effective CI results and diagram names at the time of release.
+- Download the measures PDF appendix for a release to include its complete measure snapshot, with implementation and verification status, in the security dossier.
 - **BSI TR-03183-1 Asset Catalog** - pre-defined data, functional, and security protection assets with baseline C/I/A ratings
 - **BSI Annex D Environment Calculator** - objective likelihood formula based on interface, access, and user capability
 - **BSI TR-03185 SDL Checklists** - developer checklists for proprietary software (`PROD.*`), open source (`OSS.*`), and AI governance (`AI.*`)

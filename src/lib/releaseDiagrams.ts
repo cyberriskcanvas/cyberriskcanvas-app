@@ -57,5 +57,7 @@ export async function readFrozenDiagramSnapshots(projectId: string, versionIds: 
     if (known.has(key)) return false;
     known.add(key);
     return true;
-  }).map(({ diagramId, diagram, diagramName, ...row }) => ({ id: diagramId, name: diagramName ?? diagram.name, ...row }));
+  }).map(({ diagramId, diagram, diagramName, ...row }) => ({
+    id: diagramId, name: diagramName ?? diagram.name, nameRecorded: diagramName !== null, ...row,
+  }));
 }

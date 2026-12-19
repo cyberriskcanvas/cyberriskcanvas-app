@@ -15,6 +15,7 @@ export type AssessmentRow = {
   owner?: Facet;
   level?: RiskLevel;
   score?: number;
+  reviewDue?: boolean;
 };
 
 export type AssessmentFilters = {
@@ -22,10 +23,13 @@ export type AssessmentFilters = {
   status: string;
   owner: string;
   level: string;
+  reviewDue: boolean;
   sort: (typeof assessmentSorts)[number];
 };
 
-export const defaultAssessmentFilters: AssessmentFilters = { component: '', status: '', owner: '', level: '', sort: 'default' };
+export const defaultAssessmentFilters: AssessmentFilters = {
+  component: '', status: '', owner: '', level: '', reviewDue: false, sort: 'default',
+};
 
 export function assessmentRowKey({ componentId, id }: Pick<AssessmentRow, 'componentId' | 'id'>) {
   return JSON.stringify([componentId, id]);
@@ -34,13 +38,14 @@ export function assessmentRowKey({ componentId, id }: Pick<AssessmentRow, 'compo
 export function riskAssessmentRows(
   rows: readonly AssessmentRow[], filters: AssessmentFilters, query: string, editing: string | null, locale: string,
 ) {
-  const { component, status, owner, level, sort } = filters;
+  const { component, status, owner, level, reviewDue, sort } = filters;
   const visible = rows.filter((row) =>
     assessmentRowKey(row) === editing || (
       (!component || row.componentId === component) &&
       (!status || row.status?.[0] === status) &&
       (!owner || row.owner?.[0] === owner) &&
       (!level || row.level === level) &&
+      (!reviewDue || row.reviewDue) &&
       (!query || [row.componentLabel, ...row.cells].some((value) => value.toLocaleLowerCase().includes(query)))
     ),
   );

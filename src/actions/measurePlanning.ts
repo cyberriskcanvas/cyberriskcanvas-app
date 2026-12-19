@@ -1,7 +1,7 @@
 'use server';
 
 import type { Server } from 'socket.io';
-import { assertProjectAccess, canWriteProject } from '@/lib/access';
+import { assertProjectAccess, assignableProjectMember, canWriteProject } from '@/lib/access';
 import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeComponentEdit';
 import { requireSession } from '@/lib/auth';
 import { readCiTestRuns } from '@/lib/ciTestRuns';
@@ -14,15 +14,6 @@ import { compareMeasurePlans, measurePlanSnapshot, readMeasurePlanHistory, type 
 import { applyMeasurePlanning, isMyPendingMeasure, measurePlanningRevision, parseMeasurePlanning, readMeasurePlanning, type MeasurePlanningState, type PersonalMeasure } from '@/utils/measurePlanning';
 import type { Prisma } from '@/generated/prisma/client';
 import { visibleProjectIds } from './projects';
-
-function assignableMember(projectId: string): Prisma.UserWhereInput {
-  return {
-    OR: [
-      { projects: { some: { id: projectId, teamId: null } } },
-      { memberships: { some: { team: { type: { not: 'review' }, projects: { some: { id: projectId } } } } } },
-    ],
-  };
-}
 
 function validId(id: unknown): id is string {
   return typeof id === 'string' && id.length > 0 && id.length <= 200;
@@ -70,7 +61,7 @@ export async function getMeasurePlanningHistory(
   const versionIds = [...new Set(page.map(({ details }) => details.versionId).filter(validId))];
   const [members, versions] = await Promise.all([
     legacyIds.length ? prisma.user.findMany({
-      where: { ...assignableMember(diagram.projectId), id: { in: legacyIds } }, select: { id: true, name: true },
+      where: { ...assignableProjectMember(diagram.projectId), id: { in: legacyIds } }, select: { id: true, name: true },
     }) : [],
     versionIds.length ? prisma.projectVersion.findMany({
       where: { projectId: diagram.projectId, id: { in: versionIds } }, select: { id: true, number: true },
@@ -103,7 +94,7 @@ export async function getProductMeasureWorklist(projectId: string, versionId?: s
   const canEdit = !frozen && await canWriteProject(projectId, session.user.id);
   const [diagrams, assignees, archived] = await Promise.all([
     frozen ? readFrozenDiagramSnapshots(projectId, [selected.id]) : readMeasureDiagrams([projectId]),
-    canEdit ? prisma.user.findMany({ where: assignableMember(projectId), select: { id: true, name: true, email: true }, orderBy: [{ name: 'asc' }, { email: 'asc' }] }) : [],
+    canEdit ? prisma.user.findMany({ where: assignableProjectMember(projectId), select: { id: true, name: true, email: true }, orderBy: [{ name: 'asc' }, { email: 'asc' }] }) : [],
     frozen ? prisma.projectVersion.findUnique({
       where: { id: selected.id, projectId, status: 'frozen' }, select: { frozenCiTestRuns: true },
     }) : null,
@@ -194,7 +185,7 @@ export async function saveMeasurePlanning(input: ComponentEditTarget & {
     let owner = draft.owner;
     if (draft.ownerUserId) {
       const assignee = await tx.user.findFirst({
-        where: { ...assignableMember(projectId), id: draft.ownerUserId }, select: { name: true },
+        where: { ...assignableProjectMember(projectId), id: draft.ownerUserId }, select: { name: true },
       });
       if (!assignee && draft.ownerUserId !== plan.ownerUserId) return { result: { status: 'invalid-assignee' } };
       owner = assignee?.name ?? plan.owner;

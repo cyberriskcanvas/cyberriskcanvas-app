@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { cn } from '@/utils/cn';
 import type { FlatRisk } from '@/utils/aggregateDiagram';
 import type { RiskLevel } from '@/types';
+import { useRiskAssessmentT } from '@/i18n/riskAssessment';
+import { riskAcceptanceState } from '@/utils/riskPlanning';
 
 function calcLevel(l: number, i: number): RiskLevel {
   const s = l * i;
@@ -35,6 +37,7 @@ const LEVEL_LABEL: Record<RiskLevel, string> = {
 interface Props { risks: FlatRisk[] }
 
 export function RiskHeatmap({ risks }: Props) {
+  const t = useRiskAssessmentT();
   const [selected, setSelected] = useState<{ l: number; i: number } | null>(null);
 
   const getRisksAt = (l: number, impact: number) =>
@@ -137,22 +140,27 @@ export function RiskHeatmap({ risks }: Props) {
                 <p className="text-xs text-[#c8c0b0]">No risks here</p>
               ) : (
                 <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                  {selectedRisks.map((r) => (
-                    <div key={r.id} className="rounded border border-[#e5e1d8] bg-white px-2 py-1">
-                      <p className="text-xs font-medium text-[#1a1917] line-clamp-1">{r.componentLabel}</p>
-                      {r.threatName && <p className="text-[10px] text-[#6b6460] line-clamp-1">{r.threatName}</p>}
-                      <span className={cn(
-                        'inline-block rounded px-1 py-0.5 text-[9px] font-bold mt-0.5',
-                        r.status === 'mitigated' || r.acceptedBy ? 'bg-green-100 text-green-700' :
-                        r.status === 'in-progress' ? 'bg-yellow-100 text-yellow-700' :
-                        'bg-red-100 text-red-700'
-                      )}>
-                        {r.status !== 'mitigated' && r.acceptedBy
-                          ? (r.acceptedByProfile ? 'accepted (zone)' : 'accepted')
-                          : r.status}
-                      </span>
-                    </div>
-                  ))}
+                  {selectedRisks.map((r) => {
+                    const acceptance = riskAcceptanceState(r);
+                    return (
+                      <div key={r.id} className="rounded border border-[#e5e1d8] bg-white px-2 py-1">
+                        <p className="text-xs font-medium text-[#1a1917] line-clamp-1">{r.componentLabel}</p>
+                        {r.threatName && <p className="text-[10px] text-[#6b6460] line-clamp-1">{r.threatName}</p>}
+                        <span className={cn(
+                          'inline-block rounded px-1 py-0.5 text-[9px] font-bold mt-0.5',
+                          acceptance === 'expired' ? 'bg-amber-100 text-amber-800' :
+                          r.status === 'mitigated' || acceptance === 'accepted' ? 'bg-green-100 text-green-700' :
+                          r.status === 'in-progress' ? 'bg-yellow-100 text-yellow-700' :
+                          'bg-red-100 text-red-700'
+                        )}>
+                          {acceptance === 'expired' ? t.status['acceptance-expired'] :
+                            r.status !== 'mitigated' && acceptance === 'accepted'
+                              ? (r.acceptedByProfile ? 'accepted (zone)' : 'accepted')
+                              : r.status}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

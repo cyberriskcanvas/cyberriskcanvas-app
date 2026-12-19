@@ -1,4 +1,5 @@
 import type { DiagramNode, Risk, RiskLevel } from '@/types';
+import { clearRiskAcceptance, hasRiskAcceptance, parseRiskPlanning, readRiskPlanning, type RiskPlanning } from './riskPlanning';
 
 export const riskRatings = [1, 2, 3, 4, 5] as const;
 export const riskStatuses = ['open', 'in-progress', 'mitigated'] as const;
@@ -25,8 +26,9 @@ type RatingEdit = NonNullable<Risk['targetRisk']>;
 export type RiskEdit = Pick<Risk, 'likelihood' | 'impact' | 'status'> & {
   residualRisk: RatingEdit | null;
   targetRisk: RatingEdit | null;
+  planning: RiskPlanning;
 };
-type RiskEditInput = Omit<RiskEdit, 'targetRisk'> & { targetRisk?: RiskEdit['targetRisk'] };
+type RiskEditInput = Omit<RiskEdit, 'targetRisk' | 'planning'> & Partial<Pick<RiskEdit, 'targetRisk' | 'planning'>>;
 
 export function calcRiskLevel(likelihood: number, impact: number): RiskLevel {
   const score = likelihood * impact;
@@ -51,14 +53,20 @@ function parseRating(value: unknown, requiresRationale: boolean): RatingEdit | n
 
 export function parseRiskEdit(value: unknown): RiskEditInput | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { likelihood, impact, status, residualRisk, targetRisk } = value as Record<string, unknown>;
+  const { likelihood, impact, status, residualRisk, targetRisk, planning } = value as Record<string, unknown>;
   if (!isRating(likelihood) || !isRating(impact)) return null;
   if (status !== 'open' && status !== 'in-progress' && status !== 'mitigated') return null;
   const residual = parseRating(residualRisk, true);
   const target = parseRating(targetRisk, false);
+  const plan = parseRiskPlanning(planning);
   if (residualRisk !== null && !residual) return null;
   if (targetRisk != null && !target) return null;
-  return { likelihood, impact, status, residualRisk: residual, ...(targetRisk !== undefined && { targetRisk: target }) };
+  if (planning !== undefined && !plan) return null;
+  return {
+    likelihood, impact, status, residualRisk: residual,
+    ...(targetRisk !== undefined && { targetRisk: target }),
+    ...(plan && { planning: plan }),
+  };
 }
 
 export function riskEditValues(risk: Risk): RiskEdit {
@@ -71,13 +79,22 @@ export function riskEditValues(risk: Risk): RiskEdit {
     targetRisk: targetRisk ? {
       likelihood: targetRisk.likelihood, impact: targetRisk.impact, rationale: targetRisk.rationale?.trim() ?? '',
     } : null,
+    planning: readRiskPlanning(risk),
   };
 }
 
-export function applyRiskEdit(risk: Risk, edit: RiskEdit, assessor: { assessedBy: string; assessedAt: string }): Risk {
+export function applyRiskEdit(
+  risk: Risk, edit: RiskEdit, assessor: { assessedBy: string; assessedAt: string }, owner = risk.owner,
+): Risk {
   const previous = riskEditValues(risk);
   const residualChanged = JSON.stringify(previous.residualRisk) !== JSON.stringify(edit.residualRisk);
-  const updated = {
+  const assessmentChanged = previous.likelihood !== edit.likelihood || previous.impact !== edit.impact || residualChanged;
+  const resetAcceptance = assessmentChanged && hasRiskAcceptance(risk);
+  const planning = {
+    ...edit.planning,
+    acceptanceExpiresOn: !assessmentChanged && hasRiskAcceptance(risk) ? edit.planning.acceptanceExpiresOn : null,
+  };
+  const updated: Risk = {
     ...risk,
     likelihood: edit.likelihood,
     impact: edit.impact,
@@ -93,23 +110,42 @@ export function applyRiskEdit(risk: Risk, edit: RiskEdit, assessor: { assessedBy
     else delete updated.targetRisk;
     updated.targetRiskRevision = (risk.targetRiskRevision ?? 0) + 1;
   }
-  // An acceptance applies to the assessment on which the decision was made.
-  if (previous.likelihood !== edit.likelihood || previous.impact !== edit.impact || residualChanged) {
-    delete updated.acceptedBy;
-    delete updated.acceptedByProfile;
-    delete updated.acceptanceDate;
-    delete updated.acceptanceReason;
+  if (resetAcceptance || JSON.stringify(previous.planning) !== JSON.stringify(planning) ||
+      (planning.ownerUserId && owner !== risk.owner)) {
+    updated.ownerUserId = planning.ownerUserId ?? undefined;
+    updated.owner = planning.ownerUserId ? owner : undefined;
+    updated.acceptanceExpiresOn = planning.acceptanceExpiresOn ?? undefined;
+    updated.reviewDueOn = planning.reviewDueOn ?? undefined;
+    updated.planningRevision = (risk.planningRevision ?? 0) + 1;
   }
-  return updated;
+  // An acceptance applies to the assessment on which the decision was made.
+  return assessmentChanged ? clearRiskAcceptance(updated) : updated;
 }
 
-/** Canvas changes can arrive with a target from before a scoped edit or removal. */
-export function preserveTargetRisk(incoming: Risk, saved: Risk): Risk {
-  if ((incoming.targetRiskRevision ?? 0) >= (saved.targetRiskRevision ?? 0)) return incoming;
-  return { ...incoming, targetRisk: saved.targetRisk, targetRiskRevision: saved.targetRiskRevision };
+/** Canvas changes can arrive with an older copy of fields edited in the risk table. */
+export function preserveScopedRisk(incoming: Risk, saved: Risk): Risk {
+  let merged = incoming;
+  if ((incoming.targetRiskRevision ?? 0) < (saved.targetRiskRevision ?? 0)) {
+    merged = { ...merged, targetRisk: saved.targetRisk, targetRiskRevision: saved.targetRiskRevision };
+  }
+  const incomingPlanning = incoming.planningRevision ?? 0;
+  const savedPlanning = saved.planningRevision ?? 0;
+  // A canvas revocation can clear acceptance without editing the saved plan.
+  if (savedPlanning > 0 && incomingPlanning <= savedPlanning &&
+      hasRiskAcceptance(merged) && !hasRiskAcceptance(saved)) {
+    merged = clearRiskAcceptance(merged);
+  }
+  if (incomingPlanning < savedPlanning) {
+    const { ownerUserId, owner, acceptanceExpiresOn, reviewDueOn, planningRevision } = saved;
+    merged = {
+      ...merged, ownerUserId, owner, reviewDueOn, planningRevision,
+      acceptanceExpiresOn: hasRiskAcceptance(merged) ? acceptanceExpiresOn : undefined,
+    };
+  }
+  return merged;
 }
 
-export function preserveRiskTargets(incoming: DiagramNode[], current: DiagramNode[]): DiagramNode[] {
+export function preserveRiskEdits(incoming: DiagramNode[], current: DiagramNode[]): DiagramNode[] {
   const nodesById = new Map(current.map((node) => [node.id, node]));
   return incoming.map((node) => {
     const saved = nodesById.get(node.id)?.data?.risks;
@@ -118,7 +154,7 @@ export function preserveRiskTargets(incoming: DiagramNode[], current: DiagramNod
     const risksById = new Map(saved.map((risk) => [risk.id, risk]));
     const merged = risks.map((risk) => {
       const previous = risksById.get(risk.id);
-      return previous ? preserveTargetRisk(risk, previous) : risk;
+      return previous ? preserveScopedRisk(risk, previous) : risk;
     });
     return merged.some((risk, index) => risk !== risks[index]) ? { ...node, data: { ...node.data, risks: merged } } : node;
   });

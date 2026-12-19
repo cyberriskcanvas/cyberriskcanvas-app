@@ -2,6 +2,7 @@ import { effectiveTestStatus, type CiLatest } from '@/lib/ciTestStatus';
 import type { DiagramEdge, DiagramNode, Risk, SecurityTestStatus } from '@/types';
 import { readMeasureTarget, type MeasureTarget } from './measurePlanning';
 import type { RiskTarget } from './riskAssessment';
+import { readRiskPlanning } from './riskPlanning';
 import { getMeasureVerification } from './measureVerification';
 import { zonesOf } from './modelCheck';
 import { requirementCode, type ProductSecurityRequirement } from './productSecurityRequirements';
@@ -197,11 +198,14 @@ function diagramEntities(diagrams: VersionDiagram[], ciLatest: VersionSide['ciLa
       for (const risk of data.risks ?? []) {
         const id = key(diagram.id, node.id, risk.id);
         const label = threatNames.get(risk.threatId) ?? risk.id;
+        const { ownerUserId, acceptanceExpiresOn, reviewDueOn } = readRiskPlanning(risk);
         const fields = {
           initialRating: riskRating(risk), targetRating: riskRating(risk.targetRisk), targetRationale: risk.targetRisk?.rationale || undefined,
           residualRating: riskRating(risk.residualRisk),
           residualRationale: risk.residualRisk?.rationale, status: risk.status, mitigation: risk.mitigation,
           acceptance: risk.acceptanceReason, acceptedBy: risk.acceptedBy, protectionAcceptance: risk.acceptedByProfile,
+          owner: risk.owner || ownerUserId,
+          acceptanceExpiresOn, reviewDueOn,
           threat: risk.threatId, bsiEnvironment: risk.bsiEnvironment,
         };
         risks.push({ id, label, location, fields });

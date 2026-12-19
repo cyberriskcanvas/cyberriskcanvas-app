@@ -17,6 +17,7 @@ import { cn } from '@/utils/cn';
 import { downloadCsv } from '@/utils/csv';
 import { localDateKey } from '@/utils/measurePlanning';
 import { calcRiskLevel, type RiskAssessmentTarget, type RiskEdit } from '@/utils/riskAssessment';
+import { isRiskReviewDue, readRiskPlanning, riskAcceptanceState, riskPlanningDate } from '@/utils/riskPlanning';
 import {
   assessmentRowKey as rowKey, assessmentTableViews, defaultAssessmentFilters, riskAssessmentRows,
   type AssessmentRow as Row, type AssessmentTableView as TableView,
@@ -76,18 +77,25 @@ export function RiskAssessmentView({
 
   const tableView = view === 'requirements' ? 'risks' : view;
   const columns = {
-    risks: [t.columns.risk, t.original, t.targetRisk, t.residual, t.columns.status],
+    risks: [t.columns.risk, t.original, t.targetRisk, t.residual, t.columns.status, t.columns.owner, t.acceptanceExpiresOn, t.reviewDueOn],
     threats: [t.columns.threat, 'STRIDE', t.columns.status],
     measures: [t.columns.measure, t.columns.status, t.columns.owner, t.columns.dueDate, rt.title, vt.tests],
     assets: [t.columns.asset, t.columns.category],
   }[tableView];
 
+  const today = riskPlanningDate();
   const rowsByView: Record<TableView, Row[]> = {
     risks: summary.risks.map((risk): Row => {
       const score = risk.likelihood * risk.impact;
-      const status = risk.acceptedBy || risk.acceptedByProfile ? 'risk-accepted' : risk.status;
+      const acceptance = riskAcceptanceState(risk, today);
+      const status = acceptance === 'expired' ? 'acceptance-expired' : acceptance === 'accepted' ? 'risk-accepted' : risk.status;
+      const { ownerUserId, acceptanceExpiresOn, reviewDueOn } = readRiskPlanning(risk);
+      const owner = risk.owner || ownerUserId;
+      const reviewDue = isRiskReviewDue(risk, today);
       return {
         ...risk, level: risk.level, score, status: [status, t.status[status] ?? '—'],
+        owner: [JSON.stringify(ownerUserId ?? ''), owner || t.filters.unassigned],
+        reviewDue,
         cells: [
           risk.threatName ?? '—',
           `${t.levels[risk.level]} (${score})`,
@@ -95,6 +103,9 @@ export function RiskAssessmentView({
             ? `${t.levels[calcRiskLevel(rating.likelihood, rating.impact)]} (${rating.likelihood * rating.impact})`
             : '—'),
           t.status[status] ?? '—',
+          owner || '—',
+          acceptanceExpiresOn ?? '—',
+          [reviewDueOn, reviewDue && t.reviewDue].filter(Boolean).join(' · ') || '—',
         ],
       };
     }).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)),
@@ -133,7 +144,7 @@ export function RiskAssessmentView({
   const rows = rowsByView[tableView];
   const visibleRows = riskAssessmentRows(rows, filters, query, editing, locale);
   const matchingRows = editing ? riskAssessmentRows(rows, filters, query, null, locale) : visibleRows;
-  const filtered = Boolean(search || filters.component || filters.status || filters.owner || filters.level || filters.sort !== 'default');
+  const filtered = Boolean(search || filters.component || filters.status || filters.owner || filters.level || filters.reviewDue || filters.sort !== 'default');
 
   useEffect(() => {
     if (view !== 'risks' || !linkedKey) return;
@@ -156,7 +167,7 @@ export function RiskAssessmentView({
       if ('risk' in result && useDiagramStore.getState().diagramId === diagramId) {
         useDiagramStore.getState().replaceRisk(row.componentId, result.risk);
       }
-      if (result.status !== 'invalid') setEditing(null);
+      if (result.status !== 'invalid' && result.status !== 'invalid-assignee') setEditing(null);
       setFeedback({ text: t[result.status], error: result.status !== 'saved' });
     } catch {
       setFeedback({ text: t.failed, error: true });
@@ -313,7 +324,8 @@ export function RiskAssessmentView({
                     {risk && editableVersionId && editing === key && (
                       <tr className="bg-[#faf9f7]">
                         <td colSpan={columns.length + 2}>
-                          <RiskAssessmentForm risk={risk} onSave={(expected, edit) => save(row, expected, edit)} onCancel={() => { setEditing(null); setFeedback(null); }} />
+                          <RiskAssessmentForm risk={risk} projectId={projectId} onSave={(expected, edit) => save(row, expected, edit)}
+                            onCancel={() => { setEditing(null); setFeedback(null); }} />
                         </td>
                       </tr>
                     )}

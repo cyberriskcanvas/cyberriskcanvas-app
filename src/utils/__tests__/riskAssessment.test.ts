@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DiagramNode, Risk } from '@/types';
 import {
-  applyRiskEdit, calcRiskLevel, parseRiskEdit, preserveRiskTargets, readRiskAssessmentTarget, riskAssessmentHref, riskEditValues,
+  applyRiskEdit, calcRiskLevel, parseRiskEdit, preserveRiskEdits, preserveScopedRisk, readRiskAssessmentTarget, riskAssessmentHref, riskEditValues,
 } from '../riskAssessment';
 
 const original: Risk = {
@@ -30,7 +30,10 @@ describe('risk assessment links', () => {
 describe('parseRiskEdit', () => {
   it('accepts existing risks without a residual assessment', () => {
     const edit = riskEditValues(original);
-    expect(parseRiskEdit(edit)).toEqual({ likelihood: 4, impact: 4, status: 'open', residualRisk: null, targetRisk: null });
+    expect(parseRiskEdit(edit)).toEqual({
+      likelihood: 4, impact: 4, status: 'open', residualRisk: null, targetRisk: null,
+      planning: { ownerUserId: null, acceptanceExpiresOn: null, reviewDueOn: null },
+    });
   });
 
   it('rejects invalid ratings, statuses, and a missing residual rationale', () => {
@@ -91,6 +94,20 @@ describe('applyRiskEdit', () => {
     const cleared = applyRiskEdit(planned, { ...riskEditValues(planned), targetRisk: null }, assessor);
     expect(cleared).toEqual({ ...previous, targetRiskRevision: 2 });
   });
+
+  it('keeps the owner and review date after reassessment and protects the cleared acceptance from a stale canvas', () => {
+    const planning = { ownerUserId: 'owner-1', acceptanceExpiresOn: '2026-07-26', reviewDueOn: '2026-07-29' };
+    const planned = applyRiskEdit(original, { ...riskEditValues(original), planning }, assessor, 'Engineer');
+    expect(preserveScopedRisk(original, planned)).toMatchObject({
+      ...planning, owner: 'Engineer', planningRevision: 1, acceptedBy: 'Reviewer',
+    });
+    const reassessed = applyRiskEdit(planned, { ...riskEditValues(planned), impact: 3 }, assessor);
+    expect(reassessed).toMatchObject({ ownerUserId: 'owner-1', owner: 'Engineer', reviewDueOn: '2026-07-29', planningRevision: 2 });
+    expect(reassessed).not.toHaveProperty('acceptanceExpiresOn');
+    const merged = preserveScopedRisk(planned, reassessed);
+    expect(merged).not.toHaveProperty('acceptedBy');
+    expect(merged.acceptanceExpiresOn).toBeUndefined();
+  });
 });
 
 it('preserves the latest target or removal across stale canvas updates', () => {
@@ -98,8 +115,8 @@ it('preserves the latest target or removal across stale canvas updates', () => {
   const node = (risk: Risk): DiagramNode => ({ id: 'component', type: 'software', position: { x: 0, y: 0 }, data: { label: 'Gateway', risks: [risk] } });
   const incoming = node({ ...original, status: 'mitigated' });
   const withTarget = node({ ...original, targetRisk, targetRiskRevision: 1 });
-  const merged = preserveRiskTargets([incoming], [withTarget]);
+  const merged = preserveRiskEdits([incoming], [withTarget]);
   expect(merged[0].data.risks?.[0]).toMatchObject({ status: 'mitigated', targetRisk, targetRiskRevision: 1 });
-  expect(preserveRiskTargets([withTarget], [node({ ...original, targetRiskRevision: 2 })])[0].data.risks?.[0])
+  expect(preserveRiskEdits([withTarget], [node({ ...original, targetRiskRevision: 2 })])[0].data.risks?.[0])
     .toMatchObject({ targetRisk: undefined, targetRiskRevision: 2 });
 });

@@ -66,6 +66,11 @@ export interface Risk {
     rationale: string;
   };
   targetRiskRevision?: number;
+  ownerUserId?: string;
+  owner?: string;
+  acceptanceExpiresOn?: string;
+  reviewDueOn?: string;
+  planningRevision?: number;
   residualRisk?: {
     likelihood: Risk['likelihood'];
     impact: Risk['impact'];

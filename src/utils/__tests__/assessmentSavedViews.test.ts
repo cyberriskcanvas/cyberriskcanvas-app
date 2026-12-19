@@ -15,9 +15,14 @@ describe('saved risk assessment views', () => {
     const view = {
       name: 'Hohe Risiken',
       search: 'Gateway West',
-      filters: { ...defaultAssessmentFilters, level: 'high', sort: 'risk-low' },
+      filters: { ...defaultAssessmentFilters, level: 'high', reviewDue: true, sort: 'risk-low' },
     };
     expect(readAssessmentSavedView(JSON.stringify(view))).toEqual(view);
+  });
+
+  it('restores views from before the review filter was introduced', () => {
+    const view = { name: 'Risks', search: '', filters: { ...defaultAssessmentFilters, reviewDue: undefined } };
+    expect(readAssessmentSavedView(JSON.stringify(view))?.filters.reviewDue).toBe(false);
   });
 
   it('rejects broken storage records and invalid filter values', () => {

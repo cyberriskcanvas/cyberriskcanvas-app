@@ -23,6 +23,7 @@ import { useT } from '@/hooks/useT';
 import { useRiskAssessmentT } from '@/i18n/riskAssessment';
 import { cn } from '@/utils/cn';
 import { calcRiskLevel } from '@/utils/riskAssessment';
+import { clearRiskAcceptance, riskAcceptanceState } from '@/utils/riskPlanning';
 
 type ExampleEntry = { threat: Omit<Threat, 'id'>; risk: Omit<Risk, 'id' | 'threatId' | 'level'> };
 
@@ -232,11 +233,7 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
 
   const revokeProfileAcceptance = (id: string) =>
     save(
-      risks.map((r) =>
-        r.id === id
-          ? { ...r, acceptedBy: undefined, acceptanceReason: undefined, acceptanceDate: undefined, acceptedByProfile: undefined }
-          : r,
-      ),
+      risks.map((r) => r.id === id ? clearRiskAcceptance(r) : r),
     );
 
   const updateStatus = (id: string, status: Risk['status']) =>
@@ -264,6 +261,7 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
             const threat = threats.find((th) => th.id === r.threatId);
             const score = r.likelihood * r.impact;
             const requiresTreatment = score >= 6;
+            const acceptance = riskAcceptanceState(r);
 
             return (
               <div key={r.id} className={cn('rounded-lg border p-3 shadow-xs', LEVEL_COLORS[r.level])}>
@@ -307,26 +305,28 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
                         {risk.rationale && <p className="mt-0.5 whitespace-pre-wrap break-words">{risk.rationale}</p>}
                       </div>
                     ))}
-                    {r.acceptedByProfile && (
+                    {(r.acceptedByProfile || acceptance === 'expired') && (
                       <div className="mt-1.5 flex flex-wrap items-center gap-2">
                         <span className={cn(
                           'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold',
-                          shouldAutoAcceptRisk(effectiveProfile, r.likelihood, r.impact)
+                          acceptance === 'accepted' && shouldAutoAcceptRisk(effectiveProfile, r.likelihood, r.impact)
                             ? 'bg-green-100 text-green-800'
                             : 'bg-amber-100 text-amber-800',
                         )}>
                           <Shield size={10} />
-                          {shouldAutoAcceptRisk(effectiveProfile, r.likelihood, r.impact)
-                            ? prt.riskHint.autoAcceptedBadge
-                            : prt.riskHint.staleAutoAcceptBadge}
+                          {acceptance === 'expired'
+                            ? assessmentT.status['acceptance-expired']
+                            : shouldAutoAcceptRisk(effectiveProfile, r.likelihood, r.impact)
+                              ? prt.riskHint.autoAcceptedBadge
+                              : prt.riskHint.staleAutoAcceptBadge}
                         </span>
-                        <button
+                        {r.acceptedByProfile && <button
                           type="button"
                           onClick={() => revokeProfileAcceptance(r.id)}
                           className="text-[10px] text-indigo-700 underline hover:text-indigo-900"
                         >
                           {prt.riskHint.revokeAcceptance}
-                        </button>
+                        </button>}
                       </div>
                     )}
                     {r.acceptanceReason && (
@@ -343,11 +343,11 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
                           className={cn(
                             'rounded px-2 py-0.5 text-[10px] font-medium transition-all',
                             r.status === s
-                              ? (s === 'open' && r.acceptedBy ? 'bg-green-100 text-green-800' : STATUS_COLORS[s])
+                              ? (s === 'open' && acceptance === 'accepted' ? 'bg-green-100 text-green-800' : STATUS_COLORS[s])
                               : inactiveBtn,
                           )}
                         >
-                          {s === 'open' && r.acceptedBy ? prt.riskHint.acceptedStatus : s}
+                          {s === 'open' && acceptance === 'accepted' ? prt.riskHint.acceptedStatus : s}
                         </button>
                       ))}
                     </div>

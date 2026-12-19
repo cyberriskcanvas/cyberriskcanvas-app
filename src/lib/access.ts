@@ -1,4 +1,14 @@
 import { prisma } from './db';
+import type { Prisma } from '@/generated/prisma/client';
+
+export function assignableProjectMember(projectId: string): Prisma.UserWhereInput {
+  return {
+    OR: [
+      { projects: { some: { id: projectId, teamId: null } } },
+      { memberships: { some: { team: { type: { not: 'review' }, projects: { some: { id: projectId } } } } } },
+    ],
+  };
+}
 
 /** Returns true if the user is a member of any review team. */
 export async function isReviewTeamMember(userId: string): Promise<boolean> {

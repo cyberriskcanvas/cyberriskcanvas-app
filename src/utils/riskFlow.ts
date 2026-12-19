@@ -1,4 +1,5 @@
 import type { Measure, Risk, RiskLevel, Threat } from '@/types';
+import { riskAcceptanceState } from './riskPlanning';
 
 /** Where a threat stands on its way from suggestion to implemented measure. */
 export type FlowStep = 'confirm' | 'rate' | 'measure' | 'implement' | 'done';
@@ -17,7 +18,7 @@ const LEVEL_ORDER: RiskLevel[] = ['critical', 'high', 'medium', 'low', 'negligib
 export function flowStep(threat: Threat, risk: Risk | null, measures: Measure[]): FlowStep {
   if (threat.draft) return 'confirm';
   if (!risk) return 'rate';
-  if (measures.length === 0 && risk.status !== 'mitigated' && !risk.acceptedBy) return 'measure';
+  if (measures.length === 0 && risk.status !== 'mitigated' && riskAcceptanceState(risk) !== 'accepted') return 'measure';
   if (measures.some((m) => m.status === 'open' || m.status === 'in-progress')) return 'implement';
   return 'done';
 }

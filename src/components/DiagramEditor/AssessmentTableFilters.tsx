@@ -50,12 +50,16 @@ export function AssessmentTableFilters({ rows, view, t, filters, locale, onChang
       {view !== 'assets' && <FilterSelect label={t.columns.status} all={labels.allStatuses} value={filters.status} options={statuses}
         unavailable={labels.unavailable}
         onChange={(status) => onChange({ ...filters, status })} />}
-      {view === 'measures' && <FilterSelect label={t.columns.owner} all={labels.allOwners} value={filters.owner} options={owners}
+      {(view === 'measures' || view === 'risks') && <FilterSelect label={t.columns.owner} all={labels.allOwners} value={filters.owner} options={owners}
         unavailable={labels.unavailable}
         onChange={(owner) => onChange({ ...filters, owner })} />}
       <FilterSelect label={labels.sort} value={filters.sort} options={sorts}
         unavailable={labels.unavailable}
         onChange={(selected) => onChange({ ...filters, sort: sorts.find(([id]) => id === selected)?.[0] ?? 'default' })} />
+      {view === 'risks' && <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={filters.reviewDue} onChange={(event) => onChange({ ...filters, reviewDue: event.target.checked })} />
+        {labels.dueReviews}
+      </label>}
     </div>
   );
 }

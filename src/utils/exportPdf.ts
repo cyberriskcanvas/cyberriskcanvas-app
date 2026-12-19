@@ -10,6 +10,7 @@ import type { Measure } from '@/types';
 import { generateStatementOfApplicability } from '@/data/tr03183h';
 import { BRAND, MM, PAGE_WIDTH, WHITE, dataTable, downloadPdf, note, pdfDocument, section, type Cell } from './pdf';
 import { calcRiskLevel } from './riskAssessment';
+import { riskAcceptanceState } from './riskPlanning';
 import { verificationEnglish } from '@/i18n/verification';
 import { requirementCode, type ProductSecurityRequirement } from './productSecurityRequirements';
 
@@ -120,15 +121,17 @@ export async function exportPdf(
       ? note('No risks defined.')
       : dataTable(
           ['Component', 'Linked Threat', 'Likelihood', 'Impact', 'Score', 'Level', 'Status'],
-          summary.risks.map((r): Cell[] => [
-            r.componentLabel, r.threatName ?? '-', String(r.likelihood), String(r.impact), String(r.likelihood * r.impact),
-            { text: r.level.toUpperCase(), color: RISK_COLOR[r.level.toLowerCase()], bold: RISK_COLOR[r.level.toLowerCase()] !== undefined },
-            r.acceptedByProfile
-              ? (r.acceptanceReason ? `Accepted (protection zone): ${r.acceptanceReason}` : 'Accepted (protection zone)')
-              : r.acceptedBy
-                ? (r.acceptanceReason ? `Accepted (${r.acceptedBy}): ${r.acceptanceReason}` : `Accepted (${r.acceptedBy})`)
-                : r.status,
-          ]),
+          summary.risks.map((r): Cell[] => {
+            const acceptance = riskAcceptanceState(r);
+            const source = r.acceptedByProfile ? 'protection zone' : r.acceptedBy;
+            const decision = acceptance === 'expired' ? `Acceptance expired (valid until ${r.acceptanceExpiresOn})` : `Accepted (${source})`;
+            const status = acceptance === 'none' ? r.status : [decision, r.acceptanceReason].filter(Boolean).join(' · ');
+            return [
+              r.componentLabel, r.threatName ?? '-', String(r.likelihood), String(r.impact), String(r.likelihood * r.impact),
+              { text: r.level.toUpperCase(), color: RISK_COLOR[r.level.toLowerCase()], bold: RISK_COLOR[r.level.toLowerCase()] !== undefined },
+              status,
+            ];
+          }),
           { fontSize: 7.5 },
         ),
   ];

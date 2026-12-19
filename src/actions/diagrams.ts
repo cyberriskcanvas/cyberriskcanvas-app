@@ -6,7 +6,7 @@ import { assertDiagramAccess, assertDiagramWriteAccess, assertProjectWriteAccess
 import { prisma } from '@/lib/db';
 import type { DiagramNode } from '@/types';
 import { preserveTraceabilityState } from '@/utils/measureVerification';
-import { preserveRiskTargets } from '@/utils/riskAssessment';
+import { preserveRiskEdits } from '@/utils/riskAssessment';
 
 export async function getDiagram(id: string) {
   const session = await requireSession();
@@ -56,7 +56,7 @@ export async function saveDiagram(
       const current = pending?.nodes ?? saved.nodes;
       if (Array.isArray(current)) {
         const savedNodes = current as unknown as DiagramNode[];
-        patch.nodes = preserveTraceabilityState(preserveRiskTargets(incoming, savedNodes), savedNodes);
+        patch.nodes = preserveTraceabilityState(preserveRiskEdits(incoming, savedNodes), savedNodes);
       }
       await bufferDiagram(id, patch, session.user.id, tx, { strict: true });
     });

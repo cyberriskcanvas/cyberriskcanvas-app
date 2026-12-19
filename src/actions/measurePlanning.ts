@@ -5,8 +5,9 @@ import { assertProjectAccess, canWriteProject } from '@/lib/access';
 import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeComponentEdit';
 import { requireSession } from '@/lib/auth';
 import { readCiTestRuns } from '@/lib/ciTestRuns';
+import { readFrozenCiTestRuns } from '@/lib/ciTestStatus';
 import { prisma } from '@/lib/db';
-import { readMeasureDiagrams } from '@/lib/releaseDiagrams';
+import { readFrozenDiagramSnapshots, readMeasureDiagrams } from '@/lib/releaseDiagrams';
 import { collectMeasureEntries, hasLinkedCiTests, measureWorkItems } from '@/utils/measureWorklist';
 import { compareMeasurePlans, measurePlanSnapshot, readMeasurePlanHistory, type MeasureHistoryCursor, type MeasureHistoryPage } from '@/utils/measureHistory';
 import { applyMeasurePlanning, isMyPendingMeasure, measurePlanningRevision, parseMeasurePlanning, readMeasurePlanning, type MeasurePlanningState, type PersonalMeasure } from '@/utils/measurePlanning';
@@ -86,26 +87,39 @@ export async function getMeasurePlanningHistory(
   return { entries, next: last && records.length > pageSize ? { id: last.id, createdAt: last.createdAt } : null };
 }
 
-export async function getProductMeasureWorklist(projectId: string) {
-  if (typeof projectId !== 'string' || !projectId || projectId.length > 200) return null;
+export async function getProductMeasureWorklist(projectId: string, versionId?: string) {
+  if (!validId(projectId) || (versionId !== undefined && !validId(versionId))) throw new Error('Invalid product or version');
   const session = await requireSession();
   await assertProjectAccess(projectId, session.user.id);
-  const [version, canEdit] = await Promise.all([
-    prisma.projectVersion.findFirst({
-      where: { projectId, status: 'active' }, orderBy: { number: 'desc' },
-      select: { id: true, number: true },
-    }),
-    canWriteProject(projectId, session.user.id),
-  ]);
-  if (!version) return null;
-  const [diagrams, assignees] = await Promise.all([
-    readMeasureDiagrams([projectId]),
+  const versions = await prisma.projectVersion.findMany({
+    where: { projectId, status: { in: ['active', 'frozen'] } },
+    select: { id: true, number: true, status: true, label: true, frozenAt: true },
+    orderBy: { number: 'desc' },
+  });
+  const selected = versionId ? versions.find(({ id }) => id === versionId) : versions.find(({ status }) => status === 'active');
+  if (!selected) return { versions, list: null };
+  const frozen = selected.status === 'frozen';
+  const canEdit = !frozen && await canWriteProject(projectId, session.user.id);
+  const [diagrams, assignees, archived] = await Promise.all([
+    frozen ? readFrozenDiagramSnapshots(projectId, [selected.id]) : readMeasureDiagrams([projectId]),
     canEdit ? prisma.user.findMany({ where: assignableMember(projectId), select: { id: true, name: true, email: true }, orderBy: [{ name: 'asc' }, { email: 'asc' }] }) : [],
+    frozen ? prisma.projectVersion.findUnique({
+      where: { id: selected.id, projectId, status: 'frozen' }, select: { frozenCiTestRuns: true },
+    }) : null,
   ]);
   const entries = collectMeasureEntries(diagrams);
-  const ci = hasLinkedCiTests(entries) ? await readCiTestRuns(projectId, version.id) : [];
-  if (!await prisma.projectVersion.findFirst({ where: { id: version.id, status: 'active' }, select: { id: true } })) return null;
-  return { version, canEdit, assignees, items: measureWorkItems(entries, ci), userId: session.user.id };
+  const ci = frozen ? readFrozenCiTestRuns(archived?.frozenCiTestRuns)
+    : hasLinkedCiTests(entries) ? await readCiTestRuns(projectId, selected.id) : [];
+  if (!frozen && !await prisma.projectVersion.findFirst({ where: { id: selected.id, status: 'active' }, select: { id: true } })) {
+    return { versions, list: null };
+  }
+  return {
+    versions,
+    list: {
+      version: selected, canEdit, assignees, items: measureWorkItems(entries, ci), userId: session.user.id,
+      snapshotsMissing: frozen && diagrams.length === 0,
+    },
+  };
 }
 
 export async function getMyMeasureWorklist(): Promise<PersonalMeasure[]> {

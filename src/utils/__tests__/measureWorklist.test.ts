@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Measure, SecurityTest } from '@/types';
 import { isMyPendingMeasure } from '../measurePlanning';
 import { collectMeasureEntries, hasLinkedCiTests, measureWorkItems } from '../measureWorklist';
+import { readFrozenCiTestRuns } from '@/lib/ciTestStatus';
 
 const ciTest = { id: 'sast', ciSource: 'sast', status: 'passed' } as SecurityTest;
 const manualTest = { id: 'review', status: 'passed' } as SecurityTest;
@@ -11,6 +12,20 @@ const diagram = (id: string, measures: Measure[], type = 'software') => ({
 });
 
 describe('measure worklists', () => {
+  it('distinguishes releases without captured CI evidence from captured empty CI results', () => {
+    const entries = collectMeasureEntries([diagram('release', [
+      { ...measure, securityTestIds: ['sast'] },
+      { ...measure, securityTestIds: ['review'] },
+      { ...measure, riskAccepted: true, securityTestIds: ['sast'] },
+    ])]);
+    const verification = (captured: unknown) =>
+      measureWorkItems(entries, readFrozenCiTestRuns(captured)).map(({ verification }) => verification);
+    expect(verification(null)).toEqual(['unknown', 'verified', 'not-applicable']);
+    expect(verification([])).toEqual(['pending', 'verified', 'not-applicable']);
+    expect(verification([{ source: 'sast', result: 'ok' }])).toEqual(['verified', 'verified', 'not-applicable']);
+    expect(verification([{ source: 'sast', result: 'findings' }])).toEqual(['failed', 'verified', 'not-applicable']);
+  });
+
   it('finds assignments in all diagrams by account, including duplicate local measure IDs', () => {
     const entries = collectMeasureEntries([
       diagram('first', [measure, { ...measure, ownerUserId: 'other-alex' }]),

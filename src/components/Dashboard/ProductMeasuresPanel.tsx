@@ -15,7 +15,7 @@ import { MeasurePlanForm } from './MeasurePlanForm';
 import { MeasureCsvButton } from './MeasureCsvButton';
 import { MeasureHistoryDialog } from './MeasureHistoryDialog';
 
-type Worklist = Awaited<ReturnType<typeof getProductMeasureWorklist>>;
+type WorklistResult = Awaited<ReturnType<typeof getProductMeasureWorklist>>;
 const pageSize = 25;
 const buttonClass = 'inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm hover:bg-[#f4f1ec] disabled:opacity-50';
 const statusClass: Record<MeasurePlanning['status'], string> = {
@@ -30,15 +30,18 @@ function updatePlan(item: MeasureWorkItem, plan: MeasurePlanningState): MeasureW
   return { ...item, plan, verification };
 }
 
-export function ProductMeasuresPanel({ projectId, projectName, initialFilter, target }: {
+export function ProductMeasuresPanel({ projectId, projectName, initialFilter, target, versionId, onVersionChange }: {
   projectId: string;
   projectName: string;
   initialFilter: MeasureWorkFilter;
   target: MeasureTarget | null;
+  versionId: string;
+  onVersionChange: (id: string) => void;
 }) {
   const { t, language } = useMeasurePlanningT();
   const vt = useVerificationT();
-  const [worklist, setWorklist] = useState<Worklist>(null);
+  const [versions, setVersions] = useState<WorklistResult['versions']>([]);
+  const [worklist, setWorklist] = useState<WorklistResult['list']>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -58,17 +61,24 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
     setLoadError(false);
     setFeedback(null);
     setEditing(null);
-    getProductMeasureWorklist(projectId).then((result) => {
-      if (!ignore) setWorklist(result);
+    setPage(null);
+    setHistoryItem(null);
+    getProductMeasureWorklist(projectId, versionId || undefined).then((result) => {
+      if (!ignore) {
+        setVersions(result.versions);
+        setWorklist(result.list);
+      }
     }).catch(() => {
       if (!ignore) { setLoadError(true); setWorklist(null); }
     }).finally(() => {
       if (!ignore) setLoading(false);
     });
     return () => { ignore = true; };
-  }, [projectId, refresh]);
+  }, [projectId, refresh, versionId]);
 
-  const today = localDateKey(new Date());
+  const frozen = worklist?.version.status === 'frozen';
+  const frozenDate = worklist?.version.frozenAt;
+  const today = frozen && frozenDate ? frozenDate.toISOString().slice(0, 10) : localDateKey(new Date());
   const upcoming = addCalendarDays(today, 7);
   const dateFormat = new Intl.DateTimeFormat(language === 'de' ? 'de-DE' : 'en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
   const counts = { all: 0, mine: 0, overdue: 0, dueSoon: 0, verification: 0, unassigned: 0 };
@@ -79,8 +89,11 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
     a.item.title.localeCompare(b.item.title)), [worklist, today, upcoming]);
   entries.forEach((entry) => entry.filters.forEach((key) => { counts[key] += 1; }));
   const resolved = entries.filter(({ item }) => item.plan.riskAccepted || item.plan.status === 'mitigated').length;
+  const filters = frozen ? measureWorkFilters.filter((value) =>
+    value !== 'mine' && (frozenDate || (value !== 'overdue' && value !== 'dueSoon'))) : measureWorkFilters;
+  const currentFilter = filters.includes(filter) ? filter : 'all';
   const search = query.trim().toLocaleLowerCase();
-  const filtered = entries.filter(({ item, filters }) => filters.includes(filter) &&
+  const filtered = entries.filter(({ item, filters }) => filters.includes(currentFilter) &&
     (!status || (item.plan.riskAccepted ? 'risk-accepted' : item.plan.status) === status) &&
     [item.title, item.diagramName, item.componentLabel, item.plan.owner].some((value) => value.toLocaleLowerCase().includes(search)));
   const linkedKey = target ? rowKey(target) : null;
@@ -122,14 +135,35 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="text-xl font-semibold">{t.title}</h2>
-          {worklist && <p className="text-sm text-[#6b6460]">{t.version(worklist.version.number)}</p>}
+          {worklist && <p className="text-sm text-[#6b6460]">
+            {frozen ? t.archive.heading(worklist.version.number, frozenDate ? dateFormat.format(frozenDate) : null)
+              : t.version(worklist.version.number)}
+          </p>}
         </div>
         <div className="flex flex-wrap gap-2">
+          {(versions.length > 0 || versionId) && (
+            <label className="flex items-center gap-2 text-sm text-[#6b6460]">
+              {t.archive.version}
+              <select value={versions.some(({ id, status }) => id === versionId && status === 'active') ? '' : versionId}
+                onChange={(event) => {
+                  setLoading(true);
+                  onVersionChange(event.target.value);
+                }}
+                disabled={loading || editing !== null}
+                className="max-w-56 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm text-[#1a1917]">
+                <option value="">{t.archive.working(versions.find(({ status }) => status === 'active')?.number)}</option>
+                {versions.filter(({ status }) => status === 'frozen').map(({ id, number, label }) => (
+                  <option key={id} value={id}>{t.archive.release(number, label)}</option>
+                ))}
+                {versionId && !versions.some(({ id }) => id === versionId) && <option value={versionId}>{t.archive.unavailable}</option>}
+              </select>
+            </label>
+          )}
           {worklist && <MeasureCsvButton
             className={buttonClass}
             count={filtered.length}
             disabled={loading || editing !== null}
-            product={{ name: projectName, versionNumber: worklist.version.number }}
+            product={{ name: projectName, versionNumber: worklist.version.number, frozen }}
             getRows={() => filtered.map(({ item }) => ({
               ...item, projectName, versionNumber: worklist.version.number,
               owner: item.plan.owner, dueDate: item.plan.dueDate,
@@ -143,9 +177,14 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
       </header>
       {loading && <p role="status" className="text-sm text-[#6b6460]">{t.loading}</p>}
       {loadError && <p role="alert" className="text-sm text-red-700">{t.loadFailed}</p>}
-      {!loading && !loadError && !worklist && <p className="text-sm text-[#6b6460]">{t.inactive}</p>}
+      {!loading && !loadError && !worklist && <p className="text-sm text-[#6b6460]">{versionId ? t.archive.unavailable : t.inactive}</p>}
       {feedback && <p role={feedback.error ? 'alert' : 'status'} className={cn('text-sm', feedback.error ? 'text-red-700' : 'text-green-800')}>{feedback.text}</p>}
       {!loading && worklist && <>
+        {frozen && <p className="text-sm text-[#6b6460]">{t.archive.scope}</p>}
+        {worklist.snapshotsMissing && <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">{t.archive.missingSnapshots}</p>}
+        {frozen && entries.some(({ item }) => item.verification === 'unknown') && (
+          <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">{t.archive.missingCi}</p>
+        )}
         {linkedKey && linkedIndex < 0 && <p role="status" className="text-sm text-[#6b6460]">
           {entries.some(({ item }) => rowKey(item) === linkedKey) ? t.linkedFiltered : t.linkedMissing}
         </p>}
@@ -156,13 +195,13 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
           </div>
         </div>}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-          {measureWorkFilters.map((value) => (
-            <button key={value} type="button" aria-pressed={filter === value} disabled={editing !== null}
+          {filters.map((value) => (
+            <button key={value} type="button" aria-pressed={currentFilter === value} disabled={editing !== null}
               onClick={() => { setFilter(value); setPage(0); }}
-              className={cn('rounded-lg border px-3 py-2 text-left disabled:opacity-70', filter === value
+              className={cn('rounded-lg border px-3 py-2 text-left disabled:opacity-70', currentFilter === value
                 ? 'border-[#1e293b] bg-[#1e293b] text-white' : 'border-[#e5e1d8] bg-white hover:bg-[#f4f1ec]')}>
               <span className="block text-lg font-semibold tabular-nums">{counts[value]}</span>
-              <span className="text-xs font-medium">{t.filters[value]}</span>
+              <span className="text-xs font-medium">{frozen && (value === 'overdue' || value === 'dueSoon') ? t.archive[value] : t.filters[value]}</span>
             </button>
           ))}
         </div>
@@ -185,7 +224,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
             <thead className="bg-[#f4f1ec] text-xs text-[#6b6460]">
               <tr>{[t.measure, t.component, t.owner, t.dueDate, t.status, vt.title]
                 .map((label) => <th key={label} scope="col" className="whitespace-nowrap px-3 py-2.5">{label}</th>)}
-                <th scope="col" className="sr-only">{t.actions}</th>
+                {!frozen && <th scope="col" className="sr-only">{t.actions}</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eeeae4]">
@@ -193,6 +232,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
                 const key = rowKey(item);
                 const linked = key === linkedKey;
                 const planStatus = item.plan.riskAccepted ? 'risk-accepted' : item.plan.status;
+                const overdue = (!frozen || !!frozenDate) && filters.includes('overdue');
                 return (
                   <Fragment key={key}>
                     <tr ref={linked ? linkedRow : undefined} tabIndex={linked ? -1 : undefined}
@@ -201,15 +241,15 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
                       <th scope="row" className="px-3 py-2.5 font-medium">{item.title}</th>
                       <td className="px-3 py-2.5">{item.componentLabel}<span className="block text-xs text-[#6b6460]">{item.diagramName}</span></td>
                       <td className="px-3 py-2.5">{item.plan.owner || t.unassigned}</td>
-                      <td className={cn('whitespace-nowrap px-3 py-2.5', filters.includes('overdue') && 'text-red-700')}>
+                      <td className={cn('whitespace-nowrap px-3 py-2.5', overdue && 'text-red-700')}>
                         {item.plan.dueDate ? <time dateTime={item.plan.dueDate}>{dateFormat.format(new Date(item.plan.dueDate))}</time> : '—'}
-                        {filters.includes('overdue') && <span className="block text-xs font-medium">{t.filters.overdue}</span>}
+                        {overdue && <span className="block text-xs font-medium">{frozen ? t.archive.overdue : t.filters.overdue}</span>}
                       </td>
                       <td className="px-3 py-2.5">
                         <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', statusClass[planStatus])}>{t.statuses[planStatus]}</span>
                       </td>
                       <td className="px-3 py-2.5 text-xs">{vt.statuses[item.verification]}</td>
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs">
+                      {!frozen && <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs">
                         <div className="flex justify-end gap-2">
                           {worklist.canEdit && <button type="button" disabled={editing !== null}
                             onClick={() => { setEditing(key); setFeedback(null); }}
@@ -225,7 +265,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
                             {t.openCanvas} <ArrowUpRight size={14} />
                           </Link>
                         </div>
-                      </td>
+                      </td>}
                     </tr>
                     {editing === key && (
                       <tr className="bg-[#faf9f7]"><td colSpan={7}>
@@ -236,7 +276,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
                   </Fragment>
                 );
               })}
-              {rows.length === 0 && <tr><td colSpan={7} className="p-6 text-center text-[#6b6460]">{entries.length ? t.noMatches : t.noMeasures}</td></tr>}
+              {rows.length === 0 && !worklist.snapshotsMissing && <tr><td colSpan={frozen ? 6 : 7} className="p-6 text-center text-[#6b6460]">{entries.length ? t.noMatches : t.noMeasures}</td></tr>}
             </tbody>
           </table>
         </div>

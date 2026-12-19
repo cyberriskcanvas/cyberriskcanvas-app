@@ -9,6 +9,7 @@ import { mergeChecklist } from './organisation';
 import { getOrg } from './organisationStore';
 import { readReleaseDiagrams, type ReleaseDiagrams } from './releaseDiagrams';
 import type { DiagramEdge, DiagramNode } from '@/types';
+import type { Prisma } from '@/generated/prisma/client';
 
 /** failOn null = the project's setting. */
 export interface GateParams { require: string[]; failOn: GateSeverity | null; checkModel: boolean }
@@ -30,8 +31,8 @@ export function parseGateParams(q: URLSearchParams): GateParams | { error: strin
 export const isGateSeverity = (v: unknown): v is GateSeverity => (GATE_SEVERITIES as readonly unknown[]).includes(v);
 
 /** The project's gate threshold (default high). */
-export async function projectFailOn(projectId: string): Promise<GateSeverity> {
-  const p = await prisma.project.findUnique({ where: { id: projectId }, select: { gateFailOn: true } });
+export async function projectFailOn(projectId: string, database: Pick<Prisma.TransactionClient, 'project'> = prisma): Promise<GateSeverity> {
+  const p = await database.project.findUnique({ where: { id: projectId }, select: { gateFailOn: true } });
   return isGateSeverity(p?.gateFailOn) ? p.gateFailOn : 'high';
 }
 

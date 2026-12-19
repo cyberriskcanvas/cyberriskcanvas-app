@@ -30,6 +30,7 @@ import { ProductMeasuresPanel } from '@/components/Dashboard/ProductMeasuresPane
 import { TraceabilityMatrix } from '@/components/Dashboard/TraceabilityMatrix';
 import { VersionComparisonPanel } from '@/components/Versioning/VersionComparisonPanel';
 import { useVersionComparisonT } from '@/i18n/versionComparison';
+import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import type { CiLatest } from '@/lib/ciTestStatus';
 import type { ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 import { NextSteps } from '@/components/Dashboard/NextSteps';
@@ -72,6 +73,7 @@ interface Props {
 export default function DashboardClient({ diagramId, projectId, diagramName, initialNodes, ciLatest, requirements, iec62443, craChecklist, operatingProfile, initialEdges, modelDismissed, annexVii, lockState }: Props) {
   const { t: pt } = usePanelsT();
   const comparisonT = useVersionComparisonT();
+  const { t: measureT } = useMeasurePlanningT();
   const [nodes] = useState<DiagramNode[]>(initialNodes as DiagramNode[]);
   const [exporting, setExporting] = useState<'pdf' | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -86,12 +88,20 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
   const validTab = TABS.includes(activeTab as TabId) ? activeTab : 'overview';
   const measureFilter = measureWorkFilters.find((filter) => filter === searchParams.get('filter')) ?? 'all';
   const measureTarget = readMeasureTarget(diagramId, searchParams.get('component'), searchParams.get('measure'));
+  const measureVersionId = searchParams.get('version') ?? '';
 
   const setTab = useCallback((id: TabId) => {
     const params = new URLSearchParams(searchParams.toString());
     params.set('tab', id);
     router.replace(`?${params.toString()}`, { scroll: false });
   }, [router, searchParams]);
+
+  const setMeasureVersion = (id: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (id) params.set('version', id);
+    else params.delete('version');
+    router.replace(`?${params.toString()}`, { scroll: false });
+  };
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -162,7 +172,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
                 className="flex items-center gap-2 rounded-lg bg-[#1e293b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#374151] disabled:opacity-50"
               >
                 {exporting === 'pdf' ? <RefreshCw size={13} className="animate-spin" /> : <FileText size={13} />}
-                Export PDF
+                {validTab === 'measures' && measureVersionId ? measureT.archive.workingPdf : 'Export PDF'}
               </button>
 
               <button
@@ -317,7 +327,8 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
 
         {validTab === 'measures' && (
           <ProductMeasuresPanel key={JSON.stringify([projectId, measureFilter, measureTarget && measureTargetKey(measureTarget)])}
-            projectId={projectId} projectName={diagramName} initialFilter={measureFilter} target={measureTarget} />
+            projectId={projectId} projectName={diagramName} initialFilter={measureFilter} target={measureTarget}
+            versionId={measureVersionId} onVersionChange={setMeasureVersion} />
         )}
 
         {validTab === 'compare' && <VersionComparisonPanel key={projectId} projectId={projectId} />}

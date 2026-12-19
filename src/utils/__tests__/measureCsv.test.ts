@@ -7,7 +7,7 @@ const labels = {
   statuses: { open: 'Open', 'in-progress': 'In progress', mitigated: 'Implemented', 'risk-accepted': 'Risk accepted' },
   verificationStatuses: {
     'not-applicable': 'Not applicable', unlinked: 'No tests linked', pending: 'Pending verification',
-    verified: 'Verified', failed: 'Failed', missing: 'Test link missing',
+    verified: 'Verified', failed: 'Failed', missing: 'Test link missing', unknown: 'Unknown',
   },
 };
 
@@ -36,5 +36,7 @@ describe('measure CSV', () => {
     expect(measureCsvFilename('de', '2027-01-03', { name: '../Gerät / Baugruppe ', versionNumber: 7 }))
       .toBe('Gerät-Baugruppe-massnahmen-v7-2027-01-03.csv');
     expect(measureCsvFilename('en', '2027-01-03')).toBe('my-measures-2027-01-03.csv');
+    expect(measureCsvFilename('en', '2027-01-03', { name: 'Appliance', versionNumber: 7, frozen: true }))
+      .toBe('Appliance-measures-release-v7-2027-01-03.csv');
   });
 });

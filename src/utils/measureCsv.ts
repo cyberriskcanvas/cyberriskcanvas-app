@@ -38,9 +38,10 @@ export function formatMeasureCsv(rows: readonly MeasureCsvRow[], labels: Labels,
   return '\uFEFF' + [columns, ...records].map((record) => record.map(csvCell).join(separator)).join('\r\n') + '\r\n';
 }
 
-export function measureCsvFilename(language: Lang, day: string, product?: { name: string; versionNumber: number }) {
+export function measureCsvFilename(language: Lang, day: string, product?: { name: string; versionNumber: number; frozen?: boolean }) {
   if (!product) return `${language === 'de' ? 'meine-massnahmen' : 'my-measures'}-${day}.csv`;
   const slug = product.name.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 72);
   const label = language === 'de' ? 'massnahmen' : 'measures';
-  return `${slug || 'product'}-${label}-v${product.versionNumber}-${day}.csv`;
+  const release = product.frozen ? (language === 'de' ? '-freigabe' : '-release') : '';
+  return `${slug || 'product'}-${label}${release}-v${product.versionNumber}-${day}.csv`;
 }

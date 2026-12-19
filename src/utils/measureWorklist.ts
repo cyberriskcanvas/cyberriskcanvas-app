@@ -27,19 +27,26 @@ export function collectMeasureEntries(diagrams: MeasureDiagram[], ownerUserId?: 
   });
 }
 
-export function hasLinkedCiTests(entries: MeasureEntry[]) {
-  return entries.some(({ measure, tests }) =>
-    tests.some((test) => test.ciSource && measure.securityTestIds?.includes(test.id)));
+function hasLinkedCiTest({ measure, tests }: MeasureEntry) {
+  return tests.some((test) => test.ciSource && measure.securityTestIds?.includes(test.id));
 }
 
-export function measureWorkItems(entries: MeasureEntry[], ci: CiLatest[]): MeasureWorkItem[] {
-  return entries.map(({ measure, tests, location }) => {
+export function hasLinkedCiTests(entries: MeasureEntry[]) {
+  return entries.some(hasLinkedCiTest);
+}
+
+export function measureWorkItems(entries: MeasureEntry[], ci: CiLatest[] | null): MeasureWorkItem[] {
+  return entries.map((entry) => {
+    const { measure, tests, location } = entry;
     const plan = readMeasurePlanning(measure);
+    if (ci === null && !plan.riskAccepted && hasLinkedCiTest(entry)) {
+      return { ...location, measureId: measure.id, title: measure.title, plan, verification: 'unknown', verificationWhenMitigated: 'unknown' };
+    }
     return {
       ...location, measureId: measure.id, title: measure.title, plan,
-      verification: getMeasureVerification(measure, tests, ci).status,
+      verification: getMeasureVerification(measure, tests, ci ?? []).status,
       verificationWhenMitigated: plan.riskAccepted ? 'not-applicable'
-        : getMeasureVerification({ ...measure, status: 'mitigated' }, tests, ci).status,
+        : getMeasureVerification({ ...measure, status: 'mitigated' }, tests, ci ?? []).status,
     };
   });
 }

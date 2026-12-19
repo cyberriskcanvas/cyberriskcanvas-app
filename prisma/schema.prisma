@@ -194,6 +194,8 @@ model ProjectVersion {
   createdAt    DateTime  @default(now())
   // Product security requirements are copied forward when this version is frozen.
   securityRequirements Json @default("[]")
+  // Effective CI results for measure verification at freeze. Null on legacy releases.
+  frozenCiTestRuns Json?
 
   sboms           ProjectSbom[]
   vulnerabilities ProjectVulnerability[]
@@ -244,6 +246,7 @@ model DiagramVersion {
   // Set for freeze snapshots. These are audit artifacts: never pruned, never listed past the limit.
   projectVersionId String?
   projectVersion   ProjectVersion? @relation(fields: [projectVersionId], references: [id], onDelete: NoAction)
+  diagramName      String? // Label at freeze time
   createdAt DateTime @default(now())
 
   @@index([diagramId])

@@ -1,5 +1,7 @@
 import { prisma } from './db';
 import { readReleaseDiagrams, type ReleaseDiagrams } from './releaseDiagrams';
+import { readCiTestRuns } from './ciTestRuns';
+import { collectMeasureEntries, hasLinkedCiTests } from '@/utils/measureWorklist';
 
 export class ActiveVersionChanged extends Error {
   constructor() {
@@ -24,10 +26,12 @@ export async function freezeActiveVersion(opts: {
   if (!active) throw new Error('No active version found for this project.');
 
   const diagrams = opts.releaseDiagrams ?? await readReleaseDiagrams(projectId);
+  const usesCi = hasLinkedCiTests(collectMeasureEntries(diagrams));
   return prisma.$transaction(async (tx) => {
+    const frozenCiTestRuns = usesCi ? await readCiTestRuns(projectId, active.id, tx) : [];
     const [frozen] = await tx.projectVersion.updateManyAndReturn({
       where: { id: active.id, status: 'active' },
-      data: { status: 'frozen', label, frozenAt: new Date(), frozenByName },
+      data: { status: 'frozen', label, frozenAt: new Date(), frozenByName, frozenCiTestRuns },
       select: { securityRequirements: true },
     });
     if (!frozen) throw new ActiveVersionChanged();
@@ -35,6 +39,7 @@ export async function freezeActiveVersion(opts: {
       await tx.diagramVersion.createMany({
         data: diagrams.map((d) => ({
           diagramId: d.id,
+          diagramName: d.name,
           projectVersionId: active.id,
           userId: opts.userId ?? null,
           nodes: d.nodes as object,

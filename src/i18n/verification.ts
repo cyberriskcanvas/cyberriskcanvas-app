@@ -16,7 +16,7 @@ const en = {
   cancel: 'Cancel',
   statuses: {
     'not-applicable': 'Not applicable', unlinked: 'No tests linked', pending: 'Pending verification',
-    verified: 'Verified', failed: 'Failed', missing: 'Test link missing',
+    verified: 'Verified', failed: 'Failed', missing: 'Test link missing', unknown: 'CI result not recorded at release',
   },
   testStatuses: { untested: 'Untested', passed: 'Passed', failed: 'Failed', missing: 'Missing' },
   invalid: 'Check the test selection.',
@@ -46,7 +46,7 @@ const de: typeof en = {
   cancel: 'Abbrechen',
   statuses: {
     'not-applicable': 'Nicht anwendbar', unlinked: 'Keine Tests zugeordnet', pending: 'Verifizierung offen',
-    verified: 'Verifiziert', failed: 'Fehlgeschlagen', missing: 'Testverknüpfung fehlt',
+    verified: 'Verifiziert', failed: 'Fehlgeschlagen', missing: 'Testverknüpfung fehlt', unknown: 'CI-Ergebnis bei Freigabe nicht erfasst',
   },
   testStatuses: { untested: 'Nicht getestet', passed: 'Bestanden', failed: 'Fehlgeschlagen', missing: 'Fehlt' },
   invalid: 'Prüfe die Testauswahl.',

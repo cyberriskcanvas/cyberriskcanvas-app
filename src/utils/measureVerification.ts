@@ -2,7 +2,7 @@ import { effectiveTestStatus, type CiLatest } from '@/lib/ciTestStatus';
 import type { DiagramNode, Measure, SecurityTest, SecurityTestStatus } from '@/types';
 import { preserveMeasurePlanning } from './measurePlanning';
 
-export type VerificationStatus = 'not-applicable' | 'unlinked' | 'pending' | 'verified' | 'failed' | 'missing';
+export type VerificationStatus = 'not-applicable' | 'unlinked' | 'pending' | 'verified' | 'failed' | 'missing' | 'unknown';
 export type VerificationTest = Pick<SecurityTest, 'id' | 'title' | 'requirementId' | 'ciSource'> & {
   status: SecurityTestStatus | 'missing';
 };

@@ -9,7 +9,7 @@ import { localDateKey } from '@/utils/measurePlanning';
 export function MeasureCsvButton({ count, getRows, product, disabled, className }: {
   count: number;
   getRows: () => MeasureCsvRow[];
-  product?: { name: string; versionNumber: number };
+  product?: { name: string; versionNumber: number; frozen?: boolean };
   disabled?: boolean;
   className: string;
 }) {

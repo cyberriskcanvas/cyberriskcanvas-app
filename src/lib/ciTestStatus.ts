@@ -1,6 +1,16 @@
 import type { SecurityTest, SecurityTestStatus } from '@/types';
 
-export interface CiLatest { source: string; result: string }
+export type CiLatest = { source: string; result: string };
+
+export function readFrozenCiTestRuns(value: unknown): CiLatest[] | null {
+  if (!Array.isArray(value)) return null;
+  const runs: CiLatest[] = [];
+  for (const run of value) {
+    if (!run || typeof run.source !== 'string' || (run.result !== 'ok' && run.result !== 'findings')) return null;
+    runs.push({ source: run.source, result: run.result });
+  }
+  return runs;
+}
 
 /**
  * Status of a security test that is linked to a CI source: all newest runs ok -> passed,

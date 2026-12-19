@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, ChevronDown, ListChecks, RefreshCw } from 'lucide-react';
 import { getMyMeasureWorklist } from '@/actions/measurePlanning';
+import { MeasureCsvButton } from '@/components/Dashboard/MeasureCsvButton';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useVerificationT } from '@/i18n/verification';
 import { cn } from '@/utils/cn';
@@ -12,6 +13,7 @@ import { addCalendarDays, localDateKey, measureCanvasHref, measureDueFilter, typ
 const filters = ['all', 'overdue', 'dueSoon', 'verification'] as const;
 const pageSize = 15;
 const buttonClass = 'rounded-md border border-[#e5e1d8] px-2.5 py-1.5 text-xs font-medium hover:bg-[#f4f1ec] disabled:opacity-50';
+const actionClass = cn(buttonClass, 'inline-flex items-center gap-1.5');
 
 export function MyMeasures() {
   const { t } = useMeasurePlanningT();
@@ -68,10 +70,13 @@ function MyMeasureList() {
     <div className="space-y-3 border-t border-[#eeeae4] px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-[#6b6460]">{t.personal.scope}</p>
-        <button type="button" disabled={!items && !loadError} className={cn(buttonClass, 'inline-flex items-center gap-1.5')}
-          onClick={() => { setItems(null); setLoadError(false); setRefresh((value) => value + 1); }}>
-          <RefreshCw size={13} /> {t.reload}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {items && <MeasureCsvButton className={actionClass} count={visible.length} getRows={() => visible.map(({ item }) => item)} />}
+          <button type="button" disabled={!items && !loadError} className={actionClass}
+            onClick={() => { setItems(null); setLoadError(false); setRefresh((value) => value + 1); }}>
+            <RefreshCw size={13} /> {t.reload}
+          </button>
+        </div>
       </div>
       {loadError && <p role="alert" className="text-sm text-red-700">{t.loadFailed}</p>}
       {!items && !loadError && <p role="status" className="text-sm text-[#6b6460]">{t.loading}</p>}

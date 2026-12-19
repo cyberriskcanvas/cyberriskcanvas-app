@@ -25,6 +25,8 @@ export type MeasureWorkItem = {
 };
 export type PersonalMeasure = Omit<MeasureWorkItem, 'plan' | 'verificationWhenMitigated'> & {
   projectName: string;
+  versionNumber: number;
+  owner: string;
   dueDate: MeasurePlanning['dueDate'];
   status: MeasurePlanning['status'];
 };

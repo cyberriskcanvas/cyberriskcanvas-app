@@ -12,6 +12,7 @@ import {
 } from '@/utils/measurePlanning';
 import { cn } from '@/utils/cn';
 import { MeasurePlanForm } from './MeasurePlanForm';
+import { MeasureCsvButton } from './MeasureCsvButton';
 
 type Worklist = Awaited<ReturnType<typeof getProductMeasureWorklist>>;
 const pageSize = 25;
@@ -28,7 +29,11 @@ function updatePlan(item: MeasureWorkItem, plan: MeasurePlanningState): MeasureW
   return { ...item, plan, verification };
 }
 
-export function ProductMeasuresPanel({ projectId, initialFilter }: { projectId: string; initialFilter: MeasureWorkFilter }) {
+export function ProductMeasuresPanel({ projectId, projectName, initialFilter }: {
+  projectId: string;
+  projectName: string;
+  initialFilter: MeasureWorkFilter;
+}) {
   const { t, language } = useMeasurePlanningT();
   const vt = useVerificationT();
   const [worklist, setWorklist] = useState<Worklist>(null);
@@ -104,9 +109,22 @@ export function ProductMeasuresPanel({ projectId, initialFilter }: { projectId: 
           <h2 className="text-xl font-semibold">{t.title}</h2>
           {worklist && <p className="text-sm text-[#6b6460]">{t.version(worklist.version.number)}</p>}
         </div>
-        <button type="button" onClick={() => setRefresh((value) => value + 1)} disabled={loading || editing !== null} className={buttonClass}>
-          <RefreshCw size={14} /> {t.reload}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {worklist && <MeasureCsvButton
+            className={buttonClass}
+            count={filtered.length}
+            disabled={loading || editing !== null}
+            product={{ name: projectName, versionNumber: worklist.version.number }}
+            getRows={() => filtered.map(({ item }) => ({
+              ...item, projectName, versionNumber: worklist.version.number,
+              owner: item.plan.owner, dueDate: item.plan.dueDate,
+              status: item.plan.riskAccepted ? 'risk-accepted' : item.plan.status,
+            }))}
+          />}
+          <button type="button" onClick={() => setRefresh((value) => value + 1)} disabled={loading || editing !== null} className={buttonClass}>
+            <RefreshCw size={14} /> {t.reload}
+          </button>
+        </div>
       </header>
       {loading && <p role="status" className="text-sm text-[#6b6460]">{t.loading}</p>}
       {loadError && <p role="alert" className="text-sm text-red-700">{t.loadFailed}</p>}

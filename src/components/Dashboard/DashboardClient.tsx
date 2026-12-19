@@ -315,7 +315,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ini
         )}
 
         {validTab === 'measures' && (
-          <ProductMeasuresPanel key={`${projectId}:${measureFilter}`} projectId={projectId} initialFilter={measureFilter} />
+          <ProductMeasuresPanel key={`${projectId}:${measureFilter}`} projectId={projectId} projectName={diagramName} initialFilter={measureFilter} />
         )}
 
         {validTab === 'compare' && <VersionComparisonPanel key={projectId} projectId={projectId} />}

@@ -54,7 +54,7 @@ export async function getMyMeasureWorklist(): Promise<PersonalMeasure[]> {
     },
     select: {
       id: true, name: true,
-      versions: { where: { status: 'active' }, orderBy: { number: 'desc' }, take: 1, select: { id: true } },
+      versions: { where: { status: 'active' }, orderBy: { number: 'desc' }, take: 1, select: { id: true, number: true } },
     },
   });
   const diagrams = await readMeasureDiagrams(projects.map(({ id }) => id));
@@ -67,7 +67,8 @@ export async function getMyMeasureWorklist(): Promise<PersonalMeasure[]> {
     const ci = hasLinkedCiTests(awaitingVerification) ? await readCiTestRuns(id, version.id) : [];
     const items = measureWorkItems(entries, ci).filter((item) => isMyPendingMeasure(item, user.id))
       .map(({ plan, verification, verificationWhenMitigated: _verificationWhenMitigated, ...item }): PersonalMeasure => ({
-        ...item, projectName: name, dueDate: plan.dueDate, status: plan.status, verification,
+        ...item, projectName: name, versionNumber: version.number,
+        owner: plan.owner, dueDate: plan.dueDate, status: plan.status, verification,
       }));
     return { items, versionId: version.id };
   }));

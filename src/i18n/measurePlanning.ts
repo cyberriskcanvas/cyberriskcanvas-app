@@ -39,6 +39,13 @@ const en = {
   back: 'Previous page',
   next: 'Next page',
   page: (first: number, last: number, count: number) => `${first}–${last} of ${count}`,
+  csv: {
+    download: 'Export CSV',
+    scope: (count: number) => count === 1 ? 'Download the matching measure' : `Download all ${count} matching measures`,
+    product: 'Product',
+    version: 'Version',
+    diagram: 'Diagram',
+  },
   personal: {
     title: 'My measures',
     scope: 'Assigned measures in active versions of products you can access.',
@@ -88,6 +95,13 @@ const de: typeof en = {
   back: 'Vorherige Seite',
   next: 'Nächste Seite',
   page: (first, last, count) => `${first}–${last} von ${count}`,
+  csv: {
+    download: 'CSV exportieren',
+    scope: (count) => count === 1 ? 'Die passende Maßnahme herunterladen' : `Alle ${count} passenden Maßnahmen herunterladen`,
+    product: 'Produkt',
+    version: 'Version',
+    diagram: 'Diagramm',
+  },
   personal: {
     title: 'Meine Maßnahmen',
     scope: 'Dir zugewiesene Maßnahmen in den aktiven Versionen der Produkte, auf die du Zugriff hast.',

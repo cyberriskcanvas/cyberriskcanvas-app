@@ -44,6 +44,17 @@ describe('compareVersionSnapshots', () => {
     }]);
   });
 
+  it('compares planned targets separately from actual assessments and established decisions', () => {
+    const before = component('server', 10);
+    const after = component('server', 10);
+    after.data.risks = [{ ...risk, targetRisk: { likelihood: 1, impact: 3, rationale: '' } }];
+    const result = compareVersionSnapshots(side([before]), side([after]));
+    expect(result.changes).toMatchObject([{
+      category: 'risks', kind: 'modified', fields: [{ name: 'targetRating', before: '', after: '1 × 3 = 3' }],
+    }]);
+    expect(result.review).toEqual([]);
+  });
+
   it('assigns a connection review to both affected components when encryption changes', () => {
     const nodes = [component('server', 10), component('client', 500)];
     const edge = { id: 'interface', source: 'client', target: 'server', data: { encrypted: false, protocol: 'HTTP' } };

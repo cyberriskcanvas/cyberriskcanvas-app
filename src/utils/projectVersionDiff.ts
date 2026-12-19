@@ -198,7 +198,8 @@ function diagramEntities(diagrams: VersionDiagram[], ciLatest: VersionSide['ciLa
         const id = key(diagram.id, node.id, risk.id);
         const label = threatNames.get(risk.threatId) ?? risk.id;
         const fields = {
-          initialRating: riskRating(risk), residualRating: riskRating(risk.residualRisk),
+          initialRating: riskRating(risk), targetRating: riskRating(risk.targetRisk), targetRationale: risk.targetRisk?.rationale || undefined,
+          residualRating: riskRating(risk.residualRisk),
           residualRationale: risk.residualRisk?.rationale, status: risk.status, mitigation: risk.mitigation,
           acceptance: risk.acceptanceReason, acceptedBy: risk.acceptedBy, protectionAcceptance: risk.acceptedByProfile,
           threat: risk.threatId, bsiEnvironment: risk.bsiEnvironment,

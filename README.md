@@ -32,6 +32,7 @@ See [cyberriskcanvas.com](https://cyberriskcanvas.com) for the EU CRA / IEC 6244
 
 - Visual architecture canvas - drag-and-drop components, data flows, trust boundaries
 - TARA workflow - STRIDE classification, risk assessment, treatment tracking
+- Record a planned target risk alongside the initial and assessed residual risks. The assessment workspace and version comparison include the planning values in their exports.
 - Filter and sort the diagram's risk assessment by component, status, risk level or measure owner, depending on the selected table.
 - Save named risk assessment views with the current search, filters and sort order in your browser.
 - Export the filtered risks, threats, measures or assets table as a CSV with the product, diagram and version.

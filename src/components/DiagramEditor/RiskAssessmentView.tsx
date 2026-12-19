@@ -76,7 +76,7 @@ export function RiskAssessmentView({
 
   const tableView = view === 'requirements' ? 'risks' : view;
   const columns = {
-    risks: [t.columns.risk, t.original, t.residual, t.columns.status],
+    risks: [t.columns.risk, t.original, t.targetRisk, t.residual, t.columns.status],
     threats: [t.columns.threat, 'STRIDE', t.columns.status],
     measures: [t.columns.measure, t.columns.status, t.columns.owner, t.columns.dueDate, rt.title, vt.tests],
     assets: [t.columns.asset, t.columns.category],
@@ -91,9 +91,9 @@ export function RiskAssessmentView({
         cells: [
           risk.threatName ?? '—',
           `${t.levels[risk.level]} (${score})`,
-          risk.residualRisk
-            ? `${t.levels[calcRiskLevel(risk.residualRisk.likelihood, risk.residualRisk.impact)]} (${risk.residualRisk.likelihood * risk.residualRisk.impact})`
-            : '—',
+          ...[risk.targetRisk, risk.residualRisk].map((rating) => rating
+            ? `${t.levels[calcRiskLevel(rating.likelihood, rating.impact)]} (${rating.likelihood * rating.impact})`
+            : '—'),
           t.status[status] ?? '—',
         ],
       };

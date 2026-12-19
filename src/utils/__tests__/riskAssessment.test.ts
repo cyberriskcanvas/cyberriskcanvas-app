@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { Risk } from '@/types';
-import { applyRiskEdit, calcRiskLevel, parseRiskEdit, readRiskAssessmentTarget, riskAssessmentHref, riskEditValues } from '../riskAssessment';
+import type { DiagramNode, Risk } from '@/types';
+import {
+  applyRiskEdit, calcRiskLevel, parseRiskEdit, preserveRiskTargets, readRiskAssessmentTarget, riskAssessmentHref, riskEditValues,
+} from '../riskAssessment';
 
 const original: Risk = {
   id: 'risk-1', threatId: 'threat-1', likelihood: 4, impact: 4, level: 'high', status: 'open',
@@ -28,7 +30,7 @@ describe('risk assessment links', () => {
 describe('parseRiskEdit', () => {
   it('accepts existing risks without a residual assessment', () => {
     const edit = riskEditValues(original);
-    expect(parseRiskEdit(edit)).toEqual({ likelihood: 4, impact: 4, status: 'open', residualRisk: null });
+    expect(parseRiskEdit(edit)).toEqual({ likelihood: 4, impact: 4, status: 'open', residualRisk: null, targetRisk: null });
   });
 
   it('rejects invalid ratings, statuses, and a missing residual rationale', () => {
@@ -43,6 +45,16 @@ describe('parseRiskEdit', () => {
     expect(parseRiskEdit({
       ...edit, residualRisk: { likelihood: 1, impact: 4, rationale: ' Verified controls. ', assessedBy: 'Other user' },
     })?.residualRisk).toEqual({ likelihood: 1, impact: 4, rationale: 'Verified controls.' });
+  });
+
+  it('accepts a target without a rationale and distinguishes removal from older inputs', () => {
+    const oldInput = { likelihood: 4, impact: 4, status: 'open', residualRisk: null };
+    expect(parseRiskEdit(oldInput)).not.toHaveProperty('targetRisk');
+    expect(parseRiskEdit({ ...oldInput, targetRisk: null })).toHaveProperty('targetRisk', null);
+    expect(parseRiskEdit({ ...oldInput, targetRisk: { likelihood: 2, impact: 3 } })?.targetRisk)
+      .toEqual({ likelihood: 2, impact: 3, rationale: '' });
+    expect(parseRiskEdit({ ...oldInput, targetRisk: { likelihood: 0, impact: 3 } })).toBeNull();
+    expect(parseRiskEdit({ ...oldInput, targetRisk: { likelihood: 1, impact: 3, rationale: 'x'.repeat(2001) } })).toBeNull();
   });
 });
 
@@ -69,4 +81,25 @@ describe('applyRiskEdit', () => {
     const updated = applyRiskEdit(previous, { ...riskEditValues(previous), status: 'in-progress' }, { ...assessor, assessedAt: 'later' });
     expect(updated).toEqual({ ...previous, status: 'in-progress' });
   });
+
+  it('edits or removes the target independently of the actual assessments and acceptance', () => {
+    const targetRisk = { likelihood: 1 as const, impact: 3 as const, rationale: 'Planned restriction' };
+    const residualRisk = { likelihood: 2 as const, impact: 3 as const, rationale: 'Observed outcome', ...assessor };
+    const previous = { ...original, residualRisk };
+    const planned = applyRiskEdit(previous, { ...riskEditValues(previous), targetRisk }, assessor);
+    expect(planned).toEqual({ ...previous, targetRisk, targetRiskRevision: 1 });
+    const cleared = applyRiskEdit(planned, { ...riskEditValues(planned), targetRisk: null }, assessor);
+    expect(cleared).toEqual({ ...previous, targetRiskRevision: 2 });
+  });
+});
+
+it('preserves the latest target or removal across stale canvas updates', () => {
+  const targetRisk = { likelihood: 2 as const, impact: 3 as const, rationale: '' };
+  const node = (risk: Risk): DiagramNode => ({ id: 'component', type: 'software', position: { x: 0, y: 0 }, data: { label: 'Gateway', risks: [risk] } });
+  const incoming = node({ ...original, status: 'mitigated' });
+  const withTarget = node({ ...original, targetRisk, targetRiskRevision: 1 });
+  const merged = preserveRiskTargets([incoming], [withTarget]);
+  expect(merged[0].data.risks?.[0]).toMatchObject({ status: 'mitigated', targetRisk, targetRiskRevision: 1 });
+  expect(preserveRiskTargets([withTarget], [node({ ...original, targetRiskRevision: 2 })])[0].data.risks?.[0])
+    .toMatchObject({ targetRisk: undefined, targetRiskRevision: 2 });
 });

@@ -1,8 +1,8 @@
-import type { Risk, RiskLevel } from '@/types';
+import type { DiagramNode, Risk, RiskLevel } from '@/types';
 
 export const riskRatings = [1, 2, 3, 4, 5] as const;
 export const riskStatuses = ['open', 'in-progress', 'mitigated'] as const;
-export const maxResidualRationaleLength = 2000;
+export const maxRiskRationaleLength = 2000;
 
 export type RiskTarget = { diagramId: string; componentId: string; riskId: string };
 export type RiskAssessmentTarget = Omit<RiskTarget, 'diagramId'> & { versionId: string };
@@ -21,9 +21,12 @@ export function riskAssessmentHref({ diagramId, componentId, riskId }: RiskTarge
   return `/diagram/${encodeURIComponent(diagramId)}?${query}`;
 }
 
+type RatingEdit = NonNullable<Risk['targetRisk']>;
 export type RiskEdit = Pick<Risk, 'likelihood' | 'impact' | 'status'> & {
-  residualRisk: Pick<NonNullable<Risk['residualRisk']>, 'likelihood' | 'impact' | 'rationale'> | null;
+  residualRisk: RatingEdit | null;
+  targetRisk: RatingEdit | null;
 };
+type RiskEditInput = Omit<RiskEdit, 'targetRisk'> & { targetRisk?: RiskEdit['targetRisk'] };
 
 export function calcRiskLevel(likelihood: number, impact: number): RiskLevel {
   const score = likelihood * impact;
@@ -38,26 +41,36 @@ function isRating(value: unknown): value is Risk['likelihood'] {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5;
 }
 
-export function parseRiskEdit(value: unknown): RiskEdit | null {
+function parseRating(value: unknown, requiresRationale: boolean): RatingEdit | null {
+  if (!value || typeof value !== 'object') return null;
+  const { likelihood, impact, rationale = '' } = value as Record<string, unknown>;
+  if (!isRating(likelihood) || !isRating(impact)) return null;
+  if (typeof rationale !== 'string' || rationale.length > maxRiskRationaleLength || (requiresRationale && !rationale.trim())) return null;
+  return { likelihood, impact, rationale: rationale.trim() };
+}
+
+export function parseRiskEdit(value: unknown): RiskEditInput | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { likelihood, impact, status, residualRisk } = value as Record<string, unknown>;
+  const { likelihood, impact, status, residualRisk, targetRisk } = value as Record<string, unknown>;
   if (!isRating(likelihood) || !isRating(impact)) return null;
   if (status !== 'open' && status !== 'in-progress' && status !== 'mitigated') return null;
-  if (residualRisk === null) return { likelihood, impact, status, residualRisk };
-  if (typeof residualRisk !== 'object' || residualRisk === null) return null;
-  const { likelihood: residualLikelihood, impact: residualImpact, rationale } = residualRisk as Record<string, unknown>;
-  if (!isRating(residualLikelihood) || !isRating(residualImpact)) return null;
-  if (typeof rationale !== 'string' || !rationale.trim() || rationale.length > maxResidualRationaleLength) return null;
-  return { likelihood, impact, status, residualRisk: { likelihood: residualLikelihood, impact: residualImpact, rationale: rationale.trim() } };
+  const residual = parseRating(residualRisk, true);
+  const target = parseRating(targetRisk, false);
+  if (residualRisk !== null && !residual) return null;
+  if (targetRisk != null && !target) return null;
+  return { likelihood, impact, status, residualRisk: residual, ...(targetRisk !== undefined && { targetRisk: target }) };
 }
 
 export function riskEditValues(risk: Risk): RiskEdit {
-  const { likelihood, impact, status, residualRisk } = risk;
+  const { likelihood, impact, status, residualRisk, targetRisk } = risk;
   return {
     likelihood, impact, status,
     residualRisk: residualRisk
       ? { likelihood: residualRisk.likelihood, impact: residualRisk.impact, rationale: residualRisk.rationale }
       : null,
+    targetRisk: targetRisk ? {
+      likelihood: targetRisk.likelihood, impact: targetRisk.impact, rationale: targetRisk.rationale?.trim() ?? '',
+    } : null,
   };
 }
 
@@ -75,6 +88,11 @@ export function applyRiskEdit(risk: Risk, edit: RiskEdit, assessor: { assessedBy
     if (edit.residualRisk) updated.residualRisk = { ...edit.residualRisk, ...assessor };
     else delete updated.residualRisk;
   }
+  if (JSON.stringify(previous.targetRisk) !== JSON.stringify(edit.targetRisk)) {
+    if (edit.targetRisk) updated.targetRisk = edit.targetRisk;
+    else delete updated.targetRisk;
+    updated.targetRiskRevision = (risk.targetRiskRevision ?? 0) + 1;
+  }
   // An acceptance applies to the assessment on which the decision was made.
   if (previous.likelihood !== edit.likelihood || previous.impact !== edit.impact || residualChanged) {
     delete updated.acceptedBy;
@@ -83,4 +101,25 @@ export function applyRiskEdit(risk: Risk, edit: RiskEdit, assessor: { assessedBy
     delete updated.acceptanceReason;
   }
   return updated;
+}
+
+/** Canvas changes can arrive with a target from before a scoped edit or removal. */
+export function preserveTargetRisk(incoming: Risk, saved: Risk): Risk {
+  if ((incoming.targetRiskRevision ?? 0) >= (saved.targetRiskRevision ?? 0)) return incoming;
+  return { ...incoming, targetRisk: saved.targetRisk, targetRiskRevision: saved.targetRiskRevision };
+}
+
+export function preserveRiskTargets(incoming: DiagramNode[], current: DiagramNode[]): DiagramNode[] {
+  const nodesById = new Map(current.map((node) => [node.id, node]));
+  return incoming.map((node) => {
+    const saved = nodesById.get(node.id)?.data?.risks;
+    const risks = node.data?.risks;
+    if (!Array.isArray(saved) || !Array.isArray(risks) || !saved.length || !risks.length) return node;
+    const risksById = new Map(saved.map((risk) => [risk.id, risk]));
+    const merged = risks.map((risk) => {
+      const previous = risksById.get(risk.id);
+      return previous ? preserveTargetRisk(risk, previous) : risk;
+    });
+    return merged.some((risk, index) => risk !== risks[index]) ? { ...node, data: { ...node.data, risks: merged } } : node;
+  });
 }

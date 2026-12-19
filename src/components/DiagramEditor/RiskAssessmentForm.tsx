@@ -1,9 +1,9 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { Fragment, useId, useState } from 'react';
 import { useRiskAssessmentT } from '@/i18n/riskAssessment';
 import type { Risk } from '@/types';
-import { calcRiskLevel, maxResidualRationaleLength, riskEditValues, riskRatings, riskStatuses, type RiskEdit } from '@/utils/riskAssessment';
+import { calcRiskLevel, maxRiskRationaleLength, riskEditValues, riskRatings, riskStatuses, type RiskEdit } from '@/utils/riskAssessment';
 
 const fieldClass = 'mt-1 w-full rounded-md border border-[#ded9cf] bg-white px-2 py-1.5 text-sm';
 
@@ -26,12 +26,16 @@ export function RiskAssessmentForm({ risk, onSave, onCancel }: {
 }) {
   const t = useRiskAssessmentT();
   const statusId = useId();
+  const rationaleId = useId();
   const [expected] = useState(() => riskEditValues(risk));
   const [edit, setEdit] = useState(expected);
   const [saving, setSaving] = useState(false);
-  const { residualRisk } = edit;
   const scoreText = (likelihood: number, impact: number) => `${t.levels[calcRiskLevel(likelihood, impact)]} (${likelihood * impact})`;
   const hasChanges = JSON.stringify(edit) !== JSON.stringify(expected);
+  const optionalRatings = [
+    { key: 'targetRisk', heading: t.targetRisk, toggle: t.recordTargetRisk, rationale: t.targetRationale, required: false },
+    { key: 'residualRisk', heading: t.residual, toggle: t.recordResidual, rationale: t.rationale, required: true },
+  ] as const;
 
   return (
     <form className="space-y-4 p-4" onSubmit={async (event) => {
@@ -57,33 +61,41 @@ export function RiskAssessmentForm({ risk, onSave, onCancel }: {
           </div>
         </div>
         <p className="text-sm text-[#3d3a36]" aria-live="polite">{scoreText(edit.likelihood, edit.impact)}</p>
-        <label className="flex items-center gap-2 text-sm font-semibold">
-          <input type="checkbox" checked={residualRisk !== null} onChange={(event) => setEdit({
-            ...edit,
-            residualRisk: event.target.checked
-              ? expected.residualRisk ?? { likelihood: edit.likelihood, impact: edit.impact, rationale: '' }
-              : null,
-          })} />
-          {t.recordResidual}
-        </label>
-        {residualRisk && (
-          <fieldset className="space-y-2 border-l-2 border-[#ded9cf] pl-3">
-            <legend className="sr-only">{t.residual}</legend>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <RatingField label={t.likelihood} value={residualRisk.likelihood} onChange={(likelihood) => setEdit({ ...edit, residualRisk: { ...residualRisk, likelihood } })} />
-              <RatingField label={t.impact} value={residualRisk.impact} onChange={(impact) => setEdit({ ...edit, residualRisk: { ...residualRisk, impact } })} />
-            </div>
-            <p className="text-sm text-[#3d3a36]" aria-live="polite">{scoreText(residualRisk.likelihood, residualRisk.impact)}</p>
-            <label className="block text-sm font-medium">
-              {t.rationale}
-              <textarea value={residualRisk.rationale} onChange={(event) => setEdit({
-                ...edit, residualRisk: { ...residualRisk, rationale: event.target.value },
-              })} className={fieldClass} rows={2} maxLength={maxResidualRationaleLength} required />
-            </label>
-          </fieldset>
-        )}
+        {optionalRatings.map(({ key, heading, toggle, rationale, required }) => {
+          const rating = edit[key];
+          const fieldId = `${rationaleId}-${key}`;
+          return (
+            <Fragment key={key}>
+              <label className="flex items-center gap-2 text-sm font-semibold">
+                <input type="checkbox" checked={rating !== null} onChange={(event) => setEdit({
+                  ...edit,
+                  [key]: event.target.checked
+                    ? expected[key] ?? { likelihood: edit.likelihood, impact: edit.impact, rationale: '' }
+                    : null,
+                })} />
+                {toggle}
+              </label>
+              {rating && (
+                <fieldset className="space-y-2 border-l-2 border-[#ded9cf] pl-3">
+                  <legend className="sr-only">{heading}</legend>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <RatingField label={t.likelihood} value={rating.likelihood} onChange={(likelihood) => setEdit({ ...edit, [key]: { ...rating, likelihood } })} />
+                    <RatingField label={t.impact} value={rating.impact} onChange={(impact) => setEdit({ ...edit, [key]: { ...rating, impact } })} />
+                  </div>
+                  <p className="text-sm text-[#3d3a36]" aria-live="polite">{scoreText(rating.likelihood, rating.impact)}</p>
+                  <div>
+                    <label htmlFor={fieldId} className="block text-sm font-medium">{rationale}</label>
+                    <textarea id={fieldId} value={rating.rationale} onChange={(event) => setEdit({
+                      ...edit, [key]: { ...rating, rationale: event.target.value },
+                    })} className={fieldClass} rows={2} maxLength={maxRiskRationaleLength} required={required} />
+                  </div>
+                </fieldset>
+              )}
+            </Fragment>
+          );
+        })}
       </fieldset>
-      {risk.acceptedBy && <p className="text-xs text-[#6b6460]">{t.acceptanceReset}</p>}
+      {(risk.acceptedBy || risk.acceptedByProfile) && <p className="text-xs text-[#6b6460]">{t.acceptanceReset}</p>}
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} disabled={saving} className="rounded-md border border-[#ded9cf] px-3 py-1.5 text-sm">
           {t.cancel}

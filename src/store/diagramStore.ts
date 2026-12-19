@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { applyNodeChanges, applyEdgeChanges, type NodeChange, type EdgeChange, type Viewport } from '@xyflow/react';
 import type { DiagramNode, DiagramEdge, CollabUser, CollabCursor, NodeData, EdgeData, Risk } from '@/types';
 import { readMeasurePlanning, type MeasurePlanningState } from '@/utils/measurePlanning';
+import { preserveTargetRisk } from '@/utils/riskAssessment';
 
 interface DiagramStore {
   diagramId: string | null;
@@ -94,7 +95,7 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
     set((state) => ({
       nodes: state.nodes.map((node) => {
         if (node.id !== componentId || !node.data.risks?.some((entry) => entry.id === risk.id)) return node;
-        const risks = node.data.risks.map((entry) => entry.id === risk.id ? risk : entry);
+        const risks = node.data.risks.map((entry) => entry.id === risk.id ? preserveTargetRisk(risk, entry) : entry);
         return { ...node, data: { ...node.data, risks } };
       }),
     })),

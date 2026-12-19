@@ -298,15 +298,15 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
                     )}
 
                     {r.mitigation && <p className="mt-1 text-xs text-[#6b6460] line-clamp-2">{r.mitigation}</p>}
-                    {r.residualRisk && (
-                      <div className="mt-1 rounded bg-white/70 p-1.5 text-xs text-[#3d3a36]">
+                    {([[assessmentT.targetRisk, r.targetRisk], [assessmentT.residual, r.residualRisk]] as const).map(([label, risk]) => risk && (
+                      <div key={label} className="mt-1 rounded bg-white/70 p-1.5 text-xs text-[#3d3a36]">
                         <p className="font-semibold">
-                          {assessmentT.residual} · {assessmentT.levels[calcRiskLevel(r.residualRisk.likelihood, r.residualRisk.impact)]}
-                          {' '}({r.residualRisk.likelihood} × {r.residualRisk.impact})
+                          {label} · {assessmentT.levels[calcRiskLevel(risk.likelihood, risk.impact)]}
+                          {' '}({risk.likelihood} × {risk.impact})
                         </p>
-                        <p className="mt-0.5 whitespace-pre-wrap break-words">{r.residualRisk.rationale}</p>
+                        {risk.rationale && <p className="mt-0.5 whitespace-pre-wrap break-words">{risk.rationale}</p>}
                       </div>
-                    )}
+                    ))}
                     {r.acceptedByProfile && (
                       <div className="mt-1.5 flex flex-wrap items-center gap-2">
                         <span className={cn(

@@ -23,11 +23,15 @@ export async function saveRiskAssessment(input: ComponentEditTarget & {
     const risks = data.risks;
     const current = risks?.find((risk) => risk.id === input.riskId);
     if (!risks || !current) return { result: { status: 'missing' } };
-    if (JSON.stringify(riskEditValues(current)) !== JSON.stringify(expected)) {
+    const currentEdit = riskEditValues(current);
+    // Older clients omit the target. An explicit null from the form clears it.
+    const expectedTarget = expected.targetRisk === undefined ? currentEdit.targetRisk : expected.targetRisk;
+    if (JSON.stringify(currentEdit) !== JSON.stringify({ ...expected, targetRisk: expectedTarget })) {
       return { result: { status: 'conflict', risk: current } };
     }
 
-    const risk = applyRiskEdit(current, edit, {
+    const targetRisk = edit.targetRisk === undefined ? currentEdit.targetRisk : edit.targetRisk;
+    const risk = applyRiskEdit(current, { ...edit, targetRisk }, {
       assessedBy: user.name || user.email || user.id,
       assessedAt: new Date().toISOString(),
     });

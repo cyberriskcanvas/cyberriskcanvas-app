@@ -13,6 +13,28 @@ describe('product security requirements', () => {
     expect(parseRequirementDraft({ ...draft, references: 'a'.repeat(501) })).toBeNull();
   });
 
+  it('distinguishes omitted planning details from clearing them and validates the new fields', () => {
+    expect(parseRequirementDraft(draft)).not.toHaveProperty('ownerUserId');
+    expect(parseRequirementDraft(draft)).not.toHaveProperty('verificationMethod');
+    expect(parseRequirementDraft({ ...draft, ownerUserId: null, verificationMethod: '  ' }))
+      .toMatchObject({ ownerUserId: null, verificationMethod: '' });
+    const assigned = parseRequirementDraft({
+      ...draft, ownerUserId: 'owner', owner: 'Client input', verificationMethod: '  Review the test report. ',
+    });
+    expect(assigned).toMatchObject({ ownerUserId: 'owner', verificationMethod: 'Review the test report.' });
+    expect(assigned).not.toHaveProperty('owner');
+    expect(parseRequirementDraft({ ...draft, ownerUserId: '' })).toBeNull();
+    expect(parseRequirementDraft({ ...draft, verificationMethod: 'a'.repeat(1001) })).toBeNull();
+  });
+
+  it('reads legacy entries without planning details and retains the owner name in releases', () => {
+    expect(readSecurityRequirements([archived])[0]).toMatchObject({ ownerUserId: null, owner: '', verificationMethod: '' });
+    const assigned = { ...archived, ownerUserId: 'owner', owner: 'Engineer', verificationMethod: 'Review the test report.' };
+    expect(readSecurityRequirements([assigned])[0]).toMatchObject({
+      ownerUserId: 'owner', owner: 'Engineer', verificationMethod: 'Review the test report.',
+    });
+  });
+
   it('preserves stable numbers for archived entries and reads older versions with no register', () => {
     const catalogue = readSecurityRequirements([archived, { ...draft, number: 0 }]);
     expect(catalogue).toMatchObject([{ id: archived.id, number: 12, archived: true }]);

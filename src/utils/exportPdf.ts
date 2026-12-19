@@ -12,6 +12,7 @@ import { BRAND, MM, PAGE_WIDTH, WHITE, dataTable, downloadPdf, note, pdfDocument
 import { calcRiskLevel } from './riskAssessment';
 import { riskAcceptanceState } from './riskPlanning';
 import { verificationEnglish } from '@/i18n/verification';
+import { securityRequirementsEnglish } from '@/i18n/securityRequirements';
 import { requirementCode, type ProductSecurityRequirement } from './productSecurityRequirements';
 
 export interface PdfMethod {
@@ -174,12 +175,19 @@ export async function exportPdf(
   const requirementRegister: Content[] = requirements.length ? [
     ...heading('Product Security Requirements'),
     dataTable(
-      ['ID', 'Requirement', 'Rationale', 'Acceptance Criteria', 'References', 'Status'],
+      ['ID', 'Requirement', 'Rationale and References', 'Acceptance Criteria', securityRequirementsEnglish.verificationMethod],
       requirements.map((requirement) => [
-        requirementCode(requirement.number), requirement.title, requirement.rationale || '-',
-        requirement.acceptanceCriteria, requirement.references || '-', requirement.archived ? 'Archived' : 'Active',
+        requirementCode(requirement.number),
+        [
+          requirement.title,
+          `${securityRequirementsEnglish.owner} · ${requirement.owner || securityRequirementsEnglish.unassigned}`,
+          requirement.archived ? 'Archived' : 'Active',
+        ].join('\n'),
+        [requirement.rationale, requirement.references].filter(Boolean).join('\n') || '-',
+        requirement.acceptanceCriteria,
+        requirement.verificationMethod || '-',
       ]),
-      { fontSize: 7.5, widths: { 0: 38, 3: 145, 5: 31 } },
+      { fontSize: 7.5, widths: { 0: 14, 1: 34, 3: 46 }, allowRowBreaks: true },
     ),
   ] : [];
 

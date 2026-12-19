@@ -74,14 +74,20 @@ const key = (...parts: string[]) => JSON.stringify(parts);
 const sortedIds = (ids?: string[]) => [...new Set(ids ?? [])].sort();
 const unavailableResult = Symbol('unavailable test result');
 
-function display(value: unknown): string {
+function display(value: unknown, distinguishOwner = false): string {
   if (value === undefined || value === null || value === '' || value === unavailableResult) return '';
+  if (typeof value === 'object' && 'ownerUserId' in value && 'ownerName' in value &&
+      typeof value.ownerUserId === 'string' && typeof value.ownerName === 'string') {
+    if (!value.ownerName) return value.ownerUserId;
+    return distinguishOwner ? `${value.ownerName} (${value.ownerUserId})` : value.ownerName;
+  }
   return typeof value === 'object' ? stable(value) : String(value);
 }
 
 function changeField(name: string, previous: unknown, current: unknown): VersionChange['fields'][number] {
-  const before = display(previous);
-  const after = display(current);
+  const distinguishOwner = name === 'owner' && display(previous) === display(current);
+  const before = display(previous, distinguishOwner);
+  const after = display(current, distinguishOwner);
   const preview = (value: string) => value.length > 240 ? `${value.slice(0, 237)}…` : value;
   return before.length > 240 || after.length > 240
     ? { name, before: preview(before), after: preview(after), truncated: true }
@@ -260,9 +266,17 @@ function diagramEntities(diagrams: VersionDiagram[], ciLatest: VersionSide['ciLa
 }
 
 function requirementEntities(requirements: ProductSecurityRequirement[]): Entity[] {
-  return requirements.map(({ id, number, title, rationale, acceptanceCriteria, references, archived }) => ({
-    id, label: `${requirementCode(number)} · ${title}`, fields: { label: title, rationale, acceptanceCriteria, references, archived },
-  }));
+  return requirements.map((requirement) => {
+    const { id, number, title, rationale, acceptanceCriteria, references, archived, owner, ownerUserId, verificationMethod } = requirement;
+    return {
+      id, label: `${requirementCode(number)} · ${title}`,
+      fields: {
+        label: title, rationale, acceptanceCriteria, references, archived,
+        owner: ownerUserId ? { ownerUserId, ownerName: owner } : undefined,
+        verificationMethod: verificationMethod || undefined,
+      },
+    };
+  });
 }
 
 /** Match package families within a part. Versions of one package may coexist. */

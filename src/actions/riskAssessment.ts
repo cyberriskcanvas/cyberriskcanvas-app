@@ -1,25 +1,13 @@
 'use server';
 
 import type { Server } from 'socket.io';
-import { assertProjectWriteAccess, assignableProjectMember } from '@/lib/access';
+import { assignableProjectMember } from '@/lib/access';
 import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeComponentEdit';
-import { requireSession } from '@/lib/auth';
-import { prisma } from '@/lib/db';
 import type { Risk } from '@/types';
 import { applyRiskEdit, parseRiskEdit, riskEditValues } from '@/utils/riskAssessment';
 import { hasRiskAcceptance } from '@/utils/riskPlanning';
 
 type Result = { status: 'saved' | 'conflict'; risk: Risk } | { status: 'invalid' | 'invalid-assignee' | 'missing' | 'version-changed' };
-
-export async function getRiskAssignees(projectId: string) {
-  const { user } = await requireSession();
-  await assertProjectWriteAccess(projectId, user.id);
-  return prisma.user.findMany({
-    where: assignableProjectMember(projectId),
-    select: { id: true, name: true, email: true },
-    orderBy: [{ name: 'asc' }, { email: 'asc' }],
-  });
-}
 
 export async function saveRiskAssessment(input: ComponentEditTarget & {
   riskId: string;

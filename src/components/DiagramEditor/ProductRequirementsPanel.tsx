@@ -1,14 +1,18 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
 import { saveProductSecurityRequirement } from '@/actions/productSecurityRequirements';
 import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
 import type { FlatMeasure } from '@/utils/aggregateDiagram';
 import { requirementCode, requirementLimits, type ProductSecurityRequirement, type SecurityRequirementDraft } from '@/utils/productSecurityRequirements';
 import { cn } from '@/utils/cn';
+import { ProjectAssigneeField } from './ProjectAssigneeField';
 
-const blank: SecurityRequirementDraft = { title: '', rationale: '', acceptanceCriteria: '', references: '', archived: false };
+const blank: SecurityRequirementDraft = {
+  title: '', rationale: '', acceptanceCriteria: '', references: '', archived: false,
+  ownerUserId: null, verificationMethod: '',
+};
 const fieldClass = 'mt-1 block w-full rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm';
 const buttonClass = 'inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm font-medium hover:bg-[#f4f1ec] disabled:opacity-50';
 
@@ -21,11 +25,13 @@ export function ProductRequirementsPanel({ projectId, versionId, requirements, m
   onChange: (requirements: ProductSecurityRequirement[]) => void;
 }) {
   const t = useSecurityRequirementsT();
+  const methodId = useId();
   const [form, setForm] = useState<{ existing: ProductSecurityRequirement | null; draft: SecurityRequirementDraft } | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const visible = requirements.filter((requirement) => [requirementCode(requirement.number), requirement.title,
-    requirement.rationale, requirement.acceptanceCriteria, requirement.references].some((value) => value.toLocaleLowerCase().includes(query)));
+    requirement.rationale, requirement.acceptanceCriteria, requirement.references, requirement.owner, requirement.verificationMethod,
+  ].some((value) => value.toLocaleLowerCase().includes(query)));
 
   function open(existing: ProductSecurityRequirement | null) {
     setFeedback(null);
@@ -42,7 +48,7 @@ export function ProductRequirementsPanel({ projectId, versionId, requirements, m
         projectId, versionId, draft, expected: existing ? { id: existing.id, revision: existing.revision } : null,
       });
       if ('requirements' in result) onChange(result.requirements);
-      if (result.status !== 'invalid') setForm(null);
+      if (result.status !== 'invalid' && result.status !== 'invalid-assignee') setForm(null);
       setFeedback({ text: t[result.status], error: result.status !== 'saved' });
     } catch {
       setFeedback({ text: t.failed, error: true });
@@ -83,6 +89,17 @@ export function ProductRequirementsPanel({ projectId, versionId, requirements, m
               <input value={form.draft.references} maxLength={requirementLimits.references} placeholder={t.referenceExample} className={fieldClass}
                 onChange={(event) => setForm({ ...form, draft: { ...form.draft, references: event.target.value } })} />
             </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <ProjectAssigneeField projectId={projectId} label={t.owner} value={form.draft.ownerUserId}
+                assigned={{ id: form.existing?.ownerUserId ?? null, label: form.existing?.owner }}
+                onChange={(ownerUserId) => setForm((current) => current && ({ ...current, draft: { ...current.draft, ownerUserId } }))} />
+              <div>
+                <label htmlFor={methodId} className="text-sm font-medium">{t.verificationMethod}</label>
+                <textarea id={methodId} rows={2} value={form.draft.verificationMethod} maxLength={requirementLimits.verificationMethod}
+                  placeholder={t.verificationExample} className={fieldClass}
+                  onChange={(event) => setForm({ ...form, draft: { ...form.draft, verificationMethod: event.target.value } })} />
+              </div>
+            </div>
             {form.existing && <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={form.draft.archived}
                 onChange={(event) => setForm({ ...form, draft: { ...form.draft, archived: event.target.checked } })} />
@@ -120,6 +137,11 @@ export function ProductRequirementsPanel({ projectId, versionId, requirements, m
             <dl className="mt-3 space-y-2 text-sm">
               {requirement.rationale && <div><dt className="font-medium">{t.rationale}</dt><dd className="whitespace-pre-wrap">{requirement.rationale}</dd></div>}
               <div><dt className="font-medium">{t.criteria}</dt><dd className="whitespace-pre-wrap">{requirement.acceptanceCriteria}</dd></div>
+              <div><dt className="font-medium">{t.owner}</dt><dd>{requirement.owner || t.unassigned}</dd></div>
+              {requirement.verificationMethod && <div>
+                <dt className="font-medium">{t.verificationMethod}</dt>
+                <dd className="whitespace-pre-wrap break-words">{requirement.verificationMethod}</dd>
+              </div>}
               {requirement.references && <div><dt className="font-medium">{t.references}</dt><dd>{requirement.references}</dd></div>}
               <div>
                 <dt className="font-medium">{t.diagramMeasures}</dt>

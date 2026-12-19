@@ -192,10 +192,28 @@ describe('compareVersionSnapshots', () => {
     after.requirements = [{
       id: 'req', number: 1, revision: 1, title: 'Record access', rationale: '', acceptanceCriteria: 'Audit records exist',
       references: 'CRA ER.12', archived: false,
+      ownerUserId: null, owner: '', verificationMethod: '',
     }];
     const result = compareVersionSnapshots(before, after);
     expect(result.missingArchitecture).toBe(true);
     expect(result.changes).toMatchObject([{ category: 'requirements', kind: 'added', label: 'SR-001 · Record access' }]);
+  });
+
+  it('shows a reassignment between accounts with the same name and compares the verification method', () => {
+    const before = side([]);
+    const after = side([]);
+    const requirement = {
+      id: 'req', number: 1, revision: 1, title: 'Record access', rationale: '', acceptanceCriteria: 'Audit records exist',
+      references: '', archived: false, ownerUserId: 'first', owner: 'Engineer', verificationMethod: 'Inspect the audit record',
+    };
+    before.requirements = [requirement];
+    after.requirements = [{ ...requirement, revision: 2, ownerUserId: 'second', verificationMethod: 'Review the exported log' }];
+    expect(compareVersionSnapshots(before, after).changes).toMatchObject([
+      { category: 'requirements', kind: 'modified', fields: [
+        { name: 'owner', before: 'Engineer (first)', after: 'Engineer (second)' },
+        { name: 'verificationMethod', before: 'Inspect the audit record', after: 'Review the exported log' },
+      ] },
+    ]);
   });
 
   it('compares package versions in shared parts without counting an absent SBOM as package removal', () => {

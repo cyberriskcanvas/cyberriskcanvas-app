@@ -7,6 +7,10 @@ const en = {
   name: 'Title',
   rationale: 'Rationale',
   criteria: 'Acceptance criteria',
+  owner: 'Owner',
+  unassigned: 'Unassigned',
+  verificationMethod: 'Verification method',
+  verificationExample: 'e.g. reproduce the acceptance scenario and record the result in the test report',
   references: 'References',
   referenceExample: 'e.g. CRA ER.5, IEC 62443 CR 1.1',
   archive: 'Archive requirement',
@@ -21,6 +25,7 @@ const en = {
   noLinks: 'No measures linked in this diagram.',
   missing: 'Unknown requirement',
   invalid: 'Enter a title and acceptance criteria within the displayed limits.',
+  'invalid-assignee': 'Choose a current project member as the owner.',
   saved: 'Requirement saved.',
   conflict: 'This requirement changed in another session. The latest values are shown.',
   'version-changed': 'The product version changed. Reload the diagram to continue editing.',
@@ -34,6 +39,10 @@ const de: typeof en = {
   name: 'Titel',
   rationale: 'Begründung',
   criteria: 'Akzeptanzkriterien',
+  owner: 'Verantwortlich',
+  unassigned: 'Nicht zugewiesen',
+  verificationMethod: 'Verifikationsmethode',
+  verificationExample: 'z. B. das Szenario aus den Akzeptanzkriterien nachstellen und das Ergebnis im Prüfbericht festhalten',
   references: 'Referenzen',
   referenceExample: 'z. B. CRA ER.5, IEC 62443 CR 1.1',
   archive: 'Anforderung archivieren',
@@ -48,11 +57,14 @@ const de: typeof en = {
   noLinks: 'In diesem Diagramm sind keine Maßnahmen zugeordnet.',
   missing: 'Unbekannte Anforderung',
   invalid: 'Gib einen Titel und Akzeptanzkriterien innerhalb der angezeigten Grenzen ein.',
+  'invalid-assignee': 'Wähle ein aktuelles Projektmitglied als verantwortliche Person.',
   saved: 'Anforderung gespeichert.',
   conflict: 'Diese Anforderung wurde in einer anderen Sitzung geändert. Die aktuellen Werte werden angezeigt.',
   'version-changed': 'Die Produktversion hat sich geändert. Lade das Diagramm neu, um weiterzuarbeiten.',
   failed: 'Die Anforderung konnte nicht gespeichert werden. Versuche es erneut.',
 };
+
+export const securityRequirementsEnglish = en;
 
 export function useSecurityRequirementsT() {
   return useLanguageStore((state) => state.lang) === 'de' ? de : en;

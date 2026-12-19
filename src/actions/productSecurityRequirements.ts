@@ -1,12 +1,12 @@
 'use server';
 
-import { assertProjectWriteAccess } from '@/lib/access';
+import { assertProjectWriteAccess, assignableProjectMember } from '@/lib/access';
 import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { nextRequirementNumber, parseRequirementDraft, readSecurityRequirements, type ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 
 type Result = { status: 'saved' | 'conflict'; requirements: ProductSecurityRequirement[] } |
-  { status: 'invalid' | 'version-changed' };
+  { status: 'invalid' | 'invalid-assignee' | 'version-changed' };
 
 export async function saveProductSecurityRequirement(input: {
   projectId: string;
@@ -36,11 +36,25 @@ export async function saveProductSecurityRequirement(input: {
     const requirements = readSecurityRequirements(active.securityRequirements);
     const current = expected && requirements.find((requirement) => requirement.id === expected.id);
     if (expected && current?.revision !== expected.revision) return { status: 'conflict', requirements };
+    const ownerUserId = draft.ownerUserId === undefined ? current?.ownerUserId ?? null : draft.ownerUserId;
+    let owner = ownerUserId ? current?.owner ?? '' : '';
+    if (ownerUserId && ownerUserId !== current?.ownerUserId) {
+      const assignee = await tx.user.findFirst({
+        where: { ...assignableProjectMember(projectId), id: ownerUserId },
+        select: { name: true, email: true },
+      });
+      if (!assignee) return { status: 'invalid-assignee' };
+      owner = assignee.name || assignee.email;
+    }
+    const values = {
+      ...draft, ownerUserId, owner,
+      verificationMethod: draft.verificationMethod ?? current?.verificationMethod ?? '',
+    };
     const updated = current
       ? requirements.map((requirement) => requirement.id === current.id
-        ? { ...current, ...draft, revision: current.revision + 1 }
+        ? { ...current, ...values, revision: current.revision + 1 }
         : requirement)
-      : [...requirements, { ...draft, id: crypto.randomUUID(), number: nextRequirementNumber(requirements), revision: 1 }];
+      : [...requirements, { ...values, id: crypto.randomUUID(), number: nextRequirementNumber(requirements), revision: 1 }];
     await tx.projectVersion.update({
       where: { id: versionId },
       data: { securityRequirements: updated.map((requirement) => ({ ...requirement })) },

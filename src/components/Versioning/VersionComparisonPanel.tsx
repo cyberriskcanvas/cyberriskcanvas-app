@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { getProjectVersions } from '@/actions/baselines';
@@ -8,14 +8,19 @@ import { compareProjectVersions } from '@/actions/versionComparison';
 import { useVersionComparisonT, type VersionComparisonT } from '@/i18n/versionComparison';
 import { useVerificationT } from '@/i18n/verification';
 import { measureWorklistHref } from '@/utils/measurePlanning';
-import { changeCategories, changeKinds, filterVersionChanges, type ChangeCategory, type ChangeKind, type VersionChange } from '@/utils/projectVersionDiff';
-import { comparisonVersionLabel, comparisonWarnings, presentVersionField } from '@/utils/versionComparisonPresentation';
+import { changeCategories, changeKinds, type ChangeKind, type VersionChange } from '@/utils/projectVersionDiff';
+import {
+  comparisonVersionLabel, comparisonWarnings, filterVersionChanges, presentVersionField,
+  readVersionComparisonFilters, versionComparisonFilterFragment, type VersionComparisonFilters,
+} from '@/utils/versionComparisonPresentation';
 import { cn } from '@/utils/cn';
 import { VersionComparisonPdfButton } from './VersionComparisonPdfButton';
 
 type Version = Awaited<ReturnType<typeof getProjectVersions>>[number];
 type Result = Extract<Awaited<ReturnType<typeof compareProjectVersions>>, { status: 'ok' }> & { comparedAt: Date };
 const pageSize = 25;
+const emptyFilters: VersionComparisonFilters = { category: '', kind: '', query: '' };
+const emptyChanges: VersionChange[] = [];
 const fieldClass = 'mt-1 block w-full rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm';
 const buttonClass = 'rounded-md border border-[#ded9cf] bg-white px-3 py-1.5 text-sm font-medium hover:bg-[#f4f1ec] disabled:opacity-50';
 const kindColor: Record<ChangeKind, string> = {
@@ -84,9 +89,18 @@ export function VersionComparisonPanel({ projectId, projectName, dashboardDiagra
   const [draft, setDraft] = useState<{ baseId: string; targetId: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<Result | null>(null);
-  const [category, setCategory] = useState<ChangeCategory | ''>('');
-  const [kind, setKind] = useState<ChangeKind | ''>('');
+  const [filters, setFilters] = useState(emptyFilters);
   const [page, setPage] = useState(0);
+
+  useEffect(() => {
+    function restoreFilters() {
+      setFilters(readVersionComparisonFilters(window.location.hash));
+      setPage(0);
+    }
+    restoreFilters();
+    window.addEventListener('hashchange', restoreFilters);
+    return () => window.removeEventListener('hashchange', restoreFilters);
+  }, []);
 
   useEffect(() => {
     let ignore = false;
@@ -140,14 +154,24 @@ export function VersionComparisonPanel({ projectId, projectName, dashboardDiagra
     const params = new URLSearchParams(searchParams.toString());
     params.set('base', baseId);
     params.set('target', targetId);
-    window.history.replaceState(null, '', `?${params}`);
+    window.history.replaceState(null, '', `?${params}${window.location.hash}`);
+  }
+
+  function updateFilters(next: VersionComparisonFilters) {
+    setFilters(next);
+    setPage(0);
+    const url = new URL(window.location.href);
+    // Keep search input out of HTTP requests to the dashboard.
+    url.hash = versionComparisonFilterFragment(next);
+    if (url.href !== window.location.href) window.history.replaceState(null, '', url.href);
   }
 
   const available = result?.comparison;
   const warnings = result ? comparisonWarnings(result.comparison, result.base, result.target, t) : [];
-  const changes = available?.changes ?? [];
-  const filters = { category, kind };
-  const filtered = filterVersionChanges(changes, filters);
+  const changes = available?.changes ?? emptyChanges;
+  const { category, kind, query } = filters;
+  const hasFilters = Boolean(category || kind || query);
+  const filtered = useMemo(() => filterVersionChanges(changes, filters, t, verification), [changes, filters, t, verification]);
   const start = page * pageSize;
   const shown = filtered.slice(start, start + pageSize);
 
@@ -214,22 +238,37 @@ export function VersionComparisonPanel({ projectId, projectName, dashboardDiagra
             </ul>
           </details>
         )}
-        {changes.length > 0 && <div className="grid grid-cols-2 gap-3 sm:max-w-lg">
-          <div>
+        {changes.length > 0 && <div className="grid grid-cols-2 gap-3 sm:grid-cols-[minmax(12rem,2fr)_1fr_1fr]">
+          <div className="col-span-2 sm:col-span-1">
+            <label htmlFor={`${fieldId}-search`} className="text-sm font-medium">{t.search}</label>
+            <input id={`${fieldId}-search`} type="search" className={fieldClass} value={query} placeholder={t.searchPlaceholder}
+              onChange={(event) => updateFilters({ ...filters, query: event.target.value })} />
+          </div>
+          <div className="min-w-0">
             <label htmlFor={`${fieldId}-category`} className="text-sm font-medium">{t.category}</label>
-            <select id={`${fieldId}-category`} className={fieldClass} value={category} onChange={(event) => { setCategory(event.target.value as ChangeCategory | ''); setPage(0); }}>
+            <select id={`${fieldId}-category`} className={fieldClass} value={category}
+              onChange={(event) => updateFilters({ ...filters, category: changeCategories.find((value) => value === event.target.value) ?? '' })}>
               <option value="">{t.all}</option>
               {changeCategories.map((value) => <option key={value} value={value}>{t.categories[value]}</option>)}
             </select>
           </div>
-          <div>
+          <div className="min-w-0">
             <label htmlFor={`${fieldId}-kind`} className="text-sm font-medium">{t.change}</label>
-            <select id={`${fieldId}-kind`} className={fieldClass} value={kind} onChange={(event) => { setKind(event.target.value as ChangeKind | ''); setPage(0); }}>
+            <select id={`${fieldId}-kind`} className={fieldClass} value={kind}
+              onChange={(event) => updateFilters({ ...filters, kind: changeKinds.find((value) => value === event.target.value) ?? '' })}>
               <option value="">{t.all}</option>
               {changeKinds.map((value) => <option key={value} value={value}>{t.kinds[value]}</option>)}
             </select>
           </div>
         </div>}
+        {hasFilters && changes.length > 0 && (
+          <div className="flex items-center justify-between gap-2 text-sm text-[#6b6460]">
+            <p role="status">{t.matchCount(filtered.length, changes.length)}</p>
+            <button type="button" className="font-medium text-indigo-700 hover:underline" onClick={() => updateFilters(emptyFilters)}>
+              {t.resetFilters}
+            </button>
+          </div>
+        )}
         <div className="overflow-hidden rounded-lg border border-[#e5e1d8] bg-white">
           {shown.map((change) => (
             <ChangeRow key={`${change.category}:${change.id}`} change={change} t={t} verification={verification}

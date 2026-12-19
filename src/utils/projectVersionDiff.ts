@@ -47,12 +47,6 @@ export interface VersionChange {
   fields: { name: string; before: string; after: string; truncated?: true }[];
 }
 
-export type VersionComparisonFilters = { category: ChangeCategory | ''; kind: ChangeKind | '' };
-
-export function filterVersionChanges(changes: readonly VersionChange[], { category, kind }: VersionComparisonFilters) {
-  return changes.filter((change) => (!category || change.category === category) && (!kind || change.kind === kind));
-}
-
 type ReviewCandidate = {
   id: string;
   label: string;

@@ -19,6 +19,10 @@ const en = {
   all: 'All',
   category: 'Category',
   change: 'Change',
+  search: 'Search changes',
+  searchPlaceholder: 'Name, location or field value',
+  resetFilters: 'Clear filters',
+  matchCount: (matches: number, total: number) => `${matches} of ${total} changes`,
   categories: { components: 'Components and zones', connections: 'Connections', threats: 'Threats', risks: 'Risks', measures: 'Measures', tests: 'Tests', requirements: 'Requirements', sbom: 'SBOM packages' },
   kinds: { added: 'Added', removed: 'Removed', modified: 'Changed' },
   noChanges: 'No differences in the available data.',
@@ -88,6 +92,10 @@ const de: typeof en = {
   all: 'Alle',
   category: 'Kategorie',
   change: 'Änderung',
+  search: 'Änderungen durchsuchen',
+  searchPlaceholder: 'Name, Ort oder Feldwert',
+  resetFilters: 'Filter zurücksetzen',
+  matchCount: (matches, total) => `${matches} von ${total} Änderungen`,
   categories: { components: 'Komponenten und Zonen', connections: 'Verbindungen', threats: 'Bedrohungen', risks: 'Risiken', measures: 'Maßnahmen', tests: 'Tests', requirements: 'Anforderungen', sbom: 'SBOM-Pakete' },
   kinds: { added: 'Hinzugefügt', removed: 'Entfernt', modified: 'Geändert' },
   noChanges: 'In den verfügbaren Daten gibt es keine Unterschiede.',
@@ -143,3 +151,4 @@ export function useVersionComparisonT() {
 }
 
 export type VersionComparisonT = typeof en;
+export const versionComparisonEnglish = en;

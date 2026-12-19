@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { verificationEnglish } from '@/i18n/verification';
+import { versionComparisonEnglish } from '@/i18n/versionComparison';
 import type { DiagramEdge, DiagramNode, Risk, SecurityTest } from '@/types';
-import { compareVersionSnapshots, filterVersionChanges, type VersionSide } from '../projectVersionDiff';
+import { compareVersionSnapshots, type VersionSide } from '../projectVersionDiff';
+import { filterVersionChanges } from '../versionComparisonPresentation';
 
 const risk: Risk = {
   id: 'r1', threatId: 'threat', level: 'medium', likelihood: 3, impact: 3, status: 'open', acceptedBy: 'Reviewer',
@@ -118,7 +121,9 @@ describe('compareVersionSnapshots', () => {
     ];
     current.data.description = 'Updated component';
     const { changes } = compareVersionSnapshots(side([old]), side([current]));
-    const selected = filterVersionChanges(changes, { category: 'measures', kind: 'modified' });
+    const selected = filterVersionChanges(
+      changes, { category: 'measures', kind: 'modified', query: '' }, versionComparisonEnglish, verificationEnglish,
+    );
     expect(selected).toHaveLength(28);
     expect(selected.every(({ category, kind }) => category === 'measures' && kind === 'modified')).toBe(true);
   });

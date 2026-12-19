@@ -1,10 +1,13 @@
-import type { Content } from 'pdfmake/interfaces';
+import type { Content, ContentStack } from 'pdfmake/interfaces';
 import type { useVerificationT } from '@/i18n/verification';
 import type { VersionComparisonT } from '@/i18n/versionComparison';
 import type { Lang } from '@/store/languageStore';
 import { BRAND, dataTable, pdfDocument } from './pdf';
-import { changeCategories, filterVersionChanges, type VersionComparison, type VersionComparisonFilters } from './projectVersionDiff';
-import { comparisonVersionLabel, comparisonWarnings, presentVersionField, type ComparisonVersion } from './versionComparisonPresentation';
+import { changeCategories, type VersionComparison } from './projectVersionDiff';
+import {
+  comparisonVersionLabel, comparisonWarnings, filterVersionChanges, presentVersionField,
+  type ComparisonVersion, type VersionComparisonFilters,
+} from './versionComparisonPresentation';
 
 export type ComparisonReport = {
   projectName: string;
@@ -31,12 +34,12 @@ export function versionComparisonDocument(
   const date = new Intl.DateTimeFormat(language === 'de' ? 'de-DE' : 'en-GB', {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
   }).format(comparedAt);
-  const changes = filterVersionChanges(comparison.changes, filters);
+  const changes = filterVersionChanges(comparison.changes, filters, t, verification);
   const warnings = comparisonWarnings(comparison, base, target, t);
   const heading = (text: string): Content => ({
     text, fontSize: 13, bold: true, color: BRAND, margin: [0, 14, 0, 6], headlineLevel: 1,
   });
-  const fact = (name: string, value: string): Content => ({
+  const fact = (name: string, value: string): ContentStack => ({
     stack: [{ text: name, bold: true }, { text: value }],
   });
   const content: Content[] = [
@@ -46,8 +49,9 @@ export function versionComparisonDocument(
     { text: t.pdf.comparedAt(date), color: '#52525b', margin: [0, 8, 0, 8] },
     { columns: [fact(t.category, filters.category ? t.categories[filters.category] : t.all),
       fact(t.change, filters.kind ? t.kinds[filters.kind] : t.all)], columnGap: 12 },
-    { text: t.pdf.total(changes.length, comparison.changes.length), margin: [0, 8, 0, 0] },
   ];
+  if (filters.query.trim()) content.push({ ...fact(t.search, filters.query.trim()), margin: [0, 8, 0, 0] });
+  content.push({ text: t.pdf.total(changes.length, comparison.changes.length), margin: [0, 8, 0, 0] });
 
   if (changes.some(({ fields }) => fields.some(({ truncated }) => truncated))) warnings.push(t.pdf.preview);
   if (warnings.length > 0) {

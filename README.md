@@ -38,6 +38,7 @@ See [cyberriskcanvas.com](https://cyberriskcanvas.com) for the EU CRA / IEC 6244
 - Compare measure verification and the outcomes of linked CI tests across releases or against the working version. The comparison flags releases with unavailable CI results.
 - Open a changed measure directly in the corresponding version of the worklist. The comparison URL retains the two selected versions.
 - Download the version comparison as a PDF with the selected filters applied across all pages. It records both versions, data coverage, before-and-after values and risks that need reassessment.
+- Search the version comparison by name, location or changed field value. The comparison link preserves the search and filters, and the PDF uses the same results.
 - Link exact SBOM package versions to architecture components in Operations. The inventory and vulnerability list show the configured deployment locations and their zones and exposure.
 - Plan and track measures across all product diagrams in Reports & exports. Filter by assignment, due date, status, or pending verification.
 - Open My measures on the product overview to find your assigned work across active product versions, with links to the canvas and the filtered product worklist.

@@ -46,6 +46,7 @@ interface Props {
   diagram: {
     id: string;
     name: string;
+    diagramName: string;
     projectId: string;
     nodes: unknown[];
     edges: unknown[];
@@ -255,6 +256,8 @@ export default function DiagramEditorClient({
             diagramId={diagram.id}
             projectId={diagram.projectId}
             userId={user.id}
+            productName={diagram.name}
+            diagramName={diagram.diagramName}
             currentVersionId={currentVersionId}
             editableVersionId={editableVersionId}
             target={riskAssessmentTarget}

@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, Link2, Pencil, Search } from 'lucide-react';
+import { ArrowUpRight, Download, Link2, Pencil, Search } from 'lucide-react';
 import { saveRiskAssessment } from '@/actions/riskAssessment';
 import { saveMeasureLinks } from '@/actions/measureVerification';
 import { useCollaboration } from '@/hooks/useCollaboration';
@@ -10,8 +10,12 @@ import { useVerificationT } from '@/i18n/verification';
 import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
 import { useDiagramStore } from '@/store/diagramStore';
 import { useLanguageStore } from '@/store/languageStore';
+import { useProjectStore } from '@/store/projectStore';
 import { aggregateDiagram } from '@/utils/aggregateDiagram';
+import { assessmentCsvFilename, formatAssessmentCsv } from '@/utils/assessmentCsv';
 import { cn } from '@/utils/cn';
+import { downloadCsv } from '@/utils/csv';
+import { localDateKey } from '@/utils/measurePlanning';
 import { calcRiskLevel, type RiskAssessmentTarget, type RiskEdit } from '@/utils/riskAssessment';
 import {
   assessmentRowKey as rowKey, assessmentTableViews, defaultAssessmentFilters, riskAssessmentRows,
@@ -28,10 +32,15 @@ import { AssessmentSavedViews } from './AssessmentSavedViews';
 const views = [...assessmentTableViews, 'requirements'] as const;
 type View = (typeof views)[number];
 
-export function RiskAssessmentView({ diagramId, projectId, userId, currentVersionId, editableVersionId, target, requirements, onRequirementsChange, onOpenComponent }: {
+export function RiskAssessmentView({
+  diagramId, projectId, userId, productName, diagramName, currentVersionId, editableVersionId, target,
+  requirements, onRequirementsChange, onOpenComponent,
+}: {
   diagramId: string;
   projectId: string;
   userId: string;
+  productName: string;
+  diagramName: string;
   currentVersionId: string | null;
   editableVersionId: string | null;
   target: RiskAssessmentTarget | null;
@@ -43,6 +52,9 @@ export function RiskAssessmentView({ diagramId, projectId, userId, currentVersio
   const vt = useVerificationT();
   const rt = useSecurityRequirementsT();
   const locale = useLanguageStore((state) => state.lang);
+  const versionNumber = useProjectStore((state) =>
+    state.activeVersion && state.activeVersion.id === currentVersionId ? state.activeVersion.number : null,
+  );
   useCollaboration(diagramId);
   const nodes = useDiagramStore((state) => state.nodes);
   const diagramReady = useDiagramStore((state) => state.diagramId === diagramId);
@@ -120,6 +132,7 @@ export function RiskAssessmentView({ diagramId, projectId, userId, currentVersio
   const query = search.trim().toLocaleLowerCase();
   const rows = rowsByView[tableView];
   const visibleRows = riskAssessmentRows(rows, filters, query, editing, locale);
+  const matchingRows = editing ? riskAssessmentRows(rows, filters, query, null, locale) : visibleRows;
   const filtered = Boolean(search || filters.component || filters.status || filters.owner || filters.level || filters.sort !== 'default');
 
   useEffect(() => {
@@ -127,6 +140,13 @@ export function RiskAssessmentView({ diagramId, projectId, userId, currentVersio
     linkedRow.current?.focus({ preventScroll: true });
     linkedRow.current?.scrollIntoView({ block: 'nearest' });
   }, [view, linkedKey]);
+
+  function exportTable() {
+    if (view === 'requirements' || matchingRows.length === 0) return;
+    const context = { productName, diagramName, versionNumber };
+    const csv = formatAssessmentCsv(matchingRows, context, { ...t.csv, component: t.columns.component, columns }, locale);
+    downloadCsv(csv, assessmentCsvFilename(context, t.views[view], localDateKey(new Date())));
+  }
 
   async function save(row: Row, expected: RiskEdit, edit: RiskEdit) {
     if (!editableVersionId) return;
@@ -164,7 +184,15 @@ export function RiskAssessmentView({ diagramId, projectId, userId, currentVersio
   return (
     <main className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
       <div className="mx-auto max-w-[90rem]">
-        <h1 className="text-xl font-semibold text-[#1a1917]">{t.title}</h1>
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-xl font-semibold text-[#1a1917]">{t.title}</h1>
+          {view !== 'requirements' && (
+            <button type="button" disabled={!diagramReady || matchingRows.length === 0} title={t.csv.scope} onClick={exportTable}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm hover:bg-[#eeeae4] disabled:opacity-50">
+              <Download size={14} /> {t.csv.download}
+            </button>
+          )}
+        </header>
         <div className="my-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1">
             {views.map((item) => (
@@ -209,7 +237,7 @@ export function RiskAssessmentView({ diagramId, projectId, userId, currentVersio
             <AssessmentTableFilters rows={rows} view={view} t={t} filters={filters} locale={locale} onChange={setFilters} />
             {filtered && (
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-[#6b6460]">
-                <p role="status">{t.filters.results(visibleRows.length, rows.length)}</p>
+                <p role="status">{t.filters.results(matchingRows.length, rows.length)}</p>
                 <button type="button" className="font-medium text-indigo-700 hover:underline"
                   onClick={() => { setFilters(defaultAssessmentFilters); setSearch(''); }}>
                   {t.filters.clear}

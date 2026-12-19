@@ -34,6 +34,7 @@ See [cyberriskcanvas.com](https://cyberriskcanvas.com) for the EU CRA / IEC 6244
 - TARA workflow - STRIDE classification, risk assessment, treatment tracking
 - Filter and sort the diagram's risk assessment by component, status, risk level or measure owner, depending on the selected table.
 - Save named risk assessment views with the current search, filters and sort order in your browser.
+- Export the filtered risks, threats, measures or assets table as a CSV with the product, diagram and version.
 - Traceability from risk to measure, linked security tests and evidence. The report shows a measure as verified once it is marked mitigated and every linked test has passed.
 - Versioned product security requirements with acceptance criteria and references. Link them to measures from the risk assessment and include them in the audit report.
 - Compare product versions in Reports & exports. Review changes in the architecture, risk assessment, requirements and SBOM uploads.

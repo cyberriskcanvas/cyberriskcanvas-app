@@ -62,6 +62,7 @@ export default async function DiagramEditorPage({ params, searchParams }: Props)
       diagram={{
         id: diagram.id,
         name: diagram.project.name || diagram.name,
+        diagramName: diagram.name,
         projectId: diagram.projectId,
         nodes,
         edges: diagram.edges as unknown[],

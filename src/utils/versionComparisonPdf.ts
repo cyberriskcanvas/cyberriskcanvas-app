@@ -3,26 +3,9 @@ import type { useVerificationT } from '@/i18n/verification';
 import type { VersionComparisonT } from '@/i18n/versionComparison';
 import type { Lang } from '@/store/languageStore';
 import { BRAND, dataTable, pdfDocument } from './pdf';
-import { changeCategories, type VersionComparison } from './projectVersionDiff';
-import {
-  comparisonVersionLabel, comparisonWarnings, filterVersionChanges, presentVersionField,
-  type ComparisonVersion, type VersionComparisonFilters,
-} from './versionComparisonPresentation';
-
-export type ComparisonReport = {
-  projectName: string;
-  base: ComparisonVersion;
-  target: ComparisonVersion;
-  comparison: VersionComparison;
-  filters: VersionComparisonFilters;
-  comparedAt: Date;
-};
-
-export function versionComparisonFilename(report: ComparisonReport, language: Lang) {
-  const project = report.projectName.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 72);
-  const label = language === 'de' ? 'versionsvergleich' : 'version-comparison';
-  return `${project || 'product'}-${label}-v${report.base.number}-v${report.target.number}-${report.comparedAt.toISOString().slice(0, 10)}.pdf`;
-}
+import { changeCategories } from './projectVersionDiff';
+import type { ComparisonReport } from './versionComparisonExport';
+import { comparisonVersionLabel, comparisonWarnings, filterVersionChanges, presentVersionField } from './versionComparisonPresentation';
 
 export function versionComparisonDocument(
   report: ComparisonReport,
@@ -71,7 +54,7 @@ export function versionComparisonDocument(
     });
     if (rows.length === 0) continue;
     content.push(heading(t.categories[category]), dataTable(
-      [t.pdf.item, t.pdf.field, t.base, t.target], rows,
+      [t.pdf.item, t.field, t.base, t.target], rows,
       { fontSize: 9, padding: 3, widths: { 0: 55, 1: 30 }, allowRowBreaks: true },
     ));
   }
@@ -79,7 +62,7 @@ export function versionComparisonDocument(
     content.push(
       heading(t.review(comparison.review.length)),
       { text: t.pdf.reviewScope, color: '#52525b', margin: [0, 0, 0, 5] },
-      dataTable([t.fields.label, t.pdf.location, t.pdf.reason], comparison.review.map((risk) => [
+      dataTable([t.fields.label, t.location, t.pdf.reason], comparison.review.map((risk) => [
         risk.label, risk.location, risk.reasons.map((reason) => t.reasons[reason]).join('\n'),
       ]), { fontSize: 9, widths: { 0: 54, 1: 54 }, allowRowBreaks: true }),
     );

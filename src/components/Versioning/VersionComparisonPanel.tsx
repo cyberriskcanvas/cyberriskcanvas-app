@@ -14,7 +14,7 @@ import {
   readVersionComparisonFilters, versionComparisonFilterFragment, type VersionComparisonFilters,
 } from '@/utils/versionComparisonPresentation';
 import { cn } from '@/utils/cn';
-import { VersionComparisonPdfButton } from './VersionComparisonPdfButton';
+import { VersionComparisonExportButtons } from './VersionComparisonExportButtons';
 
 type Version = Awaited<ReturnType<typeof getProjectVersions>>[number];
 type Result = Extract<Awaited<ReturnType<typeof compareProjectVersions>>, { status: 'ok' }> & { comparedAt: Date };
@@ -210,7 +210,7 @@ export function VersionComparisonPanel({ projectId, projectName, dashboardDiagra
       {result && available && <>
         <div className="flex flex-wrap items-start justify-between gap-2">
           <h3 className="text-base font-semibold">{t.compareLabel(result.base.number, result.target.number)}</h3>
-          <VersionComparisonPdfButton report={{ ...result, projectName, filters }}
+          <VersionComparisonExportButtons report={{ ...result, projectName, filters }} hasChanges={filtered.length > 0}
             className={cn(buttonClass, 'inline-flex items-center gap-1.5')} />
         </div>
         <div className="grid grid-cols-3 gap-2">

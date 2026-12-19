@@ -1,6 +1,7 @@
 import type { Lang } from '@/store/languageStore';
 import type { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import type { useVerificationT } from '@/i18n/verification';
+import { formatCsv } from './csv';
 import type { MeasureExportRow } from './measureExport';
 import type { VerificationStatus } from './measureVerification';
 
@@ -26,12 +27,6 @@ export function measureCsvLabels(t: ReturnType<typeof useMeasurePlanningT>['t'],
   };
 }
 
-function csvCell(value: string) {
-  // Spreadsheet clients can interpret quoted cells as formulas. Keep those values as text.
-  const asText = /^[\t\r\n]/.test(value) || /^[\s\p{Cf}]*[=+\-@＝＋－＠]/u.test(value);
-  return `"${(asText ? "'" + value : value).replace(/"/g, '""')}"`;
-}
-
 export function formatMeasureCsv(rows: readonly MeasureExportRow[], labels: Labels, language: Lang): string {
   const columns = [
     labels.product, labels.version, labels.diagram, labels.component, labels.measure, labels.owner,
@@ -41,6 +36,5 @@ export function formatMeasureCsv(rows: readonly MeasureExportRow[], labels: Labe
     row.projectName, String(row.versionNumber), row.diagramName, row.componentLabel, row.title, row.owner,
     row.dueDate ?? '', labels.statuses[row.status], labels.verificationStatuses[row.verification],
   ]);
-  const separator = language === 'de' ? ';' : ',';
-  return '\uFEFF' + [columns, ...records].map((record) => record.map(csvCell).join(separator)).join('\r\n') + '\r\n';
+  return formatCsv(columns, records, language);
 }

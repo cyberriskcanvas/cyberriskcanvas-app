@@ -75,6 +75,7 @@ Use the [GitHub Action](../ci/action.yml) or [GitLab template](../ci/gitlab-ci.y
 The gate can require scan sources, fail on findings or untriaged vulnerabilities, and check open high-severity architecture findings across the product's diagrams with `require=model`. Security tests linked to CI use the latest result for their source and version.
 
 - To release from CI, set `CRC_RELEASE` or the GitHub Action's `release` input. A successful release freezes the diagrams evaluated by the gate. Retrying the same release label is idempotent.
+- Each new CI release archives the effective threshold, required sources, selected runs and the gate results. Download `release-gate.json` in the release evidence bundle or use a project CI token with `GET /api/ci/release?version=2`. Manual releases and older versions without a recorded gate decision return `404` from this endpoint.
 - For issue synchronization, use the Action's `issues` input, the GitLab `.crc-issues` job, or [`sync-issues.sh`](../public/ci/sync-issues.sh). The pipeline supplies the issue tracker credentials.
 - To show gate results on a pull or merge request, use the Action's `comment` input or the GitLab template's JUnit report and optional merge-request comment.
 

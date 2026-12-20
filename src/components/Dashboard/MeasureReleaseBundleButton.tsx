@@ -13,10 +13,11 @@ import {
 import { measureReleaseDocument, type MeasureRelease } from '@/utils/measureReleasePdf';
 import { renderPdfBytes } from '@/utils/pdf';
 
-export function MeasureReleaseBundleButton({ projectId, versionId, release, getRows, disabled, className }: {
+export function MeasureReleaseBundleButton({ projectId, versionId, release, releaseGate, getRows, disabled, className }: {
   projectId: string;
   versionId: string;
   release: MeasureRelease;
+  releaseGate: Parameters<typeof buildMeasureReleaseBundle>[0]['releaseGate'];
   getRows: () => MeasureReleaseBundleRow[];
   disabled: boolean;
   className: string;
@@ -43,7 +44,7 @@ export function MeasureReleaseBundleButton({ projectId, versionId, release, getR
     try {
       const rows = getRows();
       const { blob, unavailable } = await buildMeasureReleaseBundle({
-        projectId, versionId, release, rows,
+        projectId, versionId, release, releaseGate, rows,
         renderPdf: () => renderPdfBytes(measureReleaseDocument(release, rows, language, t, verification)),
         csv: formatMeasureCsv(rows, measureCsvLabels(t, verification), language),
         signal: controller.signal,

@@ -1,3 +1,4 @@
+import type { Prisma } from '@/generated/prisma/client';
 import { prisma } from './db';
 import { readReleaseDiagrams, type ReleaseDiagrams } from './releaseDiagrams';
 import { readCiTestRuns } from './ciTestRuns';
@@ -24,6 +25,7 @@ export async function freezeActiveVersion(opts: {
   expectedVersionId?: string;
   releaseDiagrams?: ReleaseDiagrams;
   complianceSnapshot?: ReleaseComplianceSnapshot;
+  releaseGate?: Prisma.InputJsonObject;
 }) {
   const { projectId } = opts;
   const label = opts.label.trim();
@@ -36,7 +38,8 @@ export async function freezeActiveVersion(opts: {
   const entries = collectMeasureEntries(diagrams);
   const fileIds = [...new Set(entries.flatMap(({ measure }) => (measure.evidenceFiles ?? []).map(({ id }) => id)))];
   return withProjectReleaseLock(projectId, async (tx) => {
-    const complianceSnapshot = opts.complianceSnapshot ?? await readProductCompliance(projectId, tx);
+    const compliance = opts.complianceSnapshot ?? await readProductCompliance(projectId, tx);
+    const complianceSnapshot = { ...compliance, ...(opts.releaseGate && { releaseGate: opts.releaseGate }) };
     const [frozen] = await tx.projectVersion.updateManyAndReturn({
       where: { id: active.id, status: 'active' },
       data: { status: 'frozen', label, frozenAt: new Date(), frozenByName, complianceSnapshot: complianceSnapshot as object },

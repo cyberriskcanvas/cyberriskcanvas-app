@@ -1,7 +1,7 @@
 import { prisma } from './db';
 import { CI_SOURCES } from './ciEval';
 import { loadGateFindings } from './policyRun';
-import { blockingVulns, evaluateGate, GATE_SEVERITIES, latestRunsPerSourcePart, runFails, type GateSeverity } from './ciGate';
+import { assessGate, blockingVulns, evaluateGate, GATE_SEVERITIES, latestRunsPerSourcePart, runFails, type GateSeverity } from './ciGate';
 import { countOpenHighModelFindings } from '@/utils/modelCheck';
 import { sanitizeDismissed } from './modelCheckDismissed';
 import { readReleaseCompliance, type ReleaseComplianceSnapshot } from './releaseCompliance';
@@ -39,6 +39,15 @@ export async function computeGate(
   projectId: string,
   version: { id: string; status: string },
   p: GateParams,
+) {
+  const { assessment } = await assessVersionGate(projectId, version, p);
+  return assessment.result;
+}
+
+async function assessVersionGate(
+  projectId: string,
+  version: { id: string; status: string },
+  p: GateParams,
   releaseDiagrams?: ReleaseDiagrams,
   releaseCompliance?: ReleaseComplianceSnapshot,
 ) {
@@ -48,11 +57,12 @@ export async function computeGate(
     loadGateFindings(versionId),
     prisma.ciRun.findMany({
       where: { versionId },
-      select: { source: true, part: true, result: true, summary: true, createdAt: true, metrics: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, source: true, part: true, result: true, summary: true, createdAt: true, metrics: true },
     }),
   ]);
 
-  let modelHighFindings: number | undefined;
+  let model: { diagramCount: number; openHighFindings: number; dismissedFindingIds: string[] } | null = null;
   if (p.checkModel) {
     const [project, diagrams, frozen] = await Promise.all([
       prisma.project.findUnique({ where: { id: projectId }, select: { modelCheckDismissed: true } }),
@@ -64,16 +74,46 @@ export async function computeGate(
         : null,
     ]);
     const compliance = releaseCompliance ?? readReleaseCompliance(frozen?.complianceSnapshot) ?? await readProductCompliance(projectId);
-    modelHighFindings = countOpenHighModelFindings(diagrams.map((diagram) => ({
+    const dismissed = sanitizeDismissed(project?.modelCheckDismissed);
+    const openHighFindings = countOpenHighModelFindings(diagrams.map((diagram) => ({
       nodes: (diagram.nodes ?? []) as unknown as DiagramNode[],
       edges: (diagram.edges ?? []) as unknown as DiagramEdge[],
     })), {
       decidedRequirements: new Set(Object.keys(compliance.checklist)),
       operatingProfile: compliance.operatingProfile,
-    }, sanitizeDismissed(project?.modelCheckDismissed));
+    }, dismissed);
+    model = { diagramCount: diagrams.length, openHighFindings, dismissedFindingIds: Object.keys(dismissed).sort() };
   }
 
-  return { ...evaluateGate({ vulns, policyViolations, runs, require: p.require, failOn, modelHighFindings }), failOn };
+  const assessment = assessGate({ vulns, policyViolations, runs, require: p.require, failOn, modelHighFindings: model?.openHighFindings });
+  return { assessment, model };
+}
+
+export async function evaluateCiRelease(
+  projectId: string,
+  version: { id: string; status: string },
+  params: GateParams,
+  diagrams?: ReleaseDiagrams,
+  compliance?: ReleaseComplianceSnapshot,
+) {
+  const { assessment, model } = await assessVersionGate(projectId, version, params, diagrams, compliance);
+  const { result, runs, vulnerabilities, policyViolations } = assessment;
+  const decision = result.pass ? {
+    schemaVersion: 1,
+    checkedAt: new Date().toISOString(),
+    pass: true,
+    failOn: result.failOn,
+    failOnSource: params.failOn === null ? 'product' : 'pipeline',
+    requiredSources: [...new Set(params.require)],
+    model,
+    runs: runs.map(({ run, blocks }) => ({
+      id: run.id, source: run.source, part: run.part, uploadedAt: run.createdAt.toISOString(),
+      result: run.result, blocks,
+    })),
+    vulnerabilities,
+    policyViolations,
+  } satisfies Prisma.InputJsonObject : null;
+  return { result, decision };
 }
 
 /** Gate state of one version for the product overview: latest run per source, reasons, verdict, blocking findings. */

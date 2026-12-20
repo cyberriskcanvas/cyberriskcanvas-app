@@ -2,10 +2,32 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { authenticateCiToken } from '@/lib/apiAuth';
 import { prisma } from '@/lib/db';
 import { audit } from '@/lib/audit';
-import { computeGate, parseGateParams } from '@/lib/ciGateRun';
+import { evaluateCiRelease, parseGateParams } from '@/lib/ciGateRun';
 import { ActiveVersionChanged, freezeActiveVersion } from '@/lib/freeze';
 import { readReleaseDiagrams } from '@/lib/releaseDiagrams';
 import { readProductCompliance } from '@/lib/releaseComplianceStore';
+import { readReleaseGate } from '@/lib/releaseCompliance';
+
+export async function GET(req: NextRequest) {
+  const ci = await authenticateCiToken(req);
+  if (!ci) return NextResponse.json({ error: 'Invalid or missing CI token' }, { status: 401 });
+
+  const version = new URL(req.url).searchParams.get('version') ?? '';
+  const number = Number(version);
+  if (!/^\d+$/.test(version) || number > 2147483647) {
+    return NextResponse.json({ error: 'version must be a product version number' }, { status: 400 });
+  }
+  const release = await prisma.projectVersion.findFirst({
+    where: { projectId: ci.projectId, number, status: 'frozen' },
+    select: { label: true, frozenAt: true, complianceSnapshot: true },
+  });
+  const decision = readReleaseGate(release?.complianceSnapshot);
+  if (!release || !decision) return NextResponse.json({ error: 'No recorded release gate decision for this version' }, { status: 404 });
+
+  return NextResponse.json({
+    projectId: ci.projectId, version: number, label: release.label, frozenAt: release.frozenAt, decision,
+  });
+}
 
 /**
  * Release from the pipeline: when the gate passes, the active version is frozen
@@ -37,11 +59,11 @@ export async function POST(req: NextRequest) {
   const [releaseDiagrams, complianceSnapshot] = params.checkModel
     ? await Promise.all([readReleaseDiagrams(ci.projectId), readProductCompliance(ci.projectId)])
     : [];
-  const gate = await computeGate(ci.projectId, active, params, releaseDiagrams, complianceSnapshot);
-  if (!gate.pass) return NextResponse.json({ released: false, ...gate, version: active.number }, { status: 422 });
+  const { result, decision } = await evaluateCiRelease(ci.projectId, active, params, releaseDiagrams, complianceSnapshot);
+  if (!decision) return NextResponse.json({ released: false, ...result, version: active.number }, { status: 422 });
 
   const frozen = await freezeActiveVersion({
-    projectId: ci.projectId, label, frozenByName, expectedVersionId: active.id, releaseDiagrams, complianceSnapshot,
+    projectId: ci.projectId, label, frozenByName, expectedVersionId: active.id, releaseDiagrams, complianceSnapshot, releaseGate: decision,
   }).catch((error: unknown) => {
     if (!(error instanceof ActiveVersionChanged)) throw error;
     return null;

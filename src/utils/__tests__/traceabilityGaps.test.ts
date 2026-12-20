@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DiagramNode, Measure, Risk, SecurityTest } from '@/types';
 import { aggregateDiagram } from '../aggregateDiagram';
 import type { ProductSecurityRequirement } from '../productSecurityRequirements';
-import { collectTraceabilityGaps } from '../traceabilityGaps';
+import { collectProductTraceabilityGaps, collectTraceabilityGaps } from '../traceabilityGaps';
 
 const today = '2026-07-26';
 const threat = { id: 'threat', name: 'Tampering', stride: 'T' } as const;
@@ -22,6 +22,27 @@ function node(id: string, data: Partial<DiagramNode['data']>): DiagramNode {
 }
 
 describe('traceability gaps', () => {
+  it('keeps duplicate diagram entries separate and evaluates each product requirement once', () => {
+    const acceptance = { ...measure, id: 'acceptance', riskAccepted: true, securityRequirementIds: ['uncovered'] };
+    const measures = [{ ...measure, securityTestIds: ['test'], securityRequirementIds: [requirement.id], evidenceLink: 'https://example.test/report' }, acceptance];
+    const diagrams = [
+      { id: 'a', name: 'Gateway', nodes: [node('same', { threats: [threat], risks: [risk], measures })] },
+      { id: 'b', name: 'Sensor', nodes: [node('same', {
+        threats: [threat], risks: [risk], securityTests: [test], measures: [{ ...measure, securityTestIds: ['test'] }],
+      })] },
+    ];
+    const uncovered = { ...requirement, id: 'uncovered', number: 2, title: 'Uncovered requirement' };
+    const before = collectTraceabilityGaps(aggregateDiagram(diagrams[1].nodes, [], [requirement]), [requirement], today);
+    expect(before.some(({ kind }) => kind === 'requirement-without-measure')).toBe(true);
+
+    expect(collectProductTraceabilityGaps(diagrams, [requirement, uncovered], [], today)).toMatchObject([
+      { kind: 'implemented-without-verification', id: 'measure', verification: 'missing', diagram: { id: 'a', label: 'Gateway' } },
+      { kind: 'risk-without-test', id: 'risk', diagram: { id: 'a', label: 'Gateway' } },
+      { kind: 'measure-without-evidence', id: 'measure', diagram: { id: 'b', label: 'Sensor' } },
+      { kind: 'requirement-without-measure', id: 'uncovered' },
+    ]);
+  });
+
   it('finds gaps before a measure exists and leaves out draft threats and archived requirements', () => {
     const requirements = [requirement, { ...requirement, id: 'old', archived: true }];
     const nodes = [node('Gateway', {

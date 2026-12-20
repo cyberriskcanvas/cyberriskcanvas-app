@@ -316,7 +316,8 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
             <div className="xl:col-span-2"><ThreatsBreakdown threats={summary.threats} /></div>
             <div className="xl:col-span-2">
-              <TraceabilityGaps gaps={collectTraceabilityGaps(summary, requirements)} diagramId={diagramId} versionId={versionId} />
+              <TraceabilityGaps key={`${diagramId}:${versionId}`} gaps={collectTraceabilityGaps(summary, requirements)}
+                projectId={projectId} diagramId={diagramId} versionId={versionId} />
             </div>
             <RiskTreatmentPanel risks={summary.risks} diagramId={diagramId} versionId={versionId} />
             <div className="xl:col-span-2"><TraceabilityMatrix rows={summary.traceabilityRows} projectId={projectId} /></div>

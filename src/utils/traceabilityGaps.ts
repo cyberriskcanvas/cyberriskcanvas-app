@@ -1,4 +1,6 @@
-import type { DiagramSummary } from './aggregateDiagram';
+import type { CiLatest } from '@/lib/ciTestStatus';
+import type { DiagramNode } from '@/types';
+import { aggregateDiagram, type DiagramSummary } from './aggregateDiagram';
 import type { VerificationStatus } from './measureVerification';
 import { requirementCode, type ProductSecurityRequirement } from './productSecurityRequirements';
 import { riskAcceptanceState, riskPlanningDate } from './riskPlanning';
@@ -13,6 +15,7 @@ export type TraceabilityGap = {
   kind: TraceabilityGapKind;
   id: string;
   label: string;
+  diagram?: { id: string; label: string };
   component?: { id: string; label: string };
   requirements?: ProductSecurityRequirement[];
   verification?: VerificationStatus;
@@ -23,12 +26,28 @@ const key = (component: string, id: string | undefined) => JSON.stringify([compo
 export function collectTraceabilityGaps(
   summary: DiagramSummary, requirements: ProductSecurityRequirement[], today = riskPlanningDate(),
 ): TraceabilityGap[] {
+  const linkedRequirements = new Set<string>();
+  const gaps = collectDiagramGaps(summary, linkedRequirements, today);
+  return [...gaps, ...requirementGaps(requirements, linkedRequirements)];
+}
+
+export function collectProductTraceabilityGaps(
+  diagrams: readonly { id: string; name: string; nodes: DiagramNode[] }[],
+  requirements: ProductSecurityRequirement[], ciLatest: CiLatest[], today = riskPlanningDate(),
+): TraceabilityGap[] {
+  const linkedRequirements = new Set<string>();
+  const gaps = diagrams.flatMap(({ id, name, nodes }) =>
+    collectDiagramGaps(aggregateDiagram(nodes, ciLatest, requirements), linkedRequirements, today)
+      .map((gap) => ({ ...gap, diagram: { id, label: name } })));
+  return [...gaps, ...requirementGaps(requirements, linkedRequirements)];
+}
+
+function collectDiagramGaps(summary: DiagramSummary, linkedRequirements: Set<string>, today: string): TraceabilityGap[] {
   const gaps: TraceabilityGap[] = [];
   const ratedThreats = new Set(summary.risks.map((risk) => key(risk.componentId, risk.threatId)));
   const riskMeasures = new Set<string>();
   const testedRisks = new Set<string>();
   const documentedAcceptances = new Set<string>();
-  const linkedRequirements = new Set<string>();
   const rows = new Map(summary.traceabilityRows.map((row) => [key(row.componentId, row.measureId), row]));
 
   for (const threat of summary.threats) {
@@ -77,13 +96,11 @@ export function collectTraceabilityGaps(
     if (!testedRisks.has(riskKey)) gaps.push({ ...subject, kind: 'risk-without-test' });
   }
 
-  for (const requirement of requirements) {
-    if (requirement.archived || linkedRequirements.has(requirement.id)) continue;
-    gaps.push({
-      kind: 'requirement-without-measure', id: requirement.id,
-      label: `${requirementCode(requirement.number)} · ${requirement.title}`,
-    });
-  }
-
   return gaps;
+}
+
+function requirementGaps(requirements: ProductSecurityRequirement[], linked: Set<string>): TraceabilityGap[] {
+  return requirements
+    .filter(({ id, archived }) => !archived && !linked.has(id))
+    .map(({ id, number, title }) => ({ kind: 'requirement-without-measure', id, label: `${requirementCode(number)} · ${title}` }));
 }

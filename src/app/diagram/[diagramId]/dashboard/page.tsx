@@ -1,7 +1,6 @@
 import type { Metadata } from 'next';
 import { auth } from '@/lib/auth';
 import { readCiTestRuns } from '@/lib/ciTestRuns';
-import { prisma } from '@/lib/db';
 import type { DiagramNode } from '@/types';
 import { redirect } from 'next/navigation';
 import { getDiagram } from '@/actions/diagrams';
@@ -12,7 +11,7 @@ import { annexViiCoverage, generateAnnexII, generateDeclaration } from '@/utils/
 import { getModelCheckDismissed } from '@/actions/modelCheck';
 import DashboardClient from '@/components/Dashboard/DashboardClient';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
-import { measureEvidenceFiles } from '@/utils/measureEvidence';
+import { withAvailableMeasureEvidence } from '@/lib/reportMeasureEvidence';
 import { readRequirementEvidenceRecords } from '@/lib/requirementEvidence';
 import { readMeasureDiagrams } from '@/lib/releaseDiagrams';
 import { collectRequirementTests, requirementTestKey } from '@/utils/requirementVerification';
@@ -43,30 +42,14 @@ export default async function DashboardPage({ params }: Props) {
   const requirementTestKeys = new Set(requirements.flatMap(({ testLinks }) => (testLinks ?? []).map(requirementTestKey)));
   const requirementEvidenceIds = [...new Set(requirements.flatMap(({ evidenceIds }) => evidenceIds ?? []))];
   const hasCiTests = nodes.some((node) => node.data.securityTests?.some((test) => test.ciSource));
-  const evidenceIds = [...new Set(nodes.flatMap((node) =>
-    (node.data.measures ?? []).flatMap((measure) => (measure.evidenceFiles ?? []).map(({ id }) => id)),
-  ))];
-  const [ciLatest, evidence, requirementDiagrams, requirementEvidence] = await Promise.all([
+  const [ciLatest, [reportDiagram], requirementDiagrams, requirementEvidence] = await Promise.all([
     activeVersion && (hasCiTests || requirementTestKeys.size > 0) ? readCiTestRuns(diagram.projectId, activeVersion.id) : [],
-    evidenceIds.length ? prisma.measureEvidence.findMany({
-      where: { id: { in: evidenceIds }, projectId: diagram.projectId, diagramId, removedAt: null },
-      select: { id: true, name: true, size: true, diagramId: true, measureId: true, removedAt: true },
-    }) : [],
+    withAvailableMeasureEvidence(diagram.projectId, [{ id: diagramId, nodes }]),
     requirementTestKeys.size > 0 ? readMeasureDiagrams([diagram.projectId]) : [],
     readRequirementEvidenceRecords(diagram.projectId, requirementEvidenceIds),
   ]);
   const requirementTests = collectRequirementTests(requirementDiagrams, ciLatest)
     .filter((test) => requirementTestKeys.has(requirementTestKey(test)));
-  const evidenceById = new Map(evidence.map((file) => [file.id, file]));
-  const reportNodes = evidenceIds.length ? nodes.map((node): DiagramNode => {
-    if (!node.data.measures?.some((measure) => measure.evidenceFiles?.length)) return node;
-    const measures = node.data.measures.map((measure) => ({
-      ...measure,
-      evidenceFiles: measureEvidenceFiles(measure, diagramId, evidenceById, false)
-        .flatMap(({ id, name, available }) => available ? [{ id, name }] : []),
-    }));
-    return { ...node, data: { ...node.data, measures } };
-  }) : nodes;
   const annexVii = annexViiCoverage(docs.data, docs.facts, generateAnnexII(docs.data, docs.facts, 'en').missing.length === 0, generateDeclaration(docs.data, docs.facts, 'en').missing.length === 0);
 
   return (
@@ -75,7 +58,7 @@ export default async function DashboardPage({ params }: Props) {
       projectId={diagram.projectId}
       diagramName={diagram.project.name || diagram.name}
       versionId={activeVersion?.id ?? null}
-      initialNodes={reportNodes}
+      initialNodes={reportDiagram.nodes}
       ciLatest={ciLatest}
       requirements={requirements}
       requirementVerification={{

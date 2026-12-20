@@ -6,12 +6,13 @@ import { useDiagramStore } from '@/store/diagramStore';
 import type { CollabUser, DiagramNode, DiagramEdge, Risk, SecurityTest } from '@/types';
 import type { MeasurePlanningState } from '@/utils/measurePlanning';
 import { preserveRiskEdits } from '@/utils/riskAssessment';
+import { preserveThreatReviews, type ThreatReviewChange } from '@/utils/threatSuggestionReview';
 
 const CURSOR_THROTTLE_MS = 50;
 
 export function useCollaboration(diagramId: string | null) {
   const { data: session } = useSession();
-  const { addCollaborator, removeCollaborator, setCollaborators, updateCursor, setNodes, setEdges, replaceRisk, setMeasureLinks, setMeasurePlan, updateNodeData } =
+  const { addCollaborator, removeCollaborator, setCollaborators, updateCursor, setNodes, setEdges, replaceRisk, applyThreatReview, setMeasureLinks, setMeasurePlan, updateNodeData } =
     useDiagramStore();
   const { screenToFlowPosition } = useReactFlow();
   const lastCursorEmit = useRef(0);
@@ -43,7 +44,7 @@ export function useCollaboration(diagramId: string | null) {
 
     socket.on('nodes-changed', ({ nodes }: { nodes: DiagramNode[] }) => {
       const current = useDiagramStore.getState();
-      if (current.diagramId === diagramId) setNodes(preserveRiskEdits(nodes, current.nodes));
+      if (current.diagramId === diagramId) setNodes(preserveRiskEdits(preserveThreatReviews(nodes, current.nodes), current.nodes));
     });
 
     socket.on('edges-changed', ({ edges }: { edges: DiagramEdge[] }) => {
@@ -52,6 +53,10 @@ export function useCollaboration(diagramId: string | null) {
 
     socket.on('risk-saved', ({ componentId, risk }: { componentId: string; risk: Risk }) => {
       if (useDiagramStore.getState().diagramId === diagramId) replaceRisk(componentId, risk);
+    });
+
+    socket.on('threat-reviewed', ({ componentId, change }: { componentId: string; change: ThreatReviewChange }) => {
+      if (useDiagramStore.getState().diagramId === diagramId) applyThreatReview(componentId, change);
     });
 
     socket.on('measure-links-saved', ({ componentId, measureId, testIds, requirementIds }: {
@@ -83,13 +88,14 @@ export function useCollaboration(diagramId: string | null) {
       socket.off('nodes-changed');
       socket.off('edges-changed');
       socket.off('risk-saved');
+      socket.off('threat-reviewed');
       socket.off('measure-links-saved');
       socket.off('security-tests-saved');
       socket.off('sbom-links-saved');
       socket.off('measure-plan-saved');
     };
   }, [diagramId, session?.user?.id, addCollaborator, removeCollaborator, setCollaborators, updateCursor,
-    setNodes, setEdges, replaceRisk, setMeasureLinks, setMeasurePlan, updateNodeData]);
+    setNodes, setEdges, replaceRisk, applyThreatReview, setMeasureLinks, setMeasurePlan, updateNodeData]);
 
   const emitCursor = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {

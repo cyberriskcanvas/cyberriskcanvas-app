@@ -42,6 +42,16 @@ export interface Threat {
   draft?: boolean;
 }
 
+export interface ThreatSuggestionReview {
+  threat: Threat;
+  action: 'confirm' | 'reject' | 'restore' | 'assess';
+  revision: number;
+  reviewedBy: string;
+  reviewedAt: string;
+  rejection?: { reason: string; reviewedBy: string; reviewedAt: string };
+  riskId?: string;
+}
+
 export type RiskLevel = 'critical' | 'high' | 'medium' | 'low' | 'negligible';
 
 export interface BSIEnvironmentParameters {
@@ -178,6 +188,7 @@ export interface NodeData extends Record<string, unknown> {
   // Assessment fields
   assets?: Asset[];
   threats?: Threat[];
+  threatSuggestionReviews?: ThreatSuggestionReview[];
   risks?: Risk[];
   securityLevel?: 'SL-1' | 'SL-2' | 'SL-3' | 'SL-4';
   iec62443?: IEC62443Mapping[];

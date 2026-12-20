@@ -10,7 +10,8 @@ import { buildFlow, type FlowCard, type FlowStep } from '@/utils/riskFlow';
 import type { Measure, NodeData, Risk, Threat } from '@/types';
 import { saveToLibrary, saveToTeamLibrary } from '@/actions/threatLibrary';
 import { cn } from '@/utils/cn';
-import { ThreatsTab, STRIDE_COLORS, STRIDE_LABELS, STRIDE_RISK_DEFAULTS } from './ThreatsTab';
+import { ThreatsTab, STRIDE_COLORS, STRIDE_LABELS } from './ThreatsTab';
+import { STRIDE_RISK_DEFAULTS } from '@/utils/riskAssessment';
 import { RisksTab, LEVEL_COLORS } from './RisksTab';
 import { MeasuresTab } from './MeasuresTab';
 

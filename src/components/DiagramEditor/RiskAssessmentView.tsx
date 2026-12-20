@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, Download, Link2, Pencil, Search } from 'lucide-react';
 import { saveRiskAssessment } from '@/actions/riskAssessment';
 import { saveMeasureLinks } from '@/actions/measureVerification';
+import { reviewThreatSuggestion } from '@/actions/threatSuggestionReview';
 import { useCollaboration } from '@/hooks/useCollaboration';
 import { useRiskAssessmentT } from '@/i18n/riskAssessment';
 import { useVerificationT } from '@/i18n/verification';
@@ -24,14 +25,23 @@ import {
 } from '@/utils/riskAssessmentTable';
 import { assessmentViewStoragePrefix } from '@/utils/assessmentSavedViews';
 import { requirementCode, type ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
+import type { Threat, ThreatSuggestionReview } from '@/types';
 import { RiskAssessmentForm } from './RiskAssessmentForm';
 import { MeasureLinksForm, type MeasureLinks } from './MeasureLinksForm';
 import { ProductRequirementsPanel } from './ProductRequirementsPanel';
 import { AssessmentTableFilters } from './AssessmentTableFilters';
 import { AssessmentSavedViews } from './AssessmentSavedViews';
+import { ThreatReviewForm, type ThreatReviewFormInput } from './ThreatReviewForm';
 
 const views = [...assessmentTableViews, 'requirements'] as const;
 type View = (typeof views)[number];
+type ThreatRow = Row & {
+  threat: Threat;
+  review?: ThreatSuggestionReview;
+  reviewStatus: 'draft' | 'rejected' | 'assessed' | 'needsRating';
+};
+const reviewButton = 'rounded-md border border-[#ded9cf] bg-white px-2 py-1 text-xs font-medium text-[#1e293b] hover:bg-[#eeeae4] disabled:opacity-50';
+const primaryThreatAction = { draft: 'confirm', needsRating: 'assess', rejected: 'restore', assessed: null } as const;
 
 export function RiskAssessmentView({
   diagramId, projectId, userId, productName, diagramName, currentVersionId, editableVersionId, target,
@@ -64,6 +74,8 @@ export function RiskAssessmentView({
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState(defaultAssessmentFilters);
   const [editing, setEditing] = useState<string | null>(null);
+  const [threatForm, setThreatForm] = useState<{ key: string; action: ThreatReviewFormInput['action']; revision: number } | null>(null);
+  const [reviewPending, setReviewPending] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const linkedRow = useRef<HTMLTableRowElement>(null);
   const summary = useMemo(() => aggregateDiagram(nodes, [], requirements), [nodes, requirements]);
@@ -76,6 +88,25 @@ export function RiskAssessmentView({
   const testsByComponent = new Map(summary.components.map((component) => [component.id, component.data.securityTests ?? []]));
   const traceabilityByKey = new Map(summary.traceabilityRows.map((row) => [rowKey({ id: row.measureId, componentId: row.componentId }), row]));
   const ratedThreats = new Set(summary.risks.map((risk) => JSON.stringify([risk.componentId, risk.threatId])));
+  const threatRows = summary.components.flatMap(({ id, label, data }): ThreatRow[] => {
+    const records = data.threatSuggestionReviews ?? [];
+    const reviews = new Map(records.map((review) => [review.threat.id, review]));
+    const active = data.threats ?? [];
+    const activeIds = new Set(active.map((threat) => threat.id));
+    const rejected = records.filter((review) => review.action === 'reject' && !activeIds.has(review.threat.id));
+    return [...active, ...rejected.map(({ threat }) => threat)].map((threat) => {
+      const review = reviews.get(threat.id);
+      const reviewStatus = !activeIds.has(threat.id) ? 'rejected'
+        : threat.draft ? 'draft' : ratedThreats.has(JSON.stringify([id, threat.id])) ? 'assessed' : 'needsRating';
+      const status = reviewStatus === 'rejected' ? t.threatReview.rejected : t[reviewStatus];
+      const reason = reviewStatus === 'rejected' ? review?.rejection?.reason : undefined;
+      return {
+        id: threat.id, componentId: id, componentLabel: label, threat, review, reviewStatus,
+        status: [reviewStatus, status], cells: [threat.name, threat.stride, [status, reason].filter(Boolean).join(' · ')],
+      };
+    });
+  });
+  const threatsByKey = new Map(threatRows.map((row) => [rowKey(row), row]));
   const requirementsById = new Map(requirements.map((requirement) => [requirement.id, requirement]));
   const requirementsForRisk = (riskKey: string) => [...new Set(risksByKey.get(riskKey)?.securityRequirementIds)].map((id) => {
     const requirement = requirementsById.get(id);
@@ -122,13 +153,7 @@ export function RiskAssessmentView({
         ],
       };
     }).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)),
-    threats: summary.components.flatMap(({ id, label, data }) => (data.threats ?? []).map((threat) => {
-      const status = threat.draft ? 'draft' : ratedThreats.has(JSON.stringify([id, threat.id])) ? 'assessed' : 'needsRating';
-      return {
-        id: threat.id, componentId: id, componentLabel: label, status: [status, t[status]],
-        cells: [threat.name, threat.stride, t[status]],
-      };
-    })),
+    threats: threatRows,
     measures: summary.measures.map((measure) => {
       const trace = traceabilityByKey.get(rowKey(measure));
       const tests = trace?.verification.tests ?? [];
@@ -155,8 +180,9 @@ export function RiskAssessmentView({
   };
   const query = search.trim().toLocaleLowerCase();
   const rows = rowsByView[tableView];
-  const visibleRows = riskAssessmentRows(rows, filters, query, editing, locale);
-  const matchingRows = editing ? riskAssessmentRows(rows, filters, query, null, locale) : visibleRows;
+  const activeEdit = editing ?? threatForm?.key ?? null;
+  const visibleRows = riskAssessmentRows(rows, filters, query, activeEdit, locale);
+  const matchingRows = activeEdit ? riskAssessmentRows(rows, filters, query, null, locale) : visibleRows;
   const filtered = Boolean(search || filters.component || filters.status || filters.owner || filters.level || filters.reviewDue || filters.sort !== 'default');
 
   useEffect(() => {
@@ -170,7 +196,46 @@ export function RiskAssessmentView({
     setView(next);
     setSelectedRiskKey(null);
     setEditing(null);
+    setThreatForm(null);
     setFeedback(null);
+  }
+
+  async function reviewThreat(
+    row: ThreatRow,
+    review: ThreatReviewFormInput | { action: 'confirm' | 'restore' },
+    expectedRevision = row.review?.revision ?? 0,
+  ) {
+    if (!editableVersionId || reviewPending) return;
+    setReviewPending(true);
+    setFeedback(null);
+    try {
+      const result = await reviewThreatSuggestion({
+        diagramId, versionId: editableVersionId, componentId: row.componentId, threatId: row.id,
+        review: { ...review, expectedRevision },
+      });
+      if (result.status === 'saved') {
+        const store = useDiagramStore.getState();
+        if (store.diagramId === diagramId) store.applyThreatReview(row.componentId, result.change);
+        setFeedback({ text: t.threatReview.saved[review.action], error: false });
+      } else {
+        const text = result.status === 'version-changed' ? t[result.status] : t.threatReview[result.status];
+        setFeedback({ text, error: true });
+      }
+      if (result.status !== 'invalid') setThreatForm(null);
+    } catch {
+      setFeedback({ text: t.threatReview.failed, error: true });
+    } finally {
+      setReviewPending(false);
+    }
+  }
+
+  function openThreatReview(row: ThreatRow, action: ThreatReviewFormInput['action'] | 'confirm' | 'restore') {
+    if (action === 'confirm' || action === 'restore') {
+      void reviewThreat(row, { action });
+      return;
+    }
+    setFeedback(null);
+    setThreatForm({ key: rowKey(row), action, revision: row.review?.revision ?? 0 });
   }
 
   function exportTable() {
@@ -293,11 +358,16 @@ export function RiskAssessmentView({
               setSelectedRiskKey(rowKey({ id: risk.riskId, componentId: risk.componentId }));
             }} />
         ) : <div className="overflow-x-auto rounded-lg border border-[#e5e1d8] bg-white">
-          <table className="w-full text-left text-sm">
+          <table className={cn('w-full text-left text-sm', view === 'threats' && 'table-fixed sm:table-auto')}>
             <thead className="border-b border-[#e5e1d8] bg-[#f4f1ec] text-xs text-[#6b6460]">
               <tr>
-                {[t.columns.component, ...columns].map((column) => <th key={column} scope="col" className="px-3 py-3">{column}</th>)}
-                <th scope="col" className="sr-only">{t.openInCanvas}</th>
+                <th scope="col" className={cn('px-3 py-3', view === 'threats' && 'hidden sm:table-cell')}>{t.columns.component}</th>
+                {columns.map((column, index) => (
+                  <th key={column} scope="col" className={cn('px-3 py-3', view === 'threats' && index === 1 && 'hidden sm:table-cell')}>{column}</th>
+                ))}
+                <th scope="col" className={cn(view === 'threats' && 'w-28 sm:w-auto')}>
+                  <span className="sr-only">{view === 'threats' ? t.threatReview.actions : t.openInCanvas}</span>
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eeeae4]">
@@ -305,15 +375,21 @@ export function RiskAssessmentView({
                 const key = rowKey(row);
                 const linked = view === 'risks' && key === linkedKey;
                 const risk = view === 'risks' ? risksByKey.get(key) : undefined;
+                const threat = view === 'threats' ? threatsByKey.get(key) : undefined;
+                const threatAction = threat && primaryThreatAction[threat.reviewStatus];
+                const rejection = threat?.reviewStatus === 'rejected' ? threat.review?.rejection : undefined;
                 const measure = view === 'measures' ? measuresByKey.get(key) : undefined;
                 const linkable = measure && !measure.riskAccepted && measure.status !== 'risk-accepted';
                 return (
                   <Fragment key={key}>
                     <tr ref={linked ? linkedRow : undefined} tabIndex={linked ? -1 : undefined} aria-current={linked ? true : undefined}
                       className={cn('hover:bg-[#faf9f7]', linked && 'bg-indigo-50 hover:bg-indigo-50')}>
-                      <th scope="row" className="px-3 py-2.5 font-medium">{row.componentLabel}</th>
+                      <th scope="row" className={cn('px-3 py-2.5 font-medium', threat && 'hidden sm:table-cell')}>{row.componentLabel}</th>
                       {row.cells.map((cell, index) => (
-                        <td key={columns[index]} className="px-3 py-2.5">
+                        <td key={columns[index]} className={cn('px-3 py-2.5', threat && 'break-words', threat && index === 1 && 'hidden sm:table-cell')}>
+                          {threat && index === 0 && (
+                            <span className="block text-xs text-[#6b6460] sm:hidden">{row.componentLabel} · {threat.threat.stride}</span>
+                          )}
                           {risk && columns[index] === rt.title && risk.securityRequirementIds?.length ? (
                             <ul className="space-y-0.5">
                               {requirementsForRisk(key).map(({ id, requirement, label }) => (
@@ -327,10 +403,16 @@ export function RiskAssessmentView({
                                 ) : <span className="text-amber-800">{label}</span>}</li>
                               ))}
                             </ul>
+                          ) : index === 2 && rejection ? (
+                            <div className="max-w-72 space-y-0.5">
+                              <span className="font-medium">{t.threatReview.rejected}</span>
+                              <p className="break-words text-[#5b5550]">{rejection.reason}</p>
+                              <p className="text-xs text-[#6b6460]">{rejection.reviewedBy} · {rejection.reviewedAt.slice(0, 10)}</p>
+                            </div>
                           ) : cell}
                         </td>
                       ))}
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                      <td className={cn('py-2.5 text-right', threat ? 'px-2 sm:px-3' : 'whitespace-nowrap px-3')}>
                         {risk && editableVersionId && (
                           <button
                             type="button"
@@ -351,15 +433,35 @@ export function RiskAssessmentView({
                             <Link2 size={14} /> {vt.edit}
                           </button>
                         )}
+                        {threat && threatAction && editableVersionId && (
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                            <button type="button" className={reviewButton} disabled={reviewPending || Boolean(threatForm)}
+                              onClick={() => openThreatReview(threat, threatAction)}>{t.threatReview[threatAction]}</button>
+                            {threat.reviewStatus === 'draft' && (
+                              <button type="button" className={reviewButton} disabled={reviewPending || Boolean(threatForm)}
+                                onClick={() => openThreatReview(threat, 'reject')}>{t.threatReview.reject}</button>
+                            )}
+                          </div>
+                        )}
                         <button
                           type="button"
                           onClick={() => onOpenComponent(row.componentId, tableView)}
+                          aria-label={threat ? t.openInCanvas : undefined} title={threat ? t.openInCanvas : undefined}
                           className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#1e293b] hover:bg-[#eeeae4]"
                         >
-                          {t.openInCanvas} <ArrowUpRight size={14} />
+                          {!threat && t.openInCanvas} <ArrowUpRight size={14} />
                         </button>
                       </td>
                     </tr>
+                    {threat && threatForm?.key === key && (
+                      <tr>
+                        <td colSpan={columns.length + 2}>
+                          <ThreatReviewForm key={threatForm.action} action={threatForm.action} threat={threat.threat} pending={reviewPending}
+                            onCancel={() => setThreatForm(null)}
+                            onSave={(review) => reviewThreat(threat, review, threatForm.revision)} />
+                        </td>
+                      </tr>
+                    )}
                     {risk && editableVersionId && editing === key && (
                       <tr className="bg-[#faf9f7]">
                         <td colSpan={columns.length + 2}>

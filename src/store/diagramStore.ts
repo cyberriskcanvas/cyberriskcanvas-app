@@ -3,6 +3,7 @@ import { applyNodeChanges, applyEdgeChanges, type NodeChange, type EdgeChange, t
 import type { DiagramNode, DiagramEdge, CollabUser, CollabCursor, NodeData, EdgeData, Risk } from '@/types';
 import { readMeasurePlanning, type MeasurePlanningState } from '@/utils/measurePlanning';
 import { preserveScopedRisk } from '@/utils/riskAssessment';
+import { applyThreatReview, type ThreatReviewChange } from '@/utils/threatSuggestionReview';
 
 interface DiagramStore {
   diagramId: string | null;
@@ -28,6 +29,7 @@ interface DiagramStore {
   addNode: (node: DiagramNode) => void;
   updateNodeData: (id: string, data: Partial<NodeData>, options?: { measureEdit?: boolean }) => void;
   replaceRisk: (componentId: string, risk: Risk) => void;
+  applyThreatReview: (componentId: string, change: ThreatReviewChange) => void;
   setMeasureLinks: (componentId: string, measureId: string, testIds: string[], requirementIds: string[]) => void;
   setMeasurePlan: (componentId: string, measureId: string, plan: MeasurePlanningState) => void;
   updateEdgeData: (id: string, patch: Partial<EdgeData> & { label?: string }) => void;
@@ -97,6 +99,15 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
         if (node.id !== componentId || !node.data.risks?.some((entry) => entry.id === risk.id)) return node;
         const risks = node.data.risks.map((entry) => entry.id === risk.id ? preserveScopedRisk(risk, entry) : entry);
         return { ...node, data: { ...node.data, risks } };
+      }),
+    })),
+
+  applyThreatReview: (componentId, change) =>
+    set((state) => ({
+      nodes: state.nodes.map((node) => {
+        if (node.id !== componentId) return node;
+        const data = applyThreatReview(node.data, change);
+        return data === node.data ? node : { ...node, data };
       }),
     })),
 

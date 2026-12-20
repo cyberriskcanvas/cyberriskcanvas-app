@@ -7,6 +7,7 @@ import { prisma } from '@/lib/db';
 import type { DiagramNode } from '@/types';
 import { preserveTraceabilityState } from '@/utils/measureVerification';
 import { preserveRiskEdits } from '@/utils/riskAssessment';
+import { preserveThreatReviews } from '@/utils/threatSuggestionReview';
 
 export async function getDiagram(id: string) {
   const session = await requireSession();
@@ -56,7 +57,8 @@ export async function saveDiagram(
       const current = pending?.nodes ?? saved.nodes;
       if (Array.isArray(current)) {
         const savedNodes = current as unknown as DiagramNode[];
-        patch.nodes = preserveTraceabilityState(preserveRiskEdits(incoming, savedNodes), savedNodes);
+        const reviewed = preserveThreatReviews(incoming, savedNodes);
+        patch.nodes = preserveTraceabilityState(preserveRiskEdits(reviewed, savedNodes), savedNodes);
       }
       await bufferDiagram(id, patch, session.user.id, tx, { strict: true });
     });

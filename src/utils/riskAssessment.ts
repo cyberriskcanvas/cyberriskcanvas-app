@@ -1,8 +1,16 @@
-import type { DiagramNode, Risk, RiskLevel } from '@/types';
+import type { DiagramNode, Risk, RiskLevel, Threat } from '@/types';
 import { clearRiskAcceptance, hasRiskAcceptance, parseRiskPlanning, readRiskPlanning, type RiskPlanning } from './riskPlanning';
 import { parseLinkedIds } from './measureVerification';
 
 export const riskRatings = [1, 2, 3, 4, 5] as const;
+export const STRIDE_RISK_DEFAULTS: Record<Threat['stride'], Pick<Risk, 'likelihood' | 'impact'>> = {
+  S: { likelihood: 3, impact: 4 },
+  T: { likelihood: 3, impact: 4 },
+  R: { likelihood: 2, impact: 3 },
+  I: { likelihood: 3, impact: 3 },
+  D: { likelihood: 4, impact: 3 },
+  E: { likelihood: 2, impact: 5 },
+};
 export const riskStatuses = ['open', 'in-progress', 'mitigated'] as const;
 export const maxRiskRationaleLength = 2000;
 
@@ -42,7 +50,7 @@ export function calcRiskLevel(likelihood: number, impact: number): RiskLevel {
   return 'negligible';
 }
 
-function isRating(value: unknown): value is Risk['likelihood'] {
+export function isRating(value: unknown): value is Risk['likelihood'] {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5;
 }
 

@@ -14,6 +14,7 @@ import { riskAcceptanceState } from './riskPlanning';
 import { verificationEnglish } from '@/i18n/verification';
 import { securityRequirementsEnglish } from '@/i18n/securityRequirements';
 import { requirementCode, risksByRequirement, type ProductSecurityRequirement } from './productSecurityRequirements';
+import { requirementVerificationIndex, requirementVerificationLinks, type RequirementVerificationData } from './requirementVerification';
 
 export interface PdfMethod {
   /** The project is also assessed against IEC 62443: scores, the IEC page and the SL column are part of the report. */
@@ -47,6 +48,7 @@ export async function exportPdf(
   annexVii?: AnnexViiRow[],
   operatingProfile?: OperatingProfile | null,
   requirements: ProductSecurityRequirement[] = [],
+  requirementVerification: RequirementVerificationData = { tests: [], evidence: [] },
 ): Promise<void> {
   const iec = method?.iec62443 === true;
   const date = new Date().toLocaleDateString('en', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -173,6 +175,20 @@ export async function exportPdf(
   ];
 
   const linkedRisks = risksByRequirement(summary.risks);
+  const verificationIndex = requirementVerificationIndex(requirementVerification);
+  const requirementLinks = requirements.flatMap((requirement) => {
+    const code = requirementCode(requirement.number);
+    const links = requirementVerificationLinks(requirement, verificationIndex);
+    return [
+      ...links.tests.map(({ label, status }) => [
+        code, securityRequirementsEnglish.linkedTests, label, status ? verificationEnglish.testStatuses[status] : '-',
+      ]),
+      ...links.evidence.map(({ label, status }) => [
+        code, securityRequirementsEnglish.linkedEvidence, label,
+        status === 'missing' ? securityRequirementsEnglish.missingLinkedEvidence : securityRequirementsEnglish.availableEvidence,
+      ]),
+    ];
+  });
   const requirementRegister: Content[] = requirements.length ? [
     ...heading('Product Security Requirements'),
     dataTable(
@@ -195,6 +211,14 @@ export async function exportPdf(
       ]),
       { fontSize: 7.5, widths: { 0: 14, 1: 34, 3: 46 }, allowRowBreaks: true },
     ),
+    ...(requirementLinks.length ? [
+      { text: securityRequirementsEnglish.verificationLinks, fontSize: 10, bold: true, margin: [0, 12, 0, 4] as [number, number, number, number] },
+      dataTable(
+        ['ID', securityRequirementsEnglish.linkType, securityRequirementsEnglish.linkedItem, securityRequirementsEnglish.linkStatus],
+        requirementLinks,
+        { fontSize: 7.5, widths: { 0: 14, 1: 33, 3: 42 }, allowRowBreaks: true },
+      ),
+    ] : []),
   ] : [];
 
   const measures: Content[] = [

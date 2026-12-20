@@ -6,6 +6,10 @@ import { readRiskPlanning } from './riskPlanning';
 import { getMeasureVerification } from './measureVerification';
 import { zonesOf } from './modelCheck';
 import { requirementCode, type ProductSecurityRequirement } from './productSecurityRequirements';
+import {
+  collectRequirementTests, requirementVerificationField, requirementVerificationIndex, requirementVerificationLinks,
+  type RequirementEvidence, type RequirementVerificationEntry,
+} from './requirementVerification';
 import { formatSbomDeploymentKey } from './sbomArchitecture';
 
 export const changeCategories = ['components', 'connections', 'threats', 'risks', 'measures', 'tests', 'requirements', 'sbom'] as const;
@@ -28,6 +32,7 @@ export interface VersionSide {
   /** null means CI results were not saved at release. An empty array records that there were no runs. */
   ciLatest: CiLatest[] | null;
   requirements: ProductSecurityRequirement[];
+  requirementEvidence?: RequirementEvidence[];
   sboms: { part: string; components: Package[] }[];
 }
 
@@ -46,7 +51,10 @@ export interface VersionChange {
   label: string;
   location?: string;
   measure?: MeasureTarget;
-  fields: { name: string; before: string; after: string; truncated?: true }[];
+  fields: {
+    name: string; before: string; after: string; truncated?: true;
+    beforeLinkStatus?: RequirementVerificationEntry['status']; afterLinkStatus?: RequirementVerificationEntry['status'];
+  }[];
 }
 
 type ReviewCandidate = {
@@ -86,12 +94,19 @@ function display(value: unknown, distinguishOwner = false): string {
 
 function changeField(name: string, previous: unknown, current: unknown): VersionChange['fields'][number] {
   const distinguishOwner = name === 'owner' && display(previous) === display(current);
-  const before = display(previous, distinguishOwner);
-  const after = display(current, distinguishOwner);
+  const linkField = requirementVerificationField(name);
+  const previousLink = linkField ? previous as RequirementVerificationEntry | undefined : undefined;
+  const currentLink = linkField ? current as RequirementVerificationEntry | undefined : undefined;
+  const before = previousLink?.label ?? display(previous, distinguishOwner);
+  const after = currentLink?.label ?? display(current, distinguishOwner);
+  const status = {
+    ...(previousLink?.status && { beforeLinkStatus: previousLink.status }),
+    ...(currentLink?.status && { afterLinkStatus: currentLink.status }),
+  };
   const preview = (value: string) => value.length > 240 ? `${value.slice(0, 237)}…` : value;
   return before.length > 240 || after.length > 240
-    ? { name, before: preview(before), after: preview(after), truncated: true }
-    : { name, before, after };
+    ? { name, before: preview(before), after: preview(after), truncated: true, ...status }
+    : { name, before, after, ...status };
 }
 
 function compareEntities(category: ChangeCategory, before: Entity[], after: Entity[]): VersionChange[] {
@@ -267,11 +282,19 @@ function diagramEntities(diagrams: VersionDiagram[], ciLatest: VersionSide['ciLa
   return { components, connections, threats, risks, measures, tests, review, missingCi };
 }
 
-function requirementEntities(requirements: ProductSecurityRequirement[]): Entity[] {
-  return requirements.map((requirement) => {
+function requirementEntities(side: VersionSide): Entity[] {
+  const tests = side.requirements.some(({ testLinks }) => testLinks?.length)
+    ? collectRequirementTests(side.diagrams ?? [], side.ciLatest) : [];
+  const index = requirementVerificationIndex({ tests, evidence: side.requirementEvidence ?? [] });
+  return side.requirements.map((requirement) => {
     const {
       id, number, title, rationale, acceptanceCriteria, references, archived, owner, ownerUserId, verificationMethod, implementationStatus,
     } = requirement;
+    const links = requirementVerificationLinks(requirement, index);
+    const verification = Object.fromEntries([
+      ...links.tests.map((test) => [`requirementTest:${test.key}`, test]),
+      ...links.evidence.map((file) => [`requirementEvidence:${file.key}`, file]),
+    ]);
     return {
       id, label: `${requirementCode(number)} · ${title}`,
       fields: {
@@ -279,6 +302,7 @@ function requirementEntities(requirements: ProductSecurityRequirement[]): Entity
         owner: ownerUserId ? { ownerUserId, ownerName: owner } : undefined,
         verificationMethod: verificationMethod || undefined,
         implementationStatus,
+        ...verification,
       },
     };
   });
@@ -308,7 +332,7 @@ function sbomEntities(sboms: VersionSide['sboms'], comparableParts: Set<string>)
 }
 
 export function compareVersionSnapshots(before: VersionSide, after: VersionSide) {
-  const changes = compareEntities('requirements', requirementEntities(before.requirements), requirementEntities(after.requirements));
+  const changes = compareEntities('requirements', requirementEntities(before), requirementEntities(after));
   const review: (Pick<ReviewCandidate, 'id' | 'label' | 'location' | 'target'> & { reasons: ReviewReason[] })[] = [];
   const missingCi = { base: false, target: false };
   if (before.diagrams && after.diagrams) {

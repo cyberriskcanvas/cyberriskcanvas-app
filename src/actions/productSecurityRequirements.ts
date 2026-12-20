@@ -6,6 +6,7 @@ import { prisma } from '@/lib/db';
 import { readCiTestRuns } from '@/lib/ciTestRuns';
 import { readFrozenCiTestRuns } from '@/lib/ciTestStatus';
 import { readFrozenDiagramSnapshots, readMeasureDiagrams } from '@/lib/releaseDiagrams';
+import { readRequirementEvidenceRecords } from '@/lib/requirementEvidence';
 import { withProjectReleaseLock } from '@/lib/releaseLock';
 import { nextRequirementNumber, parseRequirementDraft, readSecurityRequirements, type ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 import { collectRequirementTests, requirementTestKey } from '@/utils/requirementVerification';
@@ -34,14 +35,7 @@ export async function getRequirementVerification(projectId: string, versionId: s
   const [diagrams, ci, evidence] = await Promise.all([
     frozen ? readFrozenDiagramSnapshots(projectId, [versionId]) : readMeasureDiagrams([projectId]),
     frozen ? readFrozenCiTestRuns(selected.frozenCiTestRuns) : readCiTestRuns(projectId, versionId),
-    frozen && evidenceIds.length === 0 ? [] : prisma.measureEvidence.findMany({
-      where: {
-        projectId, diagram: { projectId },
-        ...(frozen ? { id: { in: evidenceIds } } : { removedAt: null }),
-      },
-      select: { id: true, name: true, diagramId: true, diagram: { select: { name: true } } },
-      orderBy: [{ name: 'asc' }, { id: 'asc' }],
-    }),
+    readRequirementEvidenceRecords(projectId, frozen ? evidenceIds : undefined, !frozen),
   ]);
   if (!frozen && !await prisma.projectVersion.findFirst({ where: { id: versionId, projectId, status: 'active' }, select: { id: true } })) {
     return { versions, catalogue: null };
@@ -52,8 +46,8 @@ export async function getRequirementVerification(projectId: string, versionId: s
     catalogue: {
       frozen, requirements, tests: collectRequirementTests(diagrams, ci),
       risks: collectRequirementRiskReferences(diagrams),
-      evidence: evidence.map(({ id, name, diagramId, diagram }) => ({
-        id, name, diagramName: names.get(diagramId) ?? diagram.name,
+      evidence: evidence.map(({ id, name, diagramId, diagramName }) => ({
+        id, name, diagramName: names.get(diagramId) ?? diagramName,
       })),
     },
   };

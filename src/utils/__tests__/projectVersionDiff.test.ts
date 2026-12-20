@@ -3,7 +3,7 @@ import { verificationEnglish } from '@/i18n/verification';
 import { versionComparisonEnglish } from '@/i18n/versionComparison';
 import type { DiagramEdge, DiagramNode, Risk, SecurityTest } from '@/types';
 import { compareVersionSnapshots, type VersionSide } from '../projectVersionDiff';
-import { filterVersionChanges } from '../versionComparisonPresentation';
+import { filterVersionChanges, presentVersionField } from '../versionComparisonPresentation';
 
 const risk: Risk = {
   id: 'r1', threatId: 'threat', level: 'medium', likelihood: 3, impact: 3, status: 'open', acceptedBy: 'Reviewer',
@@ -231,6 +231,32 @@ describe('compareVersionSnapshots', () => {
       { category: 'requirements', fields: [{ name: 'implementationStatus', before: 'open', after: 'implemented' }] },
       { category: 'risks', fields: [{ name: 'requirements', before: '', after: 'SR-001' }] },
     ]);
+  });
+
+  it('compares direct test links by scope and flags a retained file unavailable to the working version', () => {
+    const node = verifiableComponent();
+    const before = { ...side([node]), ciLatest: [{ source: 'sast', result: 'ok' }] };
+    const after = { ...side([node]), ciLatest: [] };
+    const link = { diagramId: 'diagram', componentId: 'server', testId: 'scan' };
+    before.requirements = [{
+      id: 'req', number: 1, revision: 1, title: 'Record access', rationale: '', acceptanceCriteria: 'Audit records exist',
+      references: '', archived: false, ownerUserId: null, owner: '', verificationMethod: '', implementationStatus: 'open',
+      testLinks: [link], evidenceIds: ['report'],
+    }];
+    after.requirements = [{ ...before.requirements[0], testLinks: [{ ...link, testId: 'unlinked' }] }];
+    const file = { id: 'report', name: 'Assessment.pdf', diagramName: 'Gateway', available: true };
+    const result = compareVersionSnapshots(
+      { ...before, requirementEvidence: [file] },
+      { ...after, requirementEvidence: [{ ...file, available: false }] },
+    );
+    const change = result.changes.find(({ category }) => category === 'requirements');
+    const fields = change?.fields.map((field) => presentVersionField('requirements', field, versionComparisonEnglish, verificationEnglish));
+    expect(fields).toEqual(expect.arrayContaining([
+      { label: 'Linked security tests', before: 'Gateway · server · Review scan outcome · Passed', after: '—' },
+      { label: 'Linked security tests', before: '—', after: 'Gateway · server · Unlinked scan · Untested' },
+      { label: 'Linked evidence files', before: 'Assessment.pdf · Gateway', after: 'Assessment.pdf · Gateway · Linked evidence file unavailable' },
+    ]));
+    expect(fields).toHaveLength(3);
   });
 
   it('compares package versions in shared parts without counting an absent SBOM as package removal', () => {

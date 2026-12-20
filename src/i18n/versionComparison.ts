@@ -82,10 +82,13 @@ const en = {
     rationale: 'Rationale', acceptanceCriteria: 'Acceptance criteria', references: 'References', archived: 'Archived',
     verificationMethod: 'Verification method',
     implementationStatus: securityRequirementsEnglish.implementationStatus,
+    linkedTests: securityRequirementsEnglish.linkedTests,
+    linkedEvidence: securityRequirementsEnglish.linkedEvidence,
     sbomLinks: 'SBOM package links',
     versions: 'Versions', licenses: 'Licenses', direct: 'Direct dependency',
   },
   implementationStatuses: securityRequirementsEnglish.implementationStatuses,
+  unavailableEvidence: securityRequirementsEnglish.missingLinkedEvidence,
 };
 
 const de: typeof en = {
@@ -169,10 +172,13 @@ const de: typeof en = {
     rationale: 'Begründung', acceptanceCriteria: 'Akzeptanzkriterien', references: 'Referenzen', archived: 'Archiviert',
     verificationMethod: 'Verifikationsmethode',
     implementationStatus: securityRequirementsGerman.implementationStatus,
+    linkedTests: securityRequirementsGerman.linkedTests,
+    linkedEvidence: securityRequirementsGerman.linkedEvidence,
     sbomLinks: 'Verknüpfte SBOM-Pakete',
     versions: 'Versionen', licenses: 'Lizenzen', direct: 'Direkte Abhängigkeit',
   },
   implementationStatuses: securityRequirementsGerman.implementationStatuses,
+  unavailableEvidence: securityRequirementsGerman.missingLinkedEvidence,
 };
 
 export function useVersionComparisonT() {

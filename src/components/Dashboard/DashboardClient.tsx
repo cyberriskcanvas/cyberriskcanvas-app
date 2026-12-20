@@ -34,6 +34,7 @@ import { useVersionComparisonT } from '@/i18n/versionComparison';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import type { CiLatest } from '@/lib/ciTestStatus';
 import type { ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
+import type { RequirementVerificationData } from '@/utils/requirementVerification';
 import { NextSteps } from '@/components/Dashboard/NextSteps';
 import { CRAReadinessPanel } from '@/components/Dashboard/CRAReadinessPanel';
 import { MultiStandardMatrix } from '@/components/Dashboard/MultiStandardMatrix';
@@ -64,6 +65,7 @@ interface Props {
   initialNodes: unknown[];
   ciLatest: CiLatest[];
   requirements: ProductSecurityRequirement[];
+  requirementVerification: RequirementVerificationData;
   iec62443: boolean;
   craChecklist: CraChecklist;
   operatingProfile: OperatingProfile | null;
@@ -73,7 +75,7 @@ interface Props {
   lockState: LockState;
 }
 
-export default function DashboardClient({ diagramId, projectId, diagramName, versionId, initialNodes, ciLatest, requirements, iec62443, craChecklist, operatingProfile, initialEdges, modelDismissed, annexVii, lockState }: Props) {
+export default function DashboardClient({ diagramId, projectId, diagramName, versionId, initialNodes, ciLatest, requirements, requirementVerification, iec62443, craChecklist, operatingProfile, initialEdges, modelDismissed, annexVii, lockState }: Props) {
   const { t: pt } = usePanelsT();
   const comparisonT = useVersionComparisonT();
   const { t: measureT } = useMeasurePlanningT();
@@ -144,6 +146,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
       annexVii,
       operatingProfile,
       requirements,
+      requirementVerification,
     ).finally(() => setExporting(null));
   };
 

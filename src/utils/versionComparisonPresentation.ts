@@ -4,6 +4,7 @@ import type { SecurityTestStatus } from '@/types';
 import type { VerificationStatus } from './measureVerification';
 import { changeCategories, changeKinds, type ChangeCategory, type ChangeKind, type VersionChange, type VersionComparison } from './projectVersionDiff';
 import { readRequirementImplementationStatus } from './productSecurityRequirements';
+import { requirementVerificationField } from './requirementVerification';
 
 export type ComparisonVersion = { number: number; label: string; status: string };
 export type VersionComparisonFilters = { category: ChangeCategory | ''; kind: ChangeKind | ''; query: string };
@@ -77,8 +78,13 @@ export function presentVersionField(
   verification: VerificationLabels,
 ) {
   const testResult = category === 'tests' && field.name === 'status';
-  const label = testResult ? verification.details.result : t.fields[field.name as keyof typeof t.fields] ?? field.name;
-  function display(value: string) {
+  const linkField = requirementVerificationField(field.name);
+  const label = testResult ? verification.details.result : t.fields[linkField ?? field.name as keyof typeof t.fields] ?? field.name;
+  function display(value: string, linkStatus: typeof field.beforeLinkStatus) {
+    if (linkField && linkStatus) {
+      const status = linkField === 'linkedEvidence' ? t.unavailableEvidence : verification.testStatuses[linkStatus];
+      return `${value} · ${status}`;
+    }
     if (field.name === 'implementationStatus') {
       const status = readRequirementImplementationStatus(value);
       if (status) return t.implementationStatuses[status];
@@ -93,5 +99,5 @@ export function presentVersionField(
     if (value === 'false') return t.no;
     return value || '—';
   }
-  return { label, before: display(field.before), after: display(field.after) };
+  return { label, before: display(field.before, field.beforeLinkStatus), after: display(field.after, field.afterLinkStatus) };
 }

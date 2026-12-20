@@ -7,9 +7,9 @@ import { readMeasureDiagrams } from '@/lib/releaseDiagrams';
 import { withAvailableMeasureEvidence } from '@/lib/reportMeasureEvidence';
 import type { DiagramNode } from '@/types';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
-import { collectProductTraceabilityGaps } from '@/utils/traceabilityGaps';
+import { collectProductTraceabilityReport } from '@/utils/traceabilityGaps';
 
-export async function getProductTraceabilityGaps(projectId: string) {
+export async function getProductTraceabilityReport(projectId: string) {
   if (typeof projectId !== 'string' || !projectId || projectId.length > 200) throw new Error('Invalid product');
   // This read also checks that the current session can access the product.
   const activeVersion = await getActiveVersion(projectId);
@@ -28,6 +28,6 @@ export async function getProductTraceabilityGaps(projectId: string) {
 
   return {
     status: 'ok', versionId: activeVersion?.id ?? null, diagramCount: diagrams.length,
-    gaps: collectProductTraceabilityGaps(reportDiagrams, readSecurityRequirements(activeVersion?.securityRequirements), ciLatest),
+    ...collectProductTraceabilityReport(reportDiagrams, readSecurityRequirements(activeVersion?.securityRequirements), ciLatest),
   } as const;
 }

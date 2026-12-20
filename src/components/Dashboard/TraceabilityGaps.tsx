@@ -2,14 +2,15 @@
 
 import { useEffect, useId, useState } from 'react';
 import Link from 'next/link';
-import { getProductTraceabilityGaps } from '@/actions/traceability';
+import { getProductTraceabilityReport } from '@/actions/traceability';
 import { useTraceabilityGapsT } from '@/i18n/traceabilityGaps';
 import { useVerificationT } from '@/i18n/verification';
 import { measureWorklistHref } from '@/utils/measurePlanning';
 import { requirementCode } from '@/utils/productSecurityRequirements';
 import { riskAssessmentHref } from '@/utils/riskAssessment';
 import { cn } from '@/utils/cn';
-import { traceabilityGapKinds, type TraceabilityGap, type TraceabilityGapKind } from '@/utils/traceabilityGaps';
+import { traceabilityGapKinds, type TraceabilityGap, type TraceabilityGapKind, type TraceabilityReport } from '@/utils/traceabilityGaps';
+import { TraceabilityCoverageSummary } from './TraceabilityCoverage';
 
 function entryHref(gap: TraceabilityGap, diagramId: string, versionId: string | null) {
   if (!gap.component) return null;
@@ -31,10 +32,10 @@ function entryHref(gap: TraceabilityGap, diagramId: string, versionId: string | 
 const fieldClass = 'max-w-full rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm';
 const buttonClass = 'rounded-md border border-[#ded9cf] px-2 py-1 font-medium hover:bg-[#f4f1ec] disabled:opacity-50';
 const productPageSize = 25;
-type ProductGaps = Awaited<ReturnType<typeof getProductTraceabilityGaps>> | { status: 'loading' | 'failed' };
+type ProductReport = Awaited<ReturnType<typeof getProductTraceabilityReport>> | { status: 'loading' | 'failed' };
 
-export function TraceabilityGaps({ gaps, projectId, diagramId, versionId }: {
-  gaps: TraceabilityGap[];
+export function TraceabilityGaps({ report, projectId, diagramId, versionId }: {
+  report: TraceabilityReport;
   projectId: string;
   diagramId: string;
   versionId: string | null;
@@ -44,14 +45,14 @@ export function TraceabilityGaps({ gaps, projectId, diagramId, versionId }: {
   const heading = useId();
   const [filter, setFilter] = useState<TraceabilityGapKind | ''>('');
   const [scope, setScope] = useState<'diagram' | 'product'>('diagram');
-  const [product, setProduct] = useState<ProductGaps>({ status: 'loading' });
+  const [product, setProduct] = useState<ProductReport>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [page, setPage] = useState(0);
 
   useEffect(() => {
     if (scope === 'diagram') return;
     let active = true;
-    getProductTraceabilityGaps(projectId).then((result) => {
+    getProductTraceabilityReport(projectId).then((result) => {
       if (active) setProduct(result);
     }).catch(() => {
       if (active) setProduct({ status: 'failed' });
@@ -60,7 +61,8 @@ export function TraceabilityGaps({ gaps, projectId, diagramId, versionId }: {
   }, [scope, projectId, attempt]);
 
   const productScope = scope === 'product';
-  const allGaps = productScope ? product.status === 'ok' ? product.gaps : [] : gaps;
+  const activeReport = productScope ? product.status === 'ok' ? product : null : report;
+  const allGaps = activeReport?.gaps ?? [];
   const linkVersion = productScope && product.status === 'ok' ? product.versionId : versionId;
   const gapLabel = (kind: TraceabilityGapKind) =>
     productScope && kind === 'requirement-without-measure' ? t.productRequirementGap : t.kinds[kind];
@@ -79,29 +81,15 @@ export function TraceabilityGaps({ gaps, projectId, diagramId, versionId }: {
           {!productScope && <p className="mt-1 text-xs text-[#6b6460]">{t.scope}</p>}
           {productScope && product.status === 'ok' && <p className="mt-1 text-xs text-[#6b6460]">{t.productScope(product.diagramCount)}</p>}
         </div>
-        <div className="flex min-w-0 flex-wrap gap-2">
-          <select aria-label={t.scopeLabel} value={scope} className={fieldClass} onChange={(event) => {
-            const next = event.target.value === 'product' ? 'product' : 'diagram';
-            setScope(next);
-            setPage(0);
-            if (next === 'product') setProduct({ status: 'loading' });
-          }}>
-            <option value="diagram">{t.diagram}</option>
-            <option value="product">{t.product}</option>
-          </select>
-          {allGaps.length > 0 && (
-            <select aria-label={t.filter} value={filter} className={fieldClass}
-              onChange={(event) => {
-                setFilter(traceabilityGapKinds.find((kind) => kind === event.target.value) ?? '');
-                setPage(0);
-              }}>
-              <option value="">{t.all} ({allGaps.length})</option>
-              {traceabilityGapKinds.filter((kind) => counts.has(kind) || filter === kind).map((kind) => (
-                <option key={kind} value={kind}>{gapLabel(kind)} ({counts.get(kind) ?? 0})</option>
-              ))}
-            </select>
-          )}
-        </div>
+        <select aria-label={t.scopeLabel} value={scope} className={fieldClass} onChange={(event) => {
+          const next = event.target.value === 'product' ? 'product' : 'diagram';
+          setScope(next);
+          setPage(0);
+          if (next === 'product') setProduct({ status: 'loading' });
+        }}>
+          <option value="diagram">{t.diagram}</option>
+          <option value="product">{t.product}</option>
+        </select>
       </div>
       {productScope && product.status === 'loading' && <p role="status" className="mt-4 text-sm text-[#6b6460]">{t.loading}</p>}
       {productScope && (product.status === 'failed' || product.status === 'changed') && (
@@ -113,6 +101,19 @@ export function TraceabilityGaps({ gaps, projectId, diagramId, versionId }: {
             setAttempt((pre) => pre + 1);
           }}>{t.retry}</button>
         </div>
+      )}
+      {activeReport && <TraceabilityCoverageSummary coverage={activeReport.coverage} />}
+      {allGaps.length > 0 && (
+        <select aria-label={t.filter} value={filter} className={cn('mt-3', fieldClass)}
+          onChange={(event) => {
+            setFilter(traceabilityGapKinds.find((kind) => kind === event.target.value) ?? '');
+            setPage(0);
+          }}>
+          <option value="">{t.all} ({allGaps.length})</option>
+          {traceabilityGapKinds.filter((kind) => counts.has(kind) || filter === kind).map((kind) => (
+            <option key={kind} value={kind}>{gapLabel(kind)} ({counts.get(kind) ?? 0})</option>
+          ))}
+        </select>
       )}
       {visible.length > 0 ? (
         <div className="mt-4 overflow-x-auto">
@@ -155,7 +156,7 @@ export function TraceabilityGaps({ gaps, projectId, diagramId, versionId }: {
             </tbody>
           </table>
         </div>
-      ) : (!productScope || product.status === 'ok') && (
+      ) : activeReport && (
         <p className="mt-4 text-sm text-[#6b6460]">{allGaps.length > 0 ? t.emptyFilter : t.empty}</p>
       )}
       {allGaps.length > 0 && (

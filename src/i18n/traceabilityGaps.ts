@@ -1,5 +1,5 @@
 import { useLanguageStore } from '@/store/languageStore';
-import type { TraceabilityGapKind } from '@/utils/traceabilityGaps';
+import type { TraceabilityGapKind, TraceabilityMetric } from '@/utils/traceabilityGaps';
 
 const en = {
   title: 'Traceability gaps',
@@ -20,6 +20,26 @@ const en = {
   component: 'Component',
   filter: 'Filter by gap',
   all: 'All gaps',
+  coverage: {
+    title: 'Traceability coverage',
+    count: (covered: number, total: number) => `${covered} of ${total}`,
+    percent: (percent: number) => `${percent}%`,
+    methodology: 'How coverage is counted',
+    percentages: 'Percentages are rounded down to whole numbers.',
+    treatment: 'Risk coverage applies to risks requiring technical treatment. Threats must be confirmed and requirements must be active.',
+    evidence: 'Test and evidence coverage counts technical measures with existing test links or with an evidence link or an available file. Verification requires implementation and passing linked tests.',
+    chain: 'A complete chain includes a confirmed threat, a linked asset and a recorded residual assessment. Every linked technical measure must have an active requirement, passing verification and evidence.',
+    metrics: {
+      ratedThreats: 'Threats with a risk rating',
+      highRisksWithMeasures: 'High or critical risks with measures',
+      requirementsWithMeasures: 'Requirements with measures',
+      measuresWithTests: 'Measures with linked tests',
+      measuresWithEvidence: 'Measures with evidence',
+      verifiedImplementedMeasures: 'Implemented measures verified',
+      residualRisksWithVerifiedMeasures: 'Residual assessments with verified measures',
+      completeRiskChains: 'Risks with a complete traceability chain',
+    } satisfies Record<TraceabilityMetric, string>,
+  },
   count: (shown: number, total: number) => `${shown} of ${total} gaps`,
   empty: 'No gaps found in the entries checked.',
   emptyFilter: 'No gaps match this filter.',
@@ -55,6 +75,26 @@ const de: typeof en = {
   component: 'Komponente',
   filter: 'Nach Lücke filtern',
   all: 'Alle Lücken',
+  coverage: {
+    title: 'Vollständigkeit der Nachweiskette',
+    count: (covered, total) => `${covered} von ${total}`,
+    percent: (percent) => `${percent} %`,
+    methodology: 'So wird gezählt',
+    percentages: 'Die Anteile werden auf ganze Prozentpunkte abgerundet.',
+    treatment: 'Die Risikokennzahlen beziehen sich auf Risiken, die technische Behandlung erfordern. Es zählen bestätigte Bedrohungen und aktive Anforderungen.',
+    evidence: 'Bei technischen Maßnahmen zählen vorhandene Testverknüpfungen, Nachweislinks und verfügbare Dateien. Die Verifizierung setzt die Umsetzung und bestandene verknüpfte Tests voraus.',
+    chain: 'Eine vollständige Kette umfasst eine bestätigte Bedrohung, ein zugeordnetes Schutzobjekt und eine erfasste Restrisikobewertung. Jede verknüpfte technische Maßnahme benötigt eine aktive Anforderung, eine abgeschlossene Verifizierung und einen Nachweis.',
+    metrics: {
+      ratedThreats: 'Bedrohungen mit Risikobewertung',
+      highRisksWithMeasures: 'Hohe oder kritische Risiken mit Maßnahmen',
+      requirementsWithMeasures: 'Anforderungen mit Maßnahmen',
+      measuresWithTests: 'Maßnahmen mit verknüpften Tests',
+      measuresWithEvidence: 'Maßnahmen mit Nachweisen',
+      verifiedImplementedMeasures: 'Umgesetzte Maßnahmen verifiziert',
+      residualRisksWithVerifiedMeasures: 'Restrisikobewertungen mit verifizierten Maßnahmen',
+      completeRiskChains: 'Risiken mit vollständiger Nachweiskette',
+    },
+  },
   count: (shown, total) => `${shown} von ${total} Lücken`,
   empty: 'In den ausgewerteten Einträgen wurden keine Lücken gefunden.',
   emptyFilter: 'Keine Lücken entsprechen diesem Filter.',

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { unzipSync } from 'fflate';
 import {
   buildMeasureReleaseBundle, bundleEvidencePath, collectBundleEvidence, MAX_BUNDLE_EVIDENCE_MIB, type MeasureReleaseBundleRow,
 } from '../measureReleaseBundle';
@@ -12,6 +13,24 @@ function row(measureId: string, evidenceFiles: MeasureReleaseBundleRow['evidence
 }
 
 describe('release evidence bundle', () => {
+  it('includes the archived CI decision in the ZIP and its manifest when recorded', async () => {
+    const releaseGate = { schemaVersion: 1, pass: true, failOn: 'critical' };
+    const args = {
+      projectId: 'product', versionId: 'release',
+      release: { projectName: 'Product', number: 1, label: '', frozenAt: null, diagramNamesMissing: false },
+      rows: [], renderPdf: async () => new Uint8Array(), csv: '',
+      signal: new AbortController().signal, onProgress: () => {},
+    };
+    for (const decision of [releaseGate, null]) {
+      const { blob } = await buildMeasureReleaseBundle({ ...args, releaseGate: decision });
+      const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+      const manifest = JSON.parse(new TextDecoder().decode(files['manifest.json']));
+      const gatePath = 'release-gate.json';
+      expect(manifest.documents.releaseGate).toBe(decision ? gatePath : undefined);
+      expect(files[gatePath] && JSON.parse(new TextDecoder().decode(files[gatePath]))).toEqual(decision ?? undefined);
+    }
+  });
+
   it('creates portable paths that preserve extensions and distinguish identical filenames', () => {
     const name = '../Sichtprüfung\\Gateway report.PDF';
     expect(bundleEvidencePath(0, name)).toBe('evidence/001-Sichtprufung-Gateway-report.PDF');

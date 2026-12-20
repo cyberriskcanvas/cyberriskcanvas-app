@@ -61,16 +61,16 @@ export function blockingVulns<T extends GateVuln>(vulns: T[], failOn: GateSeveri
   );
 }
 
-export function evaluateGate(input: {
+export function assessGate<T extends GateRun>(input: {
   vulns: GateVuln[];
-  runs: GateRun[];
+  runs: T[];
   /** Rule violations of the version (src/lib/policy.ts); only unwaived `fail` ones block. */
   policyViolations?: Array<{ level: string; waived: boolean; policyName: string; componentName: string }>;
   require?: string[];
   failOn?: GateSeverity;
   /** Open high-severity architecture check findings; only passed when the caller asked for `require=model`. */
   modelHighFindings?: number;
-}): { pass: boolean; reasons: GateReason[] } {
+}) {
   const failOn = input.failOn ?? 'high';
   const reasons: GateReason[] = [];
 
@@ -84,7 +84,8 @@ export function evaluateGate(input: {
     });
   }
 
-  const violations = (input.policyViolations ?? []).filter((v) => v.level === 'fail' && !v.waived);
+  const policyViolations = input.policyViolations ?? [];
+  const violations = policyViolations.filter((v) => v.level === 'fail' && !v.waived);
   if (violations.length > 0) {
     reasons.push({
       code: 'policy_violations',
@@ -93,7 +94,8 @@ export function evaluateGate(input: {
   }
 
   const latest = latestRunsPerSourcePart(input.runs);
-  for (const r of latest.filter((x) => runFails(x, failOn))) {
+  const runs = latest.map((run) => ({ run, blocks: runFails(run, failOn) }));
+  for (const { run: r } of runs.filter(({ blocks }) => blocks)) {
     reasons.push({ code: 'run_has_findings', message: `${r.source}${r.part ? ` (${r.part})` : ''}: ${r.summary}` });
   }
 
@@ -107,7 +109,21 @@ export function evaluateGate(input: {
     reasons.push({ code: 'model_findings', message: `${input.modelHighFindings} open high-severity architecture check findings` });
   }
 
-  return { pass: reasons.length === 0, reasons };
+  return {
+    result: { pass: reasons.length === 0, reasons, failOn },
+    runs,
+    vulnerabilities: { evaluated: input.vulns.length, blocking: blocking.length },
+    policyViolations: {
+      total: policyViolations.length,
+      blocking: violations.length,
+      waived: policyViolations.filter((violation) => violation.waived).length,
+    },
+  };
+}
+
+export function evaluateGate(input: Parameters<typeof assessGate>[0]): { pass: boolean; reasons: GateReason[] } {
+  const { result: { pass, reasons } } = assessGate(input);
+  return { pass, reasons };
 }
 
 const xml = (s: string) => s.replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[c]!);

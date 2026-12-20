@@ -400,6 +400,23 @@ const SPEC = {
       },
     },
 
+    '/api/ci/release': {
+      get: {
+        tags: ['CI/CD'],
+        summary: 'Read the archived gate decision for a CI release',
+        operationId: 'readCiReleaseDecision',
+        security: [{ ciToken: [] }],
+        description: 'Returns the decision that froze this version, including the effective threshold, required sources, selected CI runs, and evaluated check counts.',
+        parameters: [{ name: 'version', in: 'query', required: true, schema: { type: 'integer', minimum: 0, maximum: 2147483647 } }],
+        responses: {
+          '200': { description: 'Recorded decision for a frozen release of the token’s product.' },
+          '400': { description: 'Invalid or missing version number.' },
+          '401': { '$ref': '#/components/responses/Unauthorized' },
+          '404': { description: 'The version has no recorded release gate decision.' },
+        },
+      },
+    },
+
     // ── /api/projects/{id}/ci-tokens ───────────────────────────────────────
     '/api/projects/{id}/ci-tokens': {
       get: {

@@ -1,3 +1,4 @@
+import type { Prisma } from '@/generated/prisma/client';
 import { sanitizeCraChecklist, type CraChecklist } from './craChecklist';
 import { mergeChecklist } from './organisation';
 import { sanitizeOperatingProfile, type OperatingProfile } from './protectionProfile';
@@ -25,4 +26,12 @@ export function readReleaseCompliance(value: unknown): ReleaseComplianceSnapshot
   const profile = sanitizeOperatingProfile(operatingProfile);
   if (operatingProfile !== null && !profile) return null;
   return { schemaVersion: 1, checklist: sanitizeCraChecklist(checklist), operatingProfile: profile };
+}
+
+/** The archive is exported as JSON. It is never used to recalculate a gate. */
+export function readReleaseGate(value: Prisma.JsonValue | undefined): Prisma.JsonObject | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.schemaVersion !== 1) return null;
+  const gate = value.releaseGate;
+  if (!gate || typeof gate !== 'object' || Array.isArray(gate) || gate.schemaVersion !== 1 || gate.pass !== true) return null;
+  return gate;
 }

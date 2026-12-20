@@ -190,7 +190,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
           {release && <Fragment key={`${projectId}:${versionId}`}>
             <MeasureReleasePdfButton className={buttonClass} disabled={loading} release={release} getRows={getReleaseRows} />
             <MeasureReleaseBundleButton className={buttonClass} disabled={loading} release={release}
-              projectId={projectId} versionId={versionId} getRows={getReleaseRows} />
+              projectId={projectId} versionId={versionId} releaseGate={worklist?.releaseGate ?? null} getRows={getReleaseRows} />
           </Fragment>}
           <button type="button" onClick={() => setRefresh((value) => value + 1)} disabled={loading || editing !== null} className={buttonClass}>
             <RefreshCw size={14} /> {t.reload}

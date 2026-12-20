@@ -1,5 +1,6 @@
 import { measureEvidenceDownloadHref, type MeasureEvidenceFile } from './measureEvidence';
 import type { MeasureRelease, MeasureReleaseExportRow } from './measureReleasePdf';
+import type { Prisma } from '@/generated/prisma/client';
 
 export type MeasureReleaseBundleRow = MeasureReleaseExportRow & {
   diagramId: string;
@@ -19,12 +20,8 @@ type BundleEvidence = {
   references: EvidenceReference[];
 };
 
-const documents = { measuresPdf: 'measures.pdf', measuresCsv: 'measures.csv' };
-const manifestName = 'manifest.json';
 export const MAX_BUNDLE_EVIDENCE_MIB = 100;
 const maxEvidenceBytes = MAX_BUNDLE_EVIDENCE_MIB * 1024 * 1024;
-// ZIP stores the entry count in 16 bits. Reserve entries for the PDF, CSV and manifest.
-const maxEvidenceFiles = 65535 - 3;
 
 export class MeasureBundleLimitError extends Error {
   constructor(readonly limit: 'size' | 'count') {
@@ -54,11 +51,12 @@ export function bundleEvidencePath(index: number, name: string) {
 }
 
 export async function buildMeasureReleaseBundle({
-  projectId, versionId, release, rows, renderPdf, csv, signal, onProgress,
+  projectId, versionId, release, releaseGate, rows, renderPdf, csv, signal, onProgress,
 }: {
   projectId: string;
   versionId: string;
   release: MeasureRelease;
+  releaseGate?: Prisma.JsonObject | null;
   rows: readonly MeasureReleaseBundleRow[];
   renderPdf: () => Promise<Uint8Array>;
   csv: string;
@@ -67,6 +65,12 @@ export async function buildMeasureReleaseBundle({
 }) {
   const evidence = collectBundleEvidence(rows);
   const available = evidence.filter(({ file }) => file !== null);
+  const documents = {
+    measuresPdf: 'measures.pdf', measuresCsv: 'measures.csv',
+    ...(releaseGate && { releaseGate: 'release-gate.json' }),
+  };
+  // ZIP stores the entry count in 16 bits. Also reserve an entry for the manifest.
+  const maxEvidenceFiles = 65535 - Object.keys(documents).length - 1;
   if (available.length > maxEvidenceFiles) throw new MeasureBundleLimitError('count');
   if (available.reduce((bytes, { file }) => bytes + (file?.size ?? 0), 0) > maxEvidenceBytes) {
     throw new MeasureBundleLimitError('size');
@@ -87,6 +91,9 @@ export async function buildMeasureReleaseBundle({
   }
   addDocument(documents.measuresPdf, pdf);
   addDocument(documents.measuresCsv, encoder.encode(csv));
+  if (releaseGate && documents.releaseGate) {
+    addDocument(documents.releaseGate, encoder.encode(JSON.stringify(releaseGate, null, 2) + '\n'));
+  }
 
   let bytes = 0;
   let processed = 0;
@@ -136,7 +143,7 @@ export async function buildMeasureReleaseBundle({
     documents,
     evidence: members,
   };
-  addDocument(manifestName, encoder.encode(JSON.stringify(manifest, null, 2) + '\n'));
+  addDocument('manifest.json', encoder.encode(JSON.stringify(manifest, null, 2) + '\n'));
   zip.end();
   return {
     blob: new Blob(parts, { type: 'application/zip' }),

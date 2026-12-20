@@ -8,6 +8,7 @@ import { readCiTestRuns } from '@/lib/ciTestRuns';
 import { readFrozenCiTestRuns } from '@/lib/ciTestStatus';
 import { prisma } from '@/lib/db';
 import { readFrozenDiagramSnapshots, readMeasureDiagrams } from '@/lib/releaseDiagrams';
+import { readReleaseGate } from '@/lib/releaseCompliance';
 import { collectMeasureEntries, hasLinkedCiTests, measureWorkItems } from '@/utils/measureWorklist';
 import { measureEvidenceFiles } from '@/utils/measureEvidence';
 import { compareMeasurePlans, measurePlanSnapshot, readMeasurePlanHistory, type MeasureHistoryCursor, type MeasureHistoryPage } from '@/utils/measureHistory';
@@ -96,7 +97,7 @@ export async function getProductMeasureWorklist(projectId: string, versionId?: s
     frozen ? readFrozenDiagramSnapshots(projectId, [selected.id]) : readMeasureDiagrams([projectId]),
     canEdit ? prisma.user.findMany({ where: assignableProjectMember(projectId), select: { id: true, name: true, email: true }, orderBy: [{ name: 'asc' }, { email: 'asc' }] }) : [],
     frozen ? prisma.projectVersion.findUnique({
-      where: { id: selected.id, projectId, status: 'frozen' }, select: { frozenCiTestRuns: true },
+      where: { id: selected.id, projectId, status: 'frozen' }, select: { frozenCiTestRuns: true, complianceSnapshot: true },
     }) : null,
   ]);
   const entries = collectMeasureEntries(diagrams);
@@ -117,6 +118,7 @@ export async function getProductMeasureWorklist(projectId: string, versionId?: s
     versions,
     list: {
       version: selected, canEdit, assignees, userId: session.user.id,
+      releaseGate: readReleaseGate(archived?.complianceSnapshot),
       items: measureWorkItems(entries, ci).map((item, index) => ({
         ...item, evidenceFiles: measureEvidenceFiles(entries[index].measure, item.diagramId, records, frozen),
       })),

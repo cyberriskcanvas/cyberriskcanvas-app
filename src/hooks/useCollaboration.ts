@@ -3,7 +3,7 @@ import { useSession } from 'next-auth/react';
 import { useReactFlow } from '@xyflow/react';
 import { connectSocket, getSocket } from '@/services/socket';
 import { useDiagramStore } from '@/store/diagramStore';
-import type { CollabUser, DiagramNode, DiagramEdge, Risk, SecurityTest } from '@/types';
+import type { CollabUser, DiagramNode, DiagramEdge, Measure, Risk, SecurityTest } from '@/types';
 import type { MeasurePlanningState } from '@/utils/measurePlanning';
 import { preserveRiskEdits } from '@/utils/riskAssessment';
 import { preserveThreatReviews, type ThreatReviewChange } from '@/utils/threatSuggestionReview';
@@ -51,8 +51,8 @@ export function useCollaboration(diagramId: string | null) {
       setEdges(edges);
     });
 
-    socket.on('risk-saved', ({ componentId, risk }: { componentId: string; risk: Risk }) => {
-      if (useDiagramStore.getState().diagramId === diagramId) replaceRisk(componentId, risk);
+    socket.on('risk-saved', ({ componentId, risk, measure }: { componentId: string; risk: Risk; measure?: Measure }) => {
+      if (useDiagramStore.getState().diagramId === diagramId) replaceRisk(componentId, risk, measure);
     });
 
     socket.on('threat-reviewed', ({ componentId, change }: { componentId: string; change: ThreatReviewChange }) => {

@@ -84,6 +84,15 @@ const en = {
   recordResidual: 'Record residual risk',
   rationale: 'Justification',
   planning: 'Ownership and review',
+  treatment: {
+    links: 'Assets and measures',
+    linkedRisks: 'Linked risks',
+    noAssets: 'This component has no confirmed assets.',
+    missingAsset: 'Asset unavailable',
+    addMeasure: 'Add measure',
+    measureTitle: 'Measure title',
+    discardMeasure: 'Discard draft',
+  },
   acceptanceExpiresOn: 'Accept until (inclusive)',
   reviewDueOn: 'Review on',
   reviewDue: 'Review due',
@@ -95,6 +104,7 @@ const en = {
   invalid: 'Check the ratings and dates. Enter a justification for the residual risk.',
   'invalid-assignee': 'Choose a current project member as the risk owner.',
   'requirements-changed': 'A selected requirement was archived or removed. Reload the diagram and update the links.',
+  'assets-changed': 'A selected asset changed. Reload the diagram and update the links.',
   failed: 'The assessment could not be saved. Try again.',
 };
 
@@ -182,6 +192,15 @@ const de: typeof en = {
   recordResidual: 'Restrisiko bewerten',
   rationale: 'Begründung',
   planning: 'Verantwortung und Wiedervorlage',
+  treatment: {
+    links: 'Schutzobjekte und Maßnahmen',
+    linkedRisks: 'Verknüpfte Risiken',
+    noAssets: 'Für diese Komponente sind keine bestätigten Schutzobjekte vorhanden.',
+    missingAsset: 'Schutzobjekt nicht verfügbar',
+    addMeasure: 'Maßnahme anlegen',
+    measureTitle: 'Maßnahmentitel',
+    discardMeasure: 'Entwurf verwerfen',
+  },
   acceptanceExpiresOn: 'Akzeptiert bis (einschließlich)',
   reviewDueOn: 'Wiedervorlage am',
   reviewDue: 'Wiedervorlage fällig',
@@ -193,6 +212,7 @@ const de: typeof en = {
   invalid: 'Prüfe die Bewertungen und Termine. Begründe das Restrisiko, falls du eines erfasst hast.',
   'invalid-assignee': 'Wähle ein aktuelles Projektmitglied als Risikoeigentümer.',
   'requirements-changed': 'Eine ausgewählte Anforderung wurde archiviert oder entfernt. Lade das Diagramm neu und aktualisiere die Verknüpfungen.',
+  'assets-changed': 'Ein ausgewähltes Schutzobjekt wurde geändert. Lade das Diagramm neu und aktualisiere die Zuordnungen.',
   failed: 'Die Bewertung konnte nicht gespeichert werden. Versuche es erneut.',
 };
 

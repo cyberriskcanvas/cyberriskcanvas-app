@@ -17,7 +17,7 @@ import { assessmentCsvFilename, formatAssessmentCsv } from '@/utils/assessmentCs
 import { cn } from '@/utils/cn';
 import { downloadCsv } from '@/utils/csv';
 import { localDateKey } from '@/utils/measurePlanning';
-import { calcRiskLevel, type RiskAssessmentTarget, type RiskEdit } from '@/utils/riskAssessment';
+import { calcRiskLevel, type RiskAssessmentTarget, type RiskEdit, type RiskMeasureDraft } from '@/utils/riskAssessment';
 import { isRiskReviewDue, readRiskPlanning, riskAcceptanceState, riskPlanningDate } from '@/utils/riskPlanning';
 import {
   assessmentRowKey as rowKey, assessmentTableViews, defaultAssessmentFilters, riskAssessmentRows,
@@ -42,6 +42,17 @@ type ThreatRow = Row & {
 };
 const reviewButton = 'rounded-md border border-[#ded9cf] bg-white px-2 py-1 text-xs font-medium text-[#1e293b] hover:bg-[#eeeae4] disabled:opacity-50';
 const primaryThreatAction = { draft: 'confirm', needsRating: 'assess', rejected: 'restore', assessed: null } as const;
+
+function groupByKey<T>(entries: T[], keyOf: (entry: T) => string) {
+  const grouped = new Map<string, T[]>();
+  for (const entry of entries) {
+    const key = keyOf(entry);
+    const group = grouped.get(key);
+    if (group) group.push(entry);
+    else grouped.set(key, [entry]);
+  }
+  return grouped;
+}
 
 export function RiskAssessmentView({
   diagramId, projectId, userId, productName, diagramName, currentVersionId, editableVersionId, target,
@@ -85,6 +96,11 @@ export function RiskAssessmentView({
   const focusKey = selectedRiskKey ?? requestedKey;
   const linkedKey = focusKey && risksByKey.has(focusKey) ? focusKey : null;
   const measuresByKey = new Map(summary.measures.map((measure) => [rowKey(measure), measure]));
+  const assetsByKey = new Map(summary.assets.map((asset) => [rowKey(asset), asset]));
+  const assetsByComponent = groupByKey(summary.assets, ({ componentId }) => componentId);
+  const measuresByRisk = groupByKey(summary.measures, ({ componentId, riskId }) => rowKey({ componentId, id: riskId ?? '' }));
+  const risksByAsset = groupByKey(summary.risks.flatMap((risk) =>
+    [...new Set(risk.assetIds)].map((id) => ({ assetKey: rowKey({ componentId: risk.componentId, id }), risk }))), ({ assetKey }) => assetKey);
   const testsByComponent = new Map(summary.components.map((component) => [component.id, component.data.securityTests ?? []]));
   const traceabilityByKey = new Map(summary.traceabilityRows.map((row) => [rowKey({ id: row.measureId, componentId: row.componentId }), row]));
   const ratedThreats = new Set(summary.risks.map((risk) => JSON.stringify([risk.componentId, risk.threatId])));
@@ -120,10 +136,10 @@ export function RiskAssessmentView({
 
   const tableView = view === 'requirements' ? 'risks' : view;
   const columns = {
-    risks: [t.columns.risk, rt.title, t.original, t.targetRisk, t.residual, t.columns.status, t.columns.owner, t.acceptanceExpiresOn, t.reviewDueOn],
+    risks: [t.columns.risk, rt.title, t.original, t.targetRisk, t.residual, t.columns.status, t.columns.owner, t.acceptanceExpiresOn, t.reviewDueOn, t.treatment.links],
     threats: [t.columns.threat, 'STRIDE', t.columns.status],
-    measures: [t.columns.measure, t.columns.status, t.columns.owner, t.columns.dueDate, rt.title, vt.tests],
-    assets: [t.columns.asset, t.columns.category],
+    measures: [t.columns.measure, t.columns.status, t.columns.owner, t.columns.dueDate, rt.title, vt.tests, t.treatment.linkedRisks],
+    assets: [t.columns.asset, t.columns.category, t.treatment.linkedRisks],
   }[tableView];
 
   const today = riskPlanningDate();
@@ -135,6 +151,13 @@ export function RiskAssessmentView({
       const { ownerUserId, acceptanceExpiresOn, reviewDueOn } = readRiskPlanning(risk);
       const owner = risk.owner || ownerUserId;
       const reviewDue = isRiskReviewDue(risk, today);
+      const assetNames = (risk.assetIds ?? []).map((id) =>
+        assetsByKey.get(rowKey({ componentId: risk.componentId, id }))?.name ?? t.treatment.missingAsset);
+      const measureNames = measuresByRisk.get(rowKey(risk))?.map(({ title }) => title) ?? [];
+      const treatment = [
+        assetNames.length > 0 && `${t.views.assets} · ${assetNames.join(', ')}`,
+        measureNames.length > 0 && `${t.views.measures} · ${measureNames.join(', ')}`,
+      ].filter(Boolean).join('\n');
       return {
         ...risk, level: risk.level, score, status: [status, t.status[status] ?? '—'],
         owner: [JSON.stringify(ownerUserId ?? ''), owner || t.filters.unassigned],
@@ -150,6 +173,7 @@ export function RiskAssessmentView({
           owner || '—',
           acceptanceExpiresOn ?? '—',
           [reviewDueOn, reviewDue && t.reviewDue].filter(Boolean).join(' · ') || '—',
+          treatment || '—',
         ],
       };
     }).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)),
@@ -160,6 +184,7 @@ export function RiskAssessmentView({
       const linkedRequirements = trace?.requirements ?? [];
       const status = measure.riskAccepted ? 'risk-accepted' : measure.status;
       const owner = measure.owner?.trim() ?? '';
+      const risk = measure.riskId && risksByKey.get(rowKey({ componentId: measure.componentId, id: measure.riskId }));
       return {
         ...measure,
         status: [status, t.status[status] ?? '—'],
@@ -170,12 +195,13 @@ export function RiskAssessmentView({
             ? `${requirementCode(requirement.number)} ${requirement.title}`
             : rt.missing).join(' · ') || '—',
           tests.map((test) => test.status === 'missing' ? vt.deletedTest : test.title).join(' · ') || '—',
+          (risk && risk.threatName) || '—',
         ],
       };
     }),
     assets: summary.assets.map((asset) => ({
       ...asset,
-      cells: [asset.name, asset.category ?? '—'],
+      cells: [asset.name, asset.category ?? '—', risksByAsset.get(rowKey(asset))?.map(({ risk }) => risk.threatName ?? '—').join(' · ') || '—'],
     })),
   };
   const query = search.trim().toLocaleLowerCase();
@@ -245,13 +271,13 @@ export function RiskAssessmentView({
     downloadCsv(csv, assessmentCsvFilename(context, t.views[view], localDateKey(new Date())));
   }
 
-  async function save(row: Row, expected: RiskEdit, edit: RiskEdit) {
+  async function save(row: Row, expected: RiskEdit, edit: RiskEdit, newMeasure: RiskMeasureDraft | null) {
     if (!editableVersionId) return;
     setFeedback(null);
     try {
-      const result = await saveRiskAssessment({ diagramId, versionId: editableVersionId, componentId: row.componentId, riskId: row.id, expected, edit });
+      const result = await saveRiskAssessment({ diagramId, versionId: editableVersionId, componentId: row.componentId, riskId: row.id, expected, edit, newMeasure });
       if ('risk' in result && useDiagramStore.getState().diagramId === diagramId) {
-        useDiagramStore.getState().replaceRisk(row.componentId, result.risk);
+        useDiagramStore.getState().replaceRisk(row.componentId, result.risk, result.status === 'saved' ? result.measure : undefined);
       }
       if (result.status !== 'invalid' && result.status !== 'invalid-assignee') setEditing(null);
       setFeedback({ text: t[result.status], error: result.status !== 'saved' });
@@ -379,6 +405,9 @@ export function RiskAssessmentView({
                 const threatAction = threat && primaryThreatAction[threat.reviewStatus];
                 const rejection = threat?.reviewStatus === 'rejected' ? threat.review?.rejection : undefined;
                 const measure = view === 'measures' ? measuresByKey.get(key) : undefined;
+                const measureRisk = measure?.riskId ? risksByKey.get(rowKey({ componentId: measure.componentId, id: measure.riskId })) : undefined;
+                const linkedRisks = view === 'assets' ? risksByAsset.get(key)?.map(({ risk }) => risk)
+                  : measureRisk ? [measureRisk] : undefined;
                 const linkable = measure && !measure.riskAccepted && measure.status !== 'risk-accepted';
                 return (
                   <Fragment key={key}>
@@ -403,6 +432,20 @@ export function RiskAssessmentView({
                                 ) : <span className="text-amber-800">{label}</span>}</li>
                               ))}
                             </ul>
+                          ) : columns[index] === t.treatment.linkedRisks && linkedRisks?.length ? (
+                            <ul className="space-y-0.5">
+                              {linkedRisks.map((linkedRisk) => (
+                                <li key={rowKey(linkedRisk)}>
+                                  <button type="button" className="text-left text-indigo-700 hover:underline" onClick={() => {
+                                    selectView('risks');
+                                    setSearch('');
+                                    setSelectedRiskKey(rowKey(linkedRisk));
+                                  }}>{linkedRisk.threatName ?? '—'}</button>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : risk && columns[index] === t.treatment.links ? (
+                            <p className="min-w-32 whitespace-pre-line">{cell}</p>
                           ) : index === 2 && rejection ? (
                             <div className="max-w-72 space-y-0.5">
                               <span className="font-medium">{t.threatReview.rejected}</span>
@@ -465,8 +508,12 @@ export function RiskAssessmentView({
                     {risk && editableVersionId && editing === key && (
                       <tr className="bg-[#faf9f7]">
                         <td colSpan={columns.length + 2}>
-                          <RiskAssessmentForm risk={risk} projectId={projectId} requirements={requirements} onSave={(expected, edit) => save(row, expected, edit)}
-                            onCancel={() => { setEditing(null); setFeedback(null); }} />
+                          <div className="sticky left-0 max-w-[calc(100vw-2rem)] sm:max-w-none">
+                            <RiskAssessmentForm risk={risk} projectId={projectId} requirements={requirements}
+                              assets={assetsByComponent.get(risk.componentId) ?? []}
+                              onSave={(expected, edit, newMeasure) => save(row, expected, edit, newMeasure)}
+                              onCancel={() => { setEditing(null); setFeedback(null); }} />
+                          </div>
                         </td>
                       </tr>
                     )}

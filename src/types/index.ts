@@ -78,6 +78,8 @@ export interface Risk {
   targetRiskRevision?: number;
   securityRequirementIds?: string[];
   requirementLinksRevision?: number;
+  assetIds?: string[];
+  assetLinksRevision?: number;
   ownerUserId?: string;
   owner?: string;
   acceptanceExpiresOn?: string;
@@ -115,6 +117,8 @@ export interface Measure {
   description?: string;
   status: 'open' | 'in-progress' | 'mitigated' | 'risk-accepted';
   riskId?: string;
+  /** Component revision at the time the assessment table added the measure. */
+  riskCreationRevision?: number;
   cweId?: string;
   owner?: string;
   ownerUserId?: string;
@@ -194,6 +198,7 @@ export interface NodeData extends Record<string, unknown> {
   iec62443?: IEC62443Mapping[];
   cra?: CRAMapping[];
   measures?: Measure[];
+  riskMeasureRevision?: number;
   iecPart?: '4-2' | '3-3';
   securityTests?: SecurityTest[];
   /** Exact package identities from the SBOM inventory, including version. */

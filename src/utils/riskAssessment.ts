@@ -1,4 +1,4 @@
-import type { DiagramNode, Risk, RiskLevel, Threat } from '@/types';
+import type { DiagramNode, Measure, Risk, RiskLevel, Threat } from '@/types';
 import { clearRiskAcceptance, hasRiskAcceptance, parseRiskPlanning, readRiskPlanning, type RiskPlanning } from './riskPlanning';
 import { parseLinkedIds } from './measureVerification';
 
@@ -37,8 +37,9 @@ export type RiskEdit = Pick<Risk, 'likelihood' | 'impact' | 'status'> & {
   targetRisk: RatingEdit | null;
   planning: RiskPlanning;
   requirementIds: string[];
+  assetIds: string[];
 };
-type OptionalRiskFields = 'targetRisk' | 'planning' | 'requirementIds';
+type OptionalRiskFields = 'targetRisk' | 'planning' | 'requirementIds' | 'assetIds';
 type RiskEditInput = Omit<RiskEdit, OptionalRiskFields> & Partial<Pick<RiskEdit, OptionalRiskFields>>;
 
 export function calcRiskLevel(likelihood: number, impact: number): RiskLevel {
@@ -64,22 +65,25 @@ function parseRating(value: unknown, requiresRationale: boolean): RatingEdit | n
 
 export function parseRiskEdit(value: unknown): RiskEditInput | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { likelihood, impact, status, residualRisk, targetRisk, planning, requirementIds } = value as Record<string, unknown>;
+  const { likelihood, impact, status, residualRisk, targetRisk, planning, requirementIds, assetIds } = value as Record<string, unknown>;
   if (!isRating(likelihood) || !isRating(impact)) return null;
   if (status !== 'open' && status !== 'in-progress' && status !== 'mitigated') return null;
   const residual = parseRating(residualRisk, true);
   const target = parseRating(targetRisk, false);
   const plan = parseRiskPlanning(planning);
   const links = parseLinkedIds(requirementIds);
+  const assets = parseLinkedIds(assetIds);
   if (residualRisk !== null && !residual) return null;
   if (targetRisk != null && !target) return null;
   if (planning !== undefined && !plan) return null;
   if (requirementIds !== undefined && !links) return null;
+  if (assetIds !== undefined && !assets) return null;
   return {
     likelihood, impact, status, residualRisk: residual,
     ...(targetRisk !== undefined && { targetRisk: target }),
     ...(plan && { planning: plan }),
     ...(links && { requirementIds: links }),
+    ...(assets && { assetIds: assets }),
   };
 }
 
@@ -95,6 +99,7 @@ export function riskEditValues(risk: Risk): RiskEdit {
     } : null,
     planning: readRiskPlanning(risk),
     requirementIds: parseLinkedIds(risk.securityRequirementIds ?? []) ?? [],
+    assetIds: parseLinkedIds(risk.assetIds ?? []) ?? [],
   };
 }
 
@@ -129,6 +134,10 @@ export function applyRiskEdit(
     updated.securityRequirementIds = edit.requirementIds;
     updated.requirementLinksRevision = (risk.requirementLinksRevision ?? 0) + 1;
   }
+  if (JSON.stringify(previous.assetIds) !== JSON.stringify(edit.assetIds)) {
+    updated.assetIds = edit.assetIds;
+    updated.assetLinksRevision = (risk.assetLinksRevision ?? 0) + 1;
+  }
   if (resetAcceptance || JSON.stringify(previous.planning) !== JSON.stringify(planning) ||
       (planning.ownerUserId && owner !== risk.owner)) {
     updated.ownerUserId = planning.ownerUserId ?? undefined;
@@ -150,6 +159,9 @@ export function preserveScopedRisk(incoming: Risk, saved: Risk): Risk {
   if ((incoming.requirementLinksRevision ?? 0) < (saved.requirementLinksRevision ?? 0)) {
     merged = { ...merged, securityRequirementIds: saved.securityRequirementIds, requirementLinksRevision: saved.requirementLinksRevision };
   }
+  if ((incoming.assetLinksRevision ?? 0) < (saved.assetLinksRevision ?? 0)) {
+    merged = { ...merged, assetIds: saved.assetIds, assetLinksRevision: saved.assetLinksRevision };
+  }
   const incomingPlanning = incoming.planningRevision ?? 0;
   const savedPlanning = saved.planningRevision ?? 0;
   // A canvas revocation can clear acceptance without editing the saved plan.
@@ -170,14 +182,36 @@ export function preserveScopedRisk(incoming: Risk, saved: Risk): Risk {
 export function preserveRiskEdits(incoming: DiagramNode[], current: DiagramNode[]): DiagramNode[] {
   const nodesById = new Map(current.map((node) => [node.id, node]));
   return incoming.map((node) => {
-    const saved = nodesById.get(node.id)?.data?.risks;
-    const risks = node.data?.risks;
-    if (!Array.isArray(saved) || !Array.isArray(risks) || !saved.length || !risks.length) return node;
-    const risksById = new Map(saved.map((risk) => [risk.id, risk]));
-    const merged = risks.map((risk) => {
+    const saved = nodesById.get(node.id)?.data;
+    if (!saved) return node;
+    const risks = Array.isArray(node.data?.risks) ? node.data.risks : undefined;
+    const risksById = new Map(Array.isArray(saved.risks) ? saved.risks.map((risk) => [risk.id, risk]) : []);
+    const merged = risks?.map((risk) => {
       const previous = risksById.get(risk.id);
       return previous ? preserveScopedRisk(risk, previous) : risk;
     });
-    return merged.some((risk, index) => risk !== risks[index]) ? { ...node, data: { ...node.data, risks: merged } } : node;
+    let data = merged?.some((risk, index) => risk !== risks?.[index]) ? { ...node.data, risks: merged } : node.data;
+    const revision = data.riskMeasureRevision ?? 0;
+    if (revision < (saved.riskMeasureRevision ?? 0)) {
+      const currentIds = new Set(data.measures?.map(({ id }) => id));
+      const created = (saved.measures ?? []).filter((measure) =>
+        (measure.riskCreationRevision ?? 0) > revision && !currentIds.has(measure.id));
+      // Only backfill measures added after the incoming canvas was last updated.
+      data = {
+        ...data, riskMeasureRevision: saved.riskMeasureRevision,
+        ...(created.length > 0 && { measures: [...(data.measures ?? []), ...created] }),
+      };
+    }
+    return data === node.data ? node : { ...node, data };
   });
+}
+
+export const maxRiskMeasureTitleLength = 200;
+export type RiskMeasureDraft = Pick<Measure, 'id' | 'title'>;
+
+export function parseRiskMeasureDraft(value: unknown): RiskMeasureDraft | null {
+  if (!value || typeof value !== 'object') return null;
+  const { id, title } = value as Record<string, unknown>;
+  if (!isTargetId(id) || typeof title !== 'string' || title.length > maxRiskMeasureTitleLength || !title.trim()) return null;
+  return { id, title: title.trim() };
 }

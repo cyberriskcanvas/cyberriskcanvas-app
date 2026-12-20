@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { DiagramNode, Risk } from '@/types';
+import type { DiagramNode, Measure, Risk } from '@/types';
 import {
-  applyRiskEdit, calcRiskLevel, parseRiskEdit, preserveRiskEdits, preserveScopedRisk, readRiskAssessmentTarget, riskAssessmentHref, riskEditValues,
+  applyRiskEdit, calcRiskLevel, parseRiskEdit, parseRiskMeasureDraft, preserveRiskEdits, preserveScopedRisk, readRiskAssessmentTarget, riskAssessmentHref, riskEditValues,
 } from '../riskAssessment';
 
 const original: Risk = {
@@ -33,7 +33,7 @@ describe('parseRiskEdit', () => {
     expect(parseRiskEdit(edit)).toEqual({
       likelihood: 4, impact: 4, status: 'open', residualRisk: null, targetRisk: null,
       planning: { ownerUserId: null, acceptanceExpiresOn: null, reviewDueOn: null },
-      requirementIds: [],
+      requirementIds: [], assetIds: [],
     });
   });
 
@@ -43,6 +43,9 @@ describe('parseRiskEdit', () => {
     expect(parseRiskEdit({ ...edit, requirementIds: [] })).toHaveProperty('requirementIds', []);
     expect(parseRiskEdit({ ...edit, requirementIds: ['second', 'first', 'second'] })?.requirementIds).toEqual(['first', 'second']);
     expect(parseRiskEdit({ ...edit, requirementIds: [null] })).toBeNull();
+    expect(parseRiskEdit(edit)).not.toHaveProperty('assetIds');
+    expect(parseRiskEdit({ ...edit, assetIds: ['second', 'first', 'second'] })?.assetIds).toEqual(['first', 'second']);
+    expect(parseRiskEdit({ ...edit, assetIds: [''] })).toBeNull();
   });
 
   it('rejects invalid ratings, statuses, and a missing residual rationale', () => {
@@ -131,10 +134,34 @@ it('preserves the latest target or removal across stale canvas updates', () => {
 });
 
 it('preserves risk links and unlinking across stale canvas updates without resetting acceptance', () => {
-  const linked = applyRiskEdit(original, { ...riskEditValues(original), requirementIds: ['req-1'] }, assessor);
+  const linked = applyRiskEdit(original, { ...riskEditValues(original), requirementIds: ['req-1'], assetIds: ['asset-1'] }, assessor);
   expect(preserveScopedRisk(original, linked)).toEqual(linked);
   expect(linked.acceptedBy).toBe(original.acceptedBy);
-  const unlinked = applyRiskEdit(linked, { ...riskEditValues(linked), requirementIds: [] }, assessor);
+  const unlinked = applyRiskEdit(linked, { ...riskEditValues(linked), requirementIds: [], assetIds: [] }, assessor);
   expect(preserveScopedRisk(linked, unlinked)).toEqual(unlinked);
   expect(unlinked.requirementLinksRevision).toBe(2);
+  expect(unlinked.assetLinksRevision).toBe(2);
+});
+
+it('accepts a bounded measure title and uses only the draft fields', () => {
+  expect(parseRiskMeasureDraft({ id: 'm1', title: '  Confirm audit events ', status: 'mitigated' }))
+    .toEqual({ id: 'm1', title: 'Confirm audit events' });
+  expect(parseRiskMeasureDraft({ id: 'm1', title: ' ' })).toBeNull();
+  expect(parseRiskMeasureDraft({ id: 'm1', title: 'x'.repeat(201) })).toBeNull();
+});
+
+it('backfills only measures added after a canvas was last updated', () => {
+  const older: Measure = { id: 'm1', title: 'Older measure', status: 'open', riskCreationRevision: 1 };
+  const created: Measure = { id: 'm2', title: 'New measure', status: 'open', riskCreationRevision: 2, riskId: original.id };
+  const node = (revision: number, measures: Measure[]): DiagramNode => ({
+    id: 'api', type: 'software', position: { x: 0, y: 0 }, data: { label: 'API', riskMeasureRevision: revision, measures },
+  });
+  const saved = [node(2, [older, created])];
+  const different: Measure = { id: 'manual', title: 'Manual measure', status: 'open' };
+  const stale = node(1, [different]);
+  expect(preserveRiskEdits([stale], saved)[0].data).toMatchObject({
+    riskMeasureRevision: 2, measures: [different, created],
+  });
+  const current = node(2, []);
+  expect(preserveRiskEdits([current], saved)[0]).toBe(current);
 });

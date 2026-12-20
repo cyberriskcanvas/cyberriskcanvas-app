@@ -3,9 +3,9 @@
 import { Fragment, useId, useState } from 'react';
 import { useRiskAssessmentT } from '@/i18n/riskAssessment';
 import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
-import type { Risk } from '@/types';
+import type { Asset, Risk } from '@/types';
 import { linkableRequirements, requirementCode, type ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
-import { calcRiskLevel, maxRiskRationaleLength, riskEditValues, riskRatings, riskStatuses, type RiskEdit } from '@/utils/riskAssessment';
+import { calcRiskLevel, maxRiskMeasureTitleLength, maxRiskRationaleLength, riskEditValues, riskRatings, riskStatuses, type RiskEdit, type RiskMeasureDraft } from '@/utils/riskAssessment';
 import { hasRiskAcceptance } from '@/utils/riskPlanning';
 import { ProjectAssigneeField } from './ProjectAssigneeField';
 
@@ -23,11 +23,12 @@ function RatingField({ label, value, onChange }: { label: string; value: Risk['l
   );
 }
 
-export function RiskAssessmentForm({ risk, projectId, requirements, onSave, onCancel }: {
+export function RiskAssessmentForm({ risk, projectId, requirements, assets, onSave, onCancel }: {
   risk: Risk;
   projectId: string;
   requirements: ProductSecurityRequirement[];
-  onSave: (expected: RiskEdit, edit: RiskEdit) => Promise<void>;
+  assets: Asset[];
+  onSave: (expected: RiskEdit, edit: RiskEdit, newMeasure: RiskMeasureDraft | null) => Promise<void>;
   onCancel: () => void;
 }) {
   const t = useRiskAssessmentT();
@@ -35,13 +36,21 @@ export function RiskAssessmentForm({ risk, projectId, requirements, onSave, onCa
   const statusId = useId();
   const rationaleId = useId();
   const planningId = useId();
+  const measureTitleId = useId();
   const [expected] = useState(() => riskEditValues(risk));
   const [edit, setEdit] = useState(expected);
   const [saving, setSaving] = useState(false);
+  const [newMeasure, setNewMeasure] = useState<RiskMeasureDraft | null>(null);
   const hasAcceptance = hasRiskAcceptance(risk);
   const dateFields = hasAcceptance ? (['acceptanceExpiresOn', 'reviewDueOn'] as const) : (['reviewDueOn'] as const);
   const scoreText = (likelihood: number, impact: number) => `${t.levels[calcRiskLevel(likelihood, impact)]} (${likelihood * impact})`;
-  const hasChanges = JSON.stringify(edit) !== JSON.stringify(expected);
+  const canSave = newMeasure ? Boolean(newMeasure.title.trim()) : JSON.stringify(edit) !== JSON.stringify(expected);
+  const availableAssets = assets.filter(({ draft }) => !draft);
+  const availableIds = new Set(availableAssets.map(({ id }) => id));
+  const assetOptions = [
+    ...availableAssets.map(({ id, name }) => ({ id, label: name })),
+    ...expected.assetIds.filter((id) => !availableIds.has(id)).map((id) => ({ id, label: `${t.treatment.missingAsset} (${id})` })),
+  ];
   const linkable = linkableRequirements(requirements, expected.requirementIds);
   const knownIds = new Set(requirements.map(({ id }) => id));
   const missingIds = expected.requirementIds.filter((id) => !knownIds.has(id));
@@ -59,10 +68,10 @@ export function RiskAssessmentForm({ risk, projectId, requirements, onSave, onCa
   return (
     <form className="space-y-4 p-4" onSubmit={async (event) => {
       event.preventDefault();
-      if (saving || !hasChanges) return;
+      if (saving || !canSave) return;
       setSaving(true);
       try {
-        await onSave(expected, edit);
+        await onSave(expected, edit, newMeasure);
       } finally {
         setSaving(false);
       }
@@ -146,11 +155,43 @@ export function RiskAssessmentForm({ risk, projectId, requirements, onSave, onCa
           </label>
         ))}
       </fieldset>
+      <details className="rounded-md border border-[#ded9cf] bg-white px-3 py-2">
+        <summary className="cursor-pointer text-sm font-semibold">{t.treatment.links}</summary>
+        <fieldset disabled={saving} className="mt-3 space-y-2">
+          <legend className="text-sm font-medium">{t.views.assets}</legend>
+          {assetOptions.length === 0 && <p className="text-sm text-[#6b6460]">{t.treatment.noAssets}</p>}
+          {assetOptions.map(({ id, label }) => (
+            <label key={id} className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-1" checked={edit.assetIds.includes(id)}
+                onChange={(event) => {
+                  const assetIds = event.target.checked ? [...edit.assetIds, id].sort() : edit.assetIds.filter((selected) => selected !== id);
+                  setEdit({ ...edit, assetIds });
+                }} />
+              <span className="min-w-0 break-words">{label}</span>
+            </label>
+          ))}
+          {newMeasure ? (
+            <div className="mt-3 space-y-1">
+              <label htmlFor={measureTitleId} className="block text-sm font-medium">{t.treatment.measureTitle}</label>
+              <input id={measureTitleId} autoFocus required value={newMeasure.title} maxLength={maxRiskMeasureTitleLength}
+                className={fieldClass} onChange={(event) => setNewMeasure({ ...newMeasure, title: event.target.value })} />
+              <button type="button" className="py-1 text-sm text-indigo-700 hover:underline" onClick={() => setNewMeasure(null)}>
+                {t.treatment.discardMeasure}
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="mt-1 rounded-md border border-[#ded9cf] px-3 py-1.5 text-sm hover:bg-[#f4f1ec]"
+              onClick={() => setNewMeasure({ id: crypto.randomUUID(), title: '' })}>
+              {t.treatment.addMeasure}
+            </button>
+          )}
+        </fieldset>
+      </details>
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} disabled={saving} className="rounded-md border border-[#ded9cf] px-3 py-1.5 text-sm">
           {t.cancel}
         </button>
-        <button type="submit" disabled={saving || !hasChanges} className="rounded-md bg-[#1e293b] px-3 py-1.5 text-sm text-white disabled:opacity-50">
+        <button type="submit" disabled={saving || !canSave} className="rounded-md bg-[#1e293b] px-3 py-1.5 text-sm text-white disabled:opacity-50">
           {saving ? t.saving : t.save}
         </button>
       </div>

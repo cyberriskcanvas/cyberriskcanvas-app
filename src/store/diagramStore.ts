@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { applyNodeChanges, applyEdgeChanges, type NodeChange, type EdgeChange, type Viewport } from '@xyflow/react';
-import type { DiagramNode, DiagramEdge, CollabUser, CollabCursor, NodeData, EdgeData, Risk } from '@/types';
+import type { DiagramNode, DiagramEdge, CollabUser, CollabCursor, NodeData, EdgeData, Risk, Measure } from '@/types';
 import { readMeasurePlanning, type MeasurePlanningState } from '@/utils/measurePlanning';
 import { preserveScopedRisk } from '@/utils/riskAssessment';
 import { applyThreatReview, type ThreatReviewChange } from '@/utils/threatSuggestionReview';
@@ -28,7 +28,7 @@ interface DiagramStore {
   onEdgesChange: (changes: EdgeChange<DiagramEdge>[]) => void;
   addNode: (node: DiagramNode) => void;
   updateNodeData: (id: string, data: Partial<NodeData>, options?: { measureEdit?: boolean }) => void;
-  replaceRisk: (componentId: string, risk: Risk) => void;
+  replaceRisk: (componentId: string, risk: Risk, measure?: Measure) => void;
   applyThreatReview: (componentId: string, change: ThreatReviewChange) => void;
   setMeasureLinks: (componentId: string, measureId: string, testIds: string[], requirementIds: string[]) => void;
   setMeasurePlan: (componentId: string, measureId: string, plan: MeasurePlanningState) => void;
@@ -93,12 +93,19 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
       pendingMeasureEdit: measureEdit ? Symbol() : state.pendingMeasureEdit,
     })),
 
-  replaceRisk: (componentId, risk) =>
+  replaceRisk: (componentId, risk, measure) =>
     set((state) => ({
       nodes: state.nodes.map((node) => {
-        if (node.id !== componentId || !node.data.risks?.some((entry) => entry.id === risk.id)) return node;
-        const risks = node.data.risks.map((entry) => entry.id === risk.id ? preserveScopedRisk(risk, entry) : entry);
-        return { ...node, data: { ...node.data, risks } };
+        if (node.id !== componentId) return node;
+        const risks = node.data.risks?.map((entry) => entry.id === risk.id ? preserveScopedRisk(risk, entry) : entry);
+        const measures = node.data.measures ?? [];
+        return { ...node, data: {
+          ...node.data, risks,
+          ...(measure && !measures.some(({ id }) => id === measure.id) && {
+            measures: [...measures, measure],
+            riskMeasureRevision: Math.max(node.data.riskMeasureRevision ?? 0, measure.riskCreationRevision ?? 0),
+          }),
+        } };
       }),
     })),
 

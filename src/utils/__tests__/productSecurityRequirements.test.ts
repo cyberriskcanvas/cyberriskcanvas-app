@@ -1,13 +1,36 @@
 import { describe, expect, it } from 'vitest';
-import type { DiagramNode } from '@/types';
+import type { DiagramNode, Risk } from '@/types';
 import { aggregateDiagram } from '../aggregateDiagram';
-import { nextRequirementNumber, parseRequirementDraft, readSecurityRequirements, requirementCode } from '../productSecurityRequirements';
+import { nextRequirementNumber, parseRequirementDraft, readSecurityRequirements, requirementCode, risksByRequirement } from '../productSecurityRequirements';
 import { collectRequirementTests, requirementTestKey } from '../requirementVerification';
+import { collectRequirementRiskReferences } from '../requirementRiskReferences';
 
 const draft = { title: ' Verify MFA ', rationale: 'Administrators manage the gateway.', acceptanceCriteria: 'MFA is enforced.', references: 'CRA ER.5', archived: false };
 const archived = { ...draft, id: 'existing-id', number: 12, revision: 3, archived: true };
 
 describe('product security requirements', () => {
+  it('keeps risk references scoped to their diagrams and handles older diagrams without links', () => {
+    const linked: Risk = {
+      id: 'risk', threatId: 'threat', level: 'high', likelihood: 4, impact: 4, status: 'open',
+      securityRequirementIds: ['req', 'req'],
+    };
+    const node: DiagramNode = {
+      id: 'api', type: 'software', position: { x: 0, y: 0 },
+      data: { label: 'API', threats: [{ id: 'threat', name: 'Incorrect access decision', stride: 'S' }], risks: [linked] },
+    };
+    const references = collectRequirementRiskReferences([
+      { id: 'design-a', name: 'Design A', nodes: [node, { ...node, type: 'note' }] },
+      { id: 'design-b', name: 'Design B', nodes: [{ ...node, data: { ...node.data, threats: [] } }] },
+      { id: 'legacy', name: 'Legacy', nodes: [{ ...node, data: { ...node.data, risks: [{ ...linked, securityRequirementIds: undefined }] } }] },
+      { id: 'empty', name: 'Empty', nodes: null },
+    ]);
+
+    expect(risksByRequirement(references).get('req')).toMatchObject([
+      { diagramId: 'design-a', diagramName: 'Design A', componentId: 'api', riskId: 'risk', riskLabel: 'Incorrect access decision' },
+      { diagramId: 'design-b', diagramName: 'Design B', componentId: 'api', riskId: 'risk', riskLabel: 'risk' },
+    ]);
+  });
+
   it('distinguishes a partial update from clearing links and validates scoped references', () => {
     const link = { diagramId: 'diagram', componentId: 'gateway', testId: 'test' };
     expect(parseRequirementDraft(draft)).not.toHaveProperty('evidenceIds');

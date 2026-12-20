@@ -284,12 +284,13 @@ export function RiskAssessmentView({
           </p>
         )}
         {view === 'requirements' ? (
-          <ProductRequirementsPanel projectId={projectId} versionId={editableVersionId} workingVersionId={currentVersionId} requirements={requirements}
-            measures={summary.measures} risks={summary.risks} query={query} onChange={onRequirementsChange}
+          <ProductRequirementsPanel projectId={projectId} diagramId={diagramId} diagramName={diagramName}
+            versionId={editableVersionId} workingVersionId={currentVersionId} requirements={requirements}
+            measures={summary.measures} risks={diagramReady ? summary.risks : []} query={query} onChange={onRequirementsChange}
             onOpenRisk={(risk) => {
               selectView('risks');
               setSearch('');
-              setSelectedRiskKey(rowKey(risk));
+              setSelectedRiskKey(rowKey({ id: risk.riskId, componentId: risk.componentId }));
             }} />
         ) : <div className="overflow-x-auto rounded-lg border border-[#e5e1d8] bg-white">
           <table className="w-full text-left text-sm">

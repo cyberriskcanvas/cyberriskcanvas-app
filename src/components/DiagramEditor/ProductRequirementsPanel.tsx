@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useState } from 'react';
+import Link from 'next/link';
 import { Pencil, Plus } from 'lucide-react';
 import { getRequirementVerification, saveProductSecurityRequirement } from '@/actions/productSecurityRequirements';
 import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
@@ -9,7 +10,8 @@ import {
   readRequirementImplementationStatus, requirementCode, requirementImplementationStatuses, requirementLimits,
   risksByRequirement, type ProductSecurityRequirement, type SecurityRequirementDraft,
 } from '@/utils/productSecurityRequirements';
-import { assessmentRowKey } from '@/utils/riskAssessmentTable';
+import { riskAssessmentHref } from '@/utils/riskAssessment';
+import type { RequirementRiskReference } from '@/utils/requirementRiskReferences';
 import { cn } from '@/utils/cn';
 import { ProjectAssigneeField } from './ProjectAssigneeField';
 import { RequirementVerificationLinks } from './RequirementVerificationLinks';
@@ -21,8 +23,12 @@ const blank: SecurityRequirementDraft = {
 const fieldClass = 'mt-1 block w-full rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm';
 const buttonClass = 'inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm font-medium hover:bg-[#f4f1ec] disabled:opacity-50';
 
-export function ProductRequirementsPanel({ projectId, versionId, workingVersionId, requirements, measures, risks, query, onChange, onOpenRisk }: {
+export function ProductRequirementsPanel({
+  projectId, diagramId, diagramName, versionId, workingVersionId, requirements, measures, risks, query, onChange, onOpenRisk,
+}: {
   projectId: string;
+  diagramId: string;
+  diagramName: string;
   versionId: string | null;
   workingVersionId: string | null;
   requirements: ProductSecurityRequirement[];
@@ -30,7 +36,7 @@ export function ProductRequirementsPanel({ projectId, versionId, workingVersionI
   risks: FlatRisk[];
   query: string;
   onChange: (requirements: ProductSecurityRequirement[]) => void;
-  onOpenRisk: (risk: FlatRisk) => void;
+  onOpenRisk: (risk: RequirementRiskReference) => void;
 }) {
   const t = useSecurityRequirementsT();
   const methodId = useId();
@@ -63,7 +69,17 @@ export function ProductRequirementsPanel({ projectId, versionId, workingVersionI
   const archived = !!archiveId || !!catalogue?.frozen;
   const editable = !!versionId && !archived;
   const displayedRequirements = archived ? catalogue?.requirements ?? [] : requirements;
-  const linkedRisksByRequirement = risksByRequirement(risks);
+  const localRisks: RequirementRiskReference[] = risks.flatMap((risk) => risk.securityRequirementIds?.length ? [{
+    diagramId, diagramName, componentId: risk.componentId, componentLabel: risk.componentLabel,
+    riskId: risk.id, riskLabel: risk.threatName ?? risk.id, securityRequirementIds: risk.securityRequirementIds,
+  }] : []);
+  const riskReferences = archived ? catalogue?.risks ?? [] : [
+    ...localRisks,
+    // Keep edits from the open diagram visible while the product data is loading or being refreshed.
+    ...(catalogue?.risks.filter((risk) => risk.diagramId !== diagramId) ?? []),
+  ];
+  const linkedRisksByRequirement = risksByRequirement([...riskReferences].sort((a, b) =>
+    a.diagramName.localeCompare(b.diagramName) || a.componentLabel.localeCompare(b.componentLabel) || a.riskLabel.localeCompare(b.riskLabel)));
   const visible = displayedRequirements.filter((requirement) => [requirementCode(requirement.number), requirement.title,
     requirement.rationale, requirement.acceptanceCriteria, requirement.references, requirement.owner, requirement.verificationMethod,
     t.implementationStatuses[requirement.implementationStatus],
@@ -210,16 +226,27 @@ export function ProductRequirementsPanel({ projectId, versionId, workingVersionI
               {requirement.references && <div><dt className="font-medium">{t.references}</dt><dd>{requirement.references}</dd></div>}
               {catalogue && <RequirementVerificationLinks links={requirement} catalogue={catalogue} projectId={projectId}
                 archivedVersionId={archived ? selectedId ?? undefined : undefined} />}
-              {!archived && <div>
-                <dt className="font-medium">{t.diagramRisks}</dt>
+              {(catalogue || linkedRisks.length > 0) && <div>
+                <dt className="font-medium">{t.linkedRisks}</dt>
                 <dd>
                   {linkedRisks.length ? (
-                    <ul>
-                      {linkedRisks.map((risk) => <li key={assessmentRowKey(risk)}>
-                        <button type="button" className="text-left text-indigo-700 hover:underline" onClick={() => onOpenRisk(risk)}>
-                          {risk.componentLabel} · {risk.threatName ?? risk.id}
-                        </button>
-                      </li>)}
+                    <ul className="space-y-0.5">
+                      {linkedRisks.map((risk) => {
+                        const label = `${risk.diagramName} · ${risk.componentLabel} · ${risk.riskLabel}`;
+                        return (
+                          <li key={JSON.stringify([risk.diagramId, risk.componentId, risk.riskId])} className="break-words">
+                            {archived || !workingVersionId ? label : risk.diagramId === diagramId ? (
+                              <button type="button" className="text-left text-indigo-700 hover:underline" onClick={() => onOpenRisk(risk)}>
+                                {label}
+                              </button>
+                            ) : (
+                              <Link href={riskAssessmentHref(risk, workingVersionId)} prefetch={false} className="text-indigo-700 hover:underline">
+                                {label}
+                              </Link>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   ) : t.noRiskLinks}
                 </dd>

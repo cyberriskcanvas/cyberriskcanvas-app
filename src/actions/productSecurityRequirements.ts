@@ -9,6 +9,7 @@ import { readFrozenDiagramSnapshots, readMeasureDiagrams } from '@/lib/releaseDi
 import { withProjectReleaseLock } from '@/lib/releaseLock';
 import { nextRequirementNumber, parseRequirementDraft, readSecurityRequirements, type ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 import { collectRequirementTests, requirementTestKey } from '@/utils/requirementVerification';
+import { collectRequirementRiskReferences } from '@/utils/requirementRiskReferences';
 
 type Result = { status: 'saved' | 'conflict'; requirements: ProductSecurityRequirement[] } |
   { status: 'invalid' | 'invalid-assignee' | 'version-changed' | 'links-changed' };
@@ -50,6 +51,7 @@ export async function getRequirementVerification(projectId: string, versionId: s
     versions,
     catalogue: {
       frozen, requirements, tests: collectRequirementTests(diagrams, ci),
+      risks: collectRequirementRiskReferences(diagrams),
       evidence: evidence.map(({ id, name, diagramId, diagram }) => ({
         id, name, diagramName: names.get(diagramId) ?? diagram.name,
       })),

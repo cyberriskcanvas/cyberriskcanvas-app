@@ -6,6 +6,8 @@ import { readReleaseEvidence } from './releasedEvidence';
 import { collectMeasureEntries, hasLinkedCiTests } from '@/utils/measureWorklist';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
 import { collectRequirementTests, requirementTestKey } from '@/utils/requirementVerification';
+import { readProductCompliance } from './releaseComplianceStore';
+import type { ReleaseComplianceSnapshot } from './releaseCompliance';
 
 export class ActiveVersionChanged extends Error {
   constructor() {
@@ -21,6 +23,7 @@ export async function freezeActiveVersion(opts: {
   userId?: string | null;
   expectedVersionId?: string;
   releaseDiagrams?: ReleaseDiagrams;
+  complianceSnapshot?: ReleaseComplianceSnapshot;
 }) {
   const { projectId } = opts;
   const label = opts.label.trim();
@@ -33,9 +36,10 @@ export async function freezeActiveVersion(opts: {
   const entries = collectMeasureEntries(diagrams);
   const fileIds = [...new Set(entries.flatMap(({ measure }) => (measure.evidenceFiles ?? []).map(({ id }) => id)))];
   return withProjectReleaseLock(projectId, async (tx) => {
+    const complianceSnapshot = opts.complianceSnapshot ?? await readProductCompliance(projectId, tx);
     const [frozen] = await tx.projectVersion.updateManyAndReturn({
       where: { id: active.id, status: 'active' },
-      data: { status: 'frozen', label, frozenAt: new Date(), frozenByName },
+      data: { status: 'frozen', label, frozenAt: new Date(), frozenByName, complianceSnapshot: complianceSnapshot as object },
       select: { securityRequirements: true },
     });
     if (!frozen) throw new ActiveVersionChanged();

@@ -10,6 +10,8 @@ import { ASSESSED_REQUIREMENTS, VERDICTS } from '@/lib/assessment';
 import { useAssessmentT } from '@/i18n/assessment';
 import { exportAssessmentPdf } from '@/utils/assessmentPdf';
 import { CraGuidanceDetails } from '@/components/Compliance/CraGuidanceDetails';
+import { journeyTranslations } from '@/i18n/journey';
+import { renderOperatingProfileText } from '@/lib/protectionProfile';
 
 interface Props { projectId: string; productName: string; onClose: () => void; onChanged: () => void }
 
@@ -102,6 +104,18 @@ export function AssessmentPanel({ projectId, productName, onClose, onChanged }: 
             </div>
 
             <ul className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
+              <li className="rounded-lg border border-[#e5e1d8] p-3 text-xs text-[#3d3a36]">
+                {detail.releaseBasis ? (
+                  <details>
+                    <summary className="cursor-pointer font-semibold">{t.frozenBasis}</summary>
+                    <p className="mt-2 whitespace-pre-wrap">
+                      {detail.releaseBasis.operatingProfile
+                        ? renderOperatingProfileText(detail.releaseBasis.operatingProfile, lang)
+                        : t.noOperatingProfile}
+                    </p>
+                  </details>
+                ) : <p>{t.assessmentStartBasis}</p>}
+              </li>
               {ASSESSED_REQUIREMENTS.filter((r) => r.id.startsWith(`${group}.`)).map((req) => {
                 const item = itemOf(req.id);
                 const team = detail.checklist[req.id];
@@ -114,7 +128,9 @@ export function AssessmentPanel({ projectId, productName, onClose, onChanged }: 
                     </div>
                     <p className="mt-1 text-xs text-[#6b6460]">{req.description}</p>
                     <p className="mt-1.5 rounded bg-[#faf9f7] px-2 py-1 text-[11px] text-[#3d3a36]">
-                      <b>{t.checklist}:</b> {team ? `${team.status}${team.note ? ` · ${team.note}` : ''}` : t.notDecided}
+                      <b>{t.checklist}:</b> {team
+                        ? `${journeyTranslations[lang].checklist.status[team.status]}${team.note ? ` · ${team.note}` : ''}`
+                        : t.notDecided}
                     </p>
                     <CraGuidanceDetails requirementId={req.id} />
 

@@ -5,6 +5,7 @@ import { audit } from '@/lib/audit';
 import { computeGate, parseGateParams } from '@/lib/ciGateRun';
 import { ActiveVersionChanged, freezeActiveVersion } from '@/lib/freeze';
 import { readReleaseDiagrams } from '@/lib/releaseDiagrams';
+import { readProductCompliance } from '@/lib/releaseComplianceStore';
 
 /**
  * Release from the pipeline: when the gate passes, the active version is frozen
@@ -33,12 +34,14 @@ export async function POST(req: NextRequest) {
 
   const token = await prisma.ciToken.findUnique({ where: { id: ci.tokenId }, select: { name: true } });
   const frozenByName = `CI (${token?.name ?? 'token'})`;
-  const releaseDiagrams = params.checkModel ? await readReleaseDiagrams(ci.projectId) : undefined;
-  const gate = await computeGate(ci.projectId, active, params, releaseDiagrams);
+  const [releaseDiagrams, complianceSnapshot] = params.checkModel
+    ? await Promise.all([readReleaseDiagrams(ci.projectId), readProductCompliance(ci.projectId)])
+    : [];
+  const gate = await computeGate(ci.projectId, active, params, releaseDiagrams, complianceSnapshot);
   if (!gate.pass) return NextResponse.json({ released: false, ...gate, version: active.number }, { status: 422 });
 
   const frozen = await freezeActiveVersion({
-    projectId: ci.projectId, label, frozenByName, expectedVersionId: active.id, releaseDiagrams,
+    projectId: ci.projectId, label, frozenByName, expectedVersionId: active.id, releaseDiagrams, complianceSnapshot,
   }).catch((error: unknown) => {
     if (!(error instanceof ActiveVersionChanged)) throw error;
     return null;

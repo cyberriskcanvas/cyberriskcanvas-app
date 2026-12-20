@@ -196,6 +196,8 @@ model ProjectVersion {
   securityRequirements Json @default("[]")
   // Effective CI results for measure verification at freeze. Null on legacy releases.
   frozenCiTestRuns Json?
+  // Effective CRA decisions and operating assumptions captured at release. Null on legacy releases.
+  complianceSnapshot Json?
 
   sboms           ProjectSbom[]
   vulnerabilities ProjectVulnerability[]
@@ -838,7 +840,7 @@ model Organisation {
 }
 
 // Review of ONE frozen version by an assessor (member of a review team, or admin).
-// The product team's checklist is copied at the start so the review stays stable when the checklist changes later.
+// The product team's checklist is copied from the release, or at assessment start for legacy releases.
 model Assessment {
   id                String         @id @default(cuid())
   projectId         String

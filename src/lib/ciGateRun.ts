@@ -4,9 +4,8 @@ import { loadGateFindings } from './policyRun';
 import { blockingVulns, evaluateGate, GATE_SEVERITIES, latestRunsPerSourcePart, runFails, type GateSeverity } from './ciGate';
 import { countOpenHighModelFindings } from '@/utils/modelCheck';
 import { sanitizeDismissed } from './modelCheckDismissed';
-import { sanitizeOperatingProfile } from './protectionProfile';
-import { mergeChecklist } from './organisation';
-import { getOrg } from './organisationStore';
+import { readReleaseCompliance, type ReleaseComplianceSnapshot } from './releaseCompliance';
+import { readProductCompliance } from './releaseComplianceStore';
 import { readReleaseDiagrams, type ReleaseDiagrams } from './releaseDiagrams';
 import type { DiagramEdge, DiagramNode } from '@/types';
 import type { Prisma } from '@/generated/prisma/client';
@@ -41,6 +40,7 @@ export async function computeGate(
   version: { id: string; status: string },
   p: GateParams,
   releaseDiagrams?: ReleaseDiagrams,
+  releaseCompliance?: ReleaseComplianceSnapshot,
 ) {
   const versionId = version.id;
   const failOn = p.failOn ?? (await projectFailOn(projectId));
@@ -54,19 +54,22 @@ export async function computeGate(
 
   let modelHighFindings: number | undefined;
   if (p.checkModel) {
-    const [project, diagrams, org] = await Promise.all([
-      prisma.project.findUnique({ where: { id: projectId }, select: { modelCheckDismissed: true, craChecklist: true, operatingProfile: true } }),
+    const [project, diagrams, frozen] = await Promise.all([
+      prisma.project.findUnique({ where: { id: projectId }, select: { modelCheckDismissed: true } }),
       version.status === 'frozen'
         ? prisma.diagramVersion.findMany({ where: { projectVersionId: versionId }, select: { nodes: true, edges: true } })
         : releaseDiagrams ?? readReleaseDiagrams(projectId),
-      getOrg(),
+      version.status === 'frozen'
+        ? prisma.projectVersion.findUnique({ where: { id: versionId, projectId }, select: { complianceSnapshot: true } })
+        : null,
     ]);
+    const compliance = releaseCompliance ?? readReleaseCompliance(frozen?.complianceSnapshot) ?? await readProductCompliance(projectId);
     modelHighFindings = countOpenHighModelFindings(diagrams.map((diagram) => ({
       nodes: (diagram.nodes ?? []) as unknown as DiagramNode[],
       edges: (diagram.edges ?? []) as unknown as DiagramEdge[],
     })), {
-      decidedRequirements: new Set(Object.keys(mergeChecklist(org.craChecklist, project?.craChecklist))),
-      operatingProfile: sanitizeOperatingProfile(project?.operatingProfile),
+      decidedRequirements: new Set(Object.keys(compliance.checklist)),
+      operatingProfile: compliance.operatingProfile,
     }, sanitizeDismissed(project?.modelCheckDismissed));
   }
 

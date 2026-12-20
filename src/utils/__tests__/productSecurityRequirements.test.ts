@@ -2,11 +2,35 @@ import { describe, expect, it } from 'vitest';
 import type { DiagramNode } from '@/types';
 import { aggregateDiagram } from '../aggregateDiagram';
 import { nextRequirementNumber, parseRequirementDraft, readSecurityRequirements, requirementCode } from '../productSecurityRequirements';
+import { collectRequirementTests, requirementTestKey } from '../requirementVerification';
 
 const draft = { title: ' Verify MFA ', rationale: 'Administrators manage the gateway.', acceptanceCriteria: 'MFA is enforced.', references: 'CRA ER.5', archived: false };
 const archived = { ...draft, id: 'existing-id', number: 12, revision: 3, archived: true };
 
 describe('product security requirements', () => {
+  it('distinguishes a partial update from clearing links and validates scoped references', () => {
+    const link = { diagramId: 'diagram', componentId: 'gateway', testId: 'test' };
+    expect(parseRequirementDraft(draft)).not.toHaveProperty('evidenceIds');
+    expect(parseRequirementDraft({ ...draft, evidenceIds: [], testLinks: [] })).toMatchObject({ evidenceIds: [], testLinks: [] });
+    expect(parseRequirementDraft({ ...draft, evidenceIds: ['report', 'report'], testLinks: [link, link] }))
+      .toMatchObject({ evidenceIds: ['report'], testLinks: [link] });
+    expect(parseRequirementDraft({ ...draft, testLinks: [{ ...link, componentId: '' }] })).toBeNull();
+  });
+
+  it('distinguishes same-ID tests across diagrams and resolves CI results against the selected version', () => {
+    const nodes: DiagramNode[] = [{
+      id: 'gateway', type: 'software', position: { x: 0, y: 0 },
+      data: { label: 'Gateway', securityTests: [{
+        id: 'test', title: 'Review controls', source: 'manual', ciSource: 'sast',
+        status: 'passed', targetComponent: 'gateway', precondition: '', testSteps: [], expectedResult: '',
+      }] },
+    }];
+    const diagrams = [{ id: 'a', name: 'A', nodes }, { id: 'b', name: 'B', nodes }];
+    const recorded = collectRequirementTests(diagrams, [{ source: 'sast', result: 'findings' }]);
+    expect(recorded.map(requirementTestKey)).toEqual(['["a","gateway","test"]', '["b","gateway","test"]']);
+    expect(recorded.every(({ status }) => status === 'failed')).toBe(true);
+    expect(collectRequirementTests(diagrams, null).every(({ status }) => status === 'unknown')).toBe(true);
+  });
   it('validates and normalizes drafts', () => {
     expect(parseRequirementDraft(draft)?.title).toBe('Verify MFA');
     expect(parseRequirementDraft({ ...draft, acceptanceCriteria: ' ' })).toBeNull();

@@ -1,3 +1,6 @@
+import { parseLinkedIds } from './measureVerification';
+import { parseRequirementTestLinks, type RequirementTestLink } from './requirementVerification';
+
 export const requirementImplementationStatuses = ['open', 'in-progress', 'implemented'] as const;
 export type RequirementImplementationStatus = (typeof requirementImplementationStatuses)[number];
 
@@ -14,6 +17,8 @@ export interface SecurityRequirementDraft {
   ownerUserId: string | null;
   verificationMethod: string;
   implementationStatus: RequirementImplementationStatus;
+  testLinks?: RequirementTestLink[];
+  evidenceIds?: string[];
 }
 
 type OptionalRequirementFields = 'ownerUserId' | 'verificationMethod' | 'implementationStatus';
@@ -31,7 +36,7 @@ export const requirementLimits = { title: 180, rationale: 2500, acceptanceCriter
 
 export function parseRequirementDraft(value: unknown): RequirementInput | null {
   if (!value || typeof value !== 'object') return null;
-  const { title, rationale, acceptanceCriteria, references, archived, ownerUserId, verificationMethod, implementationStatus } =
+  const { title, rationale, acceptanceCriteria, references, archived, ownerUserId, verificationMethod, implementationStatus, testLinks, evidenceIds } =
     value as Record<string, unknown>;
   if (typeof title !== 'string' || !title.trim() || title.length > requirementLimits.title) return null;
   if (typeof rationale !== 'string' || rationale.length > requirementLimits.rationale) return null;
@@ -43,12 +48,17 @@ export function parseRequirementDraft(value: unknown): RequirementInput | null {
       (typeof verificationMethod !== 'string' || verificationMethod.length > requirementLimits.verificationMethod)) return null;
   const status = readRequirementImplementationStatus(implementationStatus);
   if (implementationStatus !== undefined && !status) return null;
+  const tests = parseRequirementTestLinks(testLinks);
+  const evidence = parseLinkedIds(evidenceIds);
+  if ((testLinks !== undefined && !tests) || (evidenceIds !== undefined && !evidence)) return null;
   return {
     title: title.trim(), rationale: rationale.trim(), acceptanceCriteria: acceptanceCriteria.trim(),
     references: references.trim(), archived,
     ...(ownerUserId !== undefined && { ownerUserId }),
     ...(verificationMethod !== undefined && { verificationMethod: verificationMethod.trim() }),
     ...(status !== undefined && { implementationStatus: status }),
+    ...(tests && { testLinks: tests }),
+    ...(evidence && { evidenceIds: evidence }),
   };
 }
 

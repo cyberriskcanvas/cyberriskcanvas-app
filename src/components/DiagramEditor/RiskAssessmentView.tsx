@@ -284,7 +284,7 @@ export function RiskAssessmentView({
           </p>
         )}
         {view === 'requirements' ? (
-          <ProductRequirementsPanel projectId={projectId} versionId={editableVersionId} requirements={requirements}
+          <ProductRequirementsPanel projectId={projectId} versionId={editableVersionId} workingVersionId={currentVersionId} requirements={requirements}
             measures={summary.measures} risks={summary.risks} query={query} onChange={onRequirementsChange}
             onOpenRisk={(risk) => {
               selectView('risks');

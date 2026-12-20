@@ -1,8 +1,8 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
-import { saveProductSecurityRequirement } from '@/actions/productSecurityRequirements';
+import { getRequirementVerification, saveProductSecurityRequirement } from '@/actions/productSecurityRequirements';
 import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
 import type { FlatMeasure, FlatRisk } from '@/utils/aggregateDiagram';
 import {
@@ -12,6 +12,7 @@ import {
 import { assessmentRowKey } from '@/utils/riskAssessmentTable';
 import { cn } from '@/utils/cn';
 import { ProjectAssigneeField } from './ProjectAssigneeField';
+import { RequirementVerificationLinks } from './RequirementVerificationLinks';
 
 const blank: SecurityRequirementDraft = {
   title: '', rationale: '', acceptanceCriteria: '', references: '', archived: false,
@@ -20,9 +21,10 @@ const blank: SecurityRequirementDraft = {
 const fieldClass = 'mt-1 block w-full rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm';
 const buttonClass = 'inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm font-medium hover:bg-[#f4f1ec] disabled:opacity-50';
 
-export function ProductRequirementsPanel({ projectId, versionId, requirements, measures, risks, query, onChange, onOpenRisk }: {
+export function ProductRequirementsPanel({ projectId, versionId, workingVersionId, requirements, measures, risks, query, onChange, onOpenRisk }: {
   projectId: string;
   versionId: string | null;
+  workingVersionId: string | null;
   requirements: ProductSecurityRequirement[];
   measures: FlatMeasure[];
   risks: FlatRisk[];
@@ -36,8 +38,33 @@ export function ProductRequirementsPanel({ projectId, versionId, requirements, m
   const [form, setForm] = useState<{ existing: ProductSecurityRequirement | null; draft: SecurityRequirementDraft } | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [archiveId, setArchiveId] = useState('');
+  const [versions, setVersions] = useState<Awaited<ReturnType<typeof getRequirementVerification>>['versions']>([]);
+  const [verification, setVerification] = useState<{
+    id: string;
+    result: Awaited<ReturnType<typeof getRequirementVerification>> | null;
+  } | null>(null);
+  const selectedId = archiveId || workingVersionId;
+  useEffect(() => {
+    if (!selectedId) return;
+    let active = true;
+    getRequirementVerification(projectId, selectedId).then(
+      (result) => {
+        if (!active) return;
+        setVersions(result.versions);
+        setVerification({ id: selectedId, result });
+      },
+      () => { if (active) setVerification({ id: selectedId, result: null }); },
+    );
+    return () => { active = false; };
+  }, [projectId, selectedId]);
+  const result = verification?.id === selectedId ? verification.result : null;
+  const catalogue = result?.catalogue;
+  const archived = !!archiveId || !!catalogue?.frozen;
+  const editable = !!versionId && !archived;
+  const displayedRequirements = archived ? catalogue?.requirements ?? [] : requirements;
   const linkedRisksByRequirement = risksByRequirement(risks);
-  const visible = requirements.filter((requirement) => [requirementCode(requirement.number), requirement.title,
+  const visible = displayedRequirements.filter((requirement) => [requirementCode(requirement.number), requirement.title,
     requirement.rationale, requirement.acceptanceCriteria, requirement.references, requirement.owner, requirement.verificationMethod,
     t.implementationStatuses[requirement.implementationStatus],
   ].some((value) => value.toLocaleLowerCase().includes(query)));
@@ -48,7 +75,7 @@ export function ProductRequirementsPanel({ projectId, versionId, requirements, m
   }
 
   async function save() {
-    if (!versionId || !form || saving) return;
+    if (!versionId || !editable || !form || saving) return;
     setSaving(true);
     setFeedback(null);
     try {
@@ -68,13 +95,29 @@ export function ProductRequirementsPanel({ projectId, versionId, requirements, m
 
   return (
     <div className="space-y-3">
-      {versionId && <button type="button" disabled={form !== null} onClick={() => open(null)} className={buttonClass}>
-        <Plus size={16} /> {t.new}
-      </button>}
+      <div className="flex flex-wrap gap-2">
+        {editable && <button type="button" disabled={form !== null} onClick={() => open(null)} className={buttonClass}>
+          <Plus size={16} /> {t.new}
+        </button>}
+        {versions.some(({ status }) => status === 'frozen') && (
+          <select aria-label={t.registerVersion} value={archiveId} disabled={form !== null} className={buttonClass}
+            onChange={(event) => { setArchiveId(event.target.value); setFeedback(null); }}>
+            <option value="">{t.workingVersion}</option>
+            {versions.filter(({ status }) => status === 'frozen').map(({ id, number, label }) => (
+              <option key={id} value={id}>v{number}{label ? ` · ${label}` : ''}</option>
+            ))}
+          </select>
+        )}
+      </div>
+      {selectedId && !catalogue && (
+        <p role="status" className="text-sm text-[#6b6460]">
+          {verification?.id === selectedId ? t.verificationLoadFailed : t.loadingVerification}
+        </p>
+      )}
       {feedback && <p role={feedback.error ? 'alert' : 'status'} className={cn('text-sm', feedback.error ? 'text-red-700' : 'text-green-800')}>
         {feedback.text}
       </p>}
-      {form && versionId && (
+      {form && editable && (
         <form className="rounded-lg border border-[#e5e1d8] bg-white p-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
           <fieldset disabled={saving} className="space-y-3">
             <legend className="mb-2 text-sm font-semibold">
@@ -118,6 +161,8 @@ export function ProductRequirementsPanel({ projectId, versionId, requirements, m
                 placeholder={t.verificationExample} className={fieldClass}
                 onChange={(event) => setForm({ ...form, draft: { ...form.draft, verificationMethod: event.target.value } })} />
             </div>
+            {catalogue && <RequirementVerificationLinks links={form.draft} catalogue={catalogue} projectId={projectId}
+              onChange={(links) => setForm((current) => current && ({ ...current, draft: { ...current.draft, ...links } }))} />}
             {form.existing && <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={form.draft.archived}
                 onChange={(event) => setForm({ ...form, draft: { ...form.draft, archived: event.target.checked } })} />
@@ -132,9 +177,9 @@ export function ProductRequirementsPanel({ projectId, versionId, requirements, m
           </div>
         </form>
       )}
-      {visible.length === 0 && (
+      {visible.length === 0 && (!archived || catalogue) && (
         <p className="rounded-lg border border-[#e5e1d8] bg-white p-8 text-center text-sm text-[#6b6460]">
-          {requirements.length ? t.noMatches : t.empty}
+          {displayedRequirements.length ? t.noMatches : t.empty}
         </p>
       )}
       {visible.map((requirement) => {
@@ -149,7 +194,7 @@ export function ProductRequirementsPanel({ projectId, versionId, requirements, m
               <div className="flex items-center gap-2">
                 <span className="rounded bg-[#f4f1ec] px-2 py-1 text-xs text-[#3d3a36]">{t.implementationStatuses[requirement.implementationStatus]}</span>
                 {requirement.archived && <span className="text-xs text-[#6b6460]">{t.archived}</span>}
-                {versionId && <button type="button" disabled={form !== null} onClick={() => open(requirement)} className={buttonClass}>
+                {editable && <button type="button" disabled={form !== null} onClick={() => open(requirement)} className={buttonClass}>
                   <Pencil size={14} /> {t.edit}
                 </button>}
               </div>
@@ -163,7 +208,9 @@ export function ProductRequirementsPanel({ projectId, versionId, requirements, m
                 <dd className="whitespace-pre-wrap break-words">{requirement.verificationMethod}</dd>
               </div>}
               {requirement.references && <div><dt className="font-medium">{t.references}</dt><dd>{requirement.references}</dd></div>}
-              <div>
+              {catalogue && <RequirementVerificationLinks links={requirement} catalogue={catalogue} projectId={projectId}
+                archivedVersionId={archived ? selectedId ?? undefined : undefined} />}
+              {!archived && <div>
                 <dt className="font-medium">{t.diagramRisks}</dt>
                 <dd>
                   {linkedRisks.length ? (
@@ -176,11 +223,11 @@ export function ProductRequirementsPanel({ projectId, versionId, requirements, m
                     </ul>
                   ) : t.noRiskLinks}
                 </dd>
-              </div>
-              <div>
+              </div>}
+              {!archived && <div>
                 <dt className="font-medium">{t.diagramMeasures}</dt>
                 <dd>{linked.length ? linked.map((measure) => `${measure.componentLabel} · ${measure.title}`).join(', ') : t.noLinks}</dd>
-              </div>
+              </div>}
             </dl>
           </article>
         );

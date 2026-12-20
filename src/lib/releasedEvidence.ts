@@ -11,13 +11,19 @@ export async function hasReleasedEvidence(
 ) {
   const [result] = await database.$queryRaw<{ found: boolean }[]>`
     SELECT EXISTS (
-      SELECT 1 FROM diagram_versions d
-      JOIN project_versions v ON v.id = d."projectVersionId"
-      WHERE d."diagramId" = ${diagramId} AND v."projectId" = ${projectId} AND v.status = 'frozen'
+      SELECT 1 FROM project_versions v
+      WHERE v."projectId" = ${projectId} AND v.status = 'frozen'
         ${versionId === undefined ? Prisma.empty : Prisma.sql`AND v.id = ${versionId}`}
-        AND jsonb_path_exists(d.nodes,
-          '$[*].data.measures[*] ? (@.id == $measure).evidenceFiles[*] ? (@.id == $file)',
-          jsonb_build_object('measure', ${measureId}::text, 'file', ${id}::text))
+        AND (
+          v."securityRequirements" @> jsonb_build_array(jsonb_build_object('evidenceIds', jsonb_build_array(${id}::text)))
+          OR EXISTS (
+            SELECT 1 FROM diagram_versions d
+            WHERE d."projectVersionId" = v.id AND d."diagramId" = ${diagramId}
+              AND jsonb_path_exists(d.nodes,
+                '$[*].data.measures[*] ? (@.id == $measure).evidenceFiles[*] ? (@.id == $file)',
+                jsonb_build_object('measure', ${measureId}::text, 'file', ${id}::text))
+          )
+        )
     ) AS found`;
   return result.found;
 }

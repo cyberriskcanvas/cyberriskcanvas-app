@@ -4,6 +4,8 @@ import { readCiTestRuns } from './ciTestRuns';
 import { withProjectReleaseLock } from './releaseLock';
 import { readReleaseEvidence } from './releasedEvidence';
 import { collectMeasureEntries, hasLinkedCiTests } from '@/utils/measureWorklist';
+import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
+import { collectRequirementTests, requirementTestKey } from '@/utils/requirementVerification';
 
 export class ActiveVersionChanged extends Error {
   constructor() {
@@ -29,16 +31,31 @@ export async function freezeActiveVersion(opts: {
 
   const diagrams = opts.releaseDiagrams ?? await readReleaseDiagrams(projectId);
   const entries = collectMeasureEntries(diagrams);
-  const usesCi = hasLinkedCiTests(entries);
   const fileIds = [...new Set(entries.flatMap(({ measure }) => (measure.evidenceFiles ?? []).map(({ id }) => id)))];
   return withProjectReleaseLock(projectId, async (tx) => {
-    const frozenCiTestRuns = usesCi ? await readCiTestRuns(projectId, active.id, tx) : [];
     const [frozen] = await tx.projectVersion.updateManyAndReturn({
       where: { id: active.id, status: 'active' },
-      data: { status: 'frozen', label, frozenAt: new Date(), frozenByName, frozenCiTestRuns },
+      data: { status: 'frozen', label, frozenAt: new Date(), frozenByName },
       select: { securityRequirements: true },
     });
     if (!frozen) throw new ActiveVersionChanged();
+    const requirements = readSecurityRequirements(frozen.securityRequirements);
+    const requirementTestKeys = new Set(requirements.flatMap((entry) => (entry.testLinks ?? []).map(requirementTestKey)));
+    const usesRequirementCi = requirementTestKeys.size > 0 && collectRequirementTests(diagrams, null)
+      .some((test) => test.status === 'unknown' && requirementTestKeys.has(requirementTestKey(test)));
+    const frozenCiTestRuns = hasLinkedCiTests(entries) || usesRequirementCi ? await readCiTestRuns(projectId, active.id, tx) : [];
+    const requirementFileIds = [...new Set(requirements.flatMap((entry) => entry.evidenceIds ?? []))];
+    const availableFiles = requirementFileIds.length ? await tx.measureEvidence.findMany({
+      where: { id: { in: requirementFileIds }, projectId, diagram: { projectId }, removedAt: null }, select: { id: true },
+    }) : [];
+    const availableIds = new Set(availableFiles.map(({ id }) => id));
+    // Retention must only grant files that were still attached when this version was frozen.
+    const frozenRequirements = availableIds.size === requirementFileIds.length ? undefined : requirements.map((entry) => ({
+      ...entry, ...(entry.evidenceIds && { evidenceIds: entry.evidenceIds.filter((id) => availableIds.has(id)) }),
+    }));
+    await tx.projectVersion.update({
+      where: { id: active.id }, data: { frozenCiTestRuns, securityRequirements: frozenRequirements },
+    });
     const snapshots = await readReleaseEvidence(tx, projectId, diagrams, fileIds);
     if (snapshots.length) {
       await tx.diagramVersion.createMany({

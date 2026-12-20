@@ -13,21 +13,25 @@ function row(measureId: string, evidenceFiles: MeasureReleaseBundleRow['evidence
 }
 
 describe('release evidence bundle', () => {
-  it('includes the archived CI decision in the ZIP and its manifest when recorded', async () => {
+  it('includes the archived CI decision and release basis in the ZIP and manifest when recorded', async () => {
     const releaseGate = { schemaVersion: 1, pass: true, failOn: 'critical' };
+    const releaseBasis = { schemaVersion: 1, checklist: {}, operatingProfile: null };
     const args = {
       projectId: 'product', versionId: 'release',
       release: { projectName: 'Product', number: 1, label: '', frozenAt: null, diagramNamesMissing: false },
       rows: [], renderPdf: async () => new Uint8Array(), csv: '',
       signal: new AbortController().signal, onProgress: () => {},
     };
-    for (const decision of [releaseGate, null]) {
-      const { blob } = await buildMeasureReleaseBundle({ ...args, releaseGate: decision });
+    for (const [decision, basis] of [[releaseGate, releaseBasis], [null, releaseBasis], [null, null]] as const) {
+      const { blob } = await buildMeasureReleaseBundle({ ...args, releaseGate: decision, releaseBasis: basis });
       const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
       const manifest = JSON.parse(new TextDecoder().decode(files['manifest.json']));
       const gatePath = 'release-gate.json';
       expect(manifest.documents.releaseGate).toBe(decision ? gatePath : undefined);
       expect(files[gatePath] && JSON.parse(new TextDecoder().decode(files[gatePath]))).toEqual(decision ?? undefined);
+      const basisPath = 'release-basis.json';
+      expect(manifest.documents.releaseBasis).toBe(basis ? basisPath : undefined);
+      expect(files[basisPath] && JSON.parse(new TextDecoder().decode(files[basisPath]))).toEqual(basis ?? undefined);
     }
   });
 

@@ -110,6 +110,9 @@ function findingHit(f: Finding, { subject, value }: PolicyCondition): boolean {
 
 const describe = (f: Finding) => `${f.osvId} (${f.severity ?? 'unrated'}${f.kevAddedAt ? ', actively exploited' : ''})`;
 
+export const policyWaiverKey = ({ policyId, projectId, componentKey }: Pick<Violation, 'policyId' | 'projectId' | 'componentKey'>) =>
+  `${policyId}|${projectId}|${componentKey}`;
+
 /** waivers: "policyId|projectId|componentKey". Only unresolved, unsuppressed findings count. */
 export function evaluatePolicies(policies: Policy[], components: PolicyComponent[], findings: Finding[], waivers: ReadonlySet<string> = new Set()): Violation[] {
   const open = new Map<string, Finding[]>();
@@ -137,7 +140,7 @@ export function evaluatePolicies(policies: Policy[], components: PolicyComponent
         policyId: p.id, policyName: p.name, level: p.violation,
         projectId: c.projectId, versionId: c.versionId, componentKey: c.key, componentName: c.name, componentVersion: c.version,
         reasons: [...compReasons, ...hits.slice(0, 3).map(describe)],
-        waived: waivers.has(`${p.id}|${c.projectId}|${c.key}`),
+        waived: waivers.has(policyWaiverKey({ policyId: p.id, projectId: c.projectId, componentKey: c.key })),
       });
     }
   }

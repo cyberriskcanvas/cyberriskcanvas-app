@@ -59,11 +59,12 @@ export async function POST(req: NextRequest) {
   const [releaseDiagrams, complianceSnapshot] = params.checkModel
     ? await Promise.all([readReleaseDiagrams(ci.projectId), readProductCompliance(ci.projectId)])
     : [];
-  const { result, decision } = await evaluateCiRelease(ci.projectId, active, params, releaseDiagrams, complianceSnapshot);
+  const { result, decision, details } = await evaluateCiRelease(ci.projectId, active, params, releaseDiagrams, complianceSnapshot);
   if (!decision) return NextResponse.json({ released: false, ...result, version: active.number }, { status: 422 });
 
   const frozen = await freezeActiveVersion({
-    projectId: ci.projectId, label, frozenByName, expectedVersionId: active.id, releaseDiagrams, complianceSnapshot, releaseGate: decision,
+    projectId: ci.projectId, label, frozenByName, expectedVersionId: active.id,
+    releaseDiagrams, complianceSnapshot, releaseGate: decision, releaseGateDetails: details,
   }).catch((error: unknown) => {
     if (!(error instanceof ActiveVersionChanged)) throw error;
     return null;

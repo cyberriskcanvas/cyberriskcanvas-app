@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Archive, RefreshCw } from 'lucide-react';
+import { getMeasureReleaseBasis } from '@/actions/measurePlanning';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useVerificationT } from '@/i18n/verification';
 import { formatMeasureCsv, measureCsvLabels } from '@/utils/measureCsv';
@@ -13,11 +14,10 @@ import {
 import { measureReleaseDocument, type MeasureRelease } from '@/utils/measureReleasePdf';
 import { renderPdfBytes } from '@/utils/pdf';
 
-export function MeasureReleaseBundleButton({ projectId, versionId, release, releaseGate, getRows, disabled, className }: {
+export function MeasureReleaseBundleButton({ projectId, versionId, release, getRows, disabled, className }: {
   projectId: string;
   versionId: string;
   release: MeasureRelease;
-  releaseGate: Parameters<typeof buildMeasureReleaseBundle>[0]['releaseGate'];
   getRows: () => MeasureReleaseBundleRow[];
   disabled: boolean;
   className: string;
@@ -43,8 +43,10 @@ export function MeasureReleaseBundleButton({ projectId, versionId, release, rele
     setUnavailable(0);
     try {
       const rows = getRows();
+      const basis = await getMeasureReleaseBasis(projectId, versionId);
+      controller.signal.throwIfAborted();
       const { blob, unavailable } = await buildMeasureReleaseBundle({
-        projectId, versionId, release, releaseGate, rows,
+        projectId, versionId, release, ...basis, rows,
         renderPdf: () => renderPdfBytes(measureReleaseDocument(release, rows, language, t, verification)),
         csv: formatMeasureCsv(rows, measureCsvLabels(t, verification), language),
         signal: controller.signal,

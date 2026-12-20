@@ -4,6 +4,12 @@ import { parseLinkedIds } from './measureVerification';
 import { parseRiskDecisionEvidence, readRiskDecisionEvidence, type RiskDecisionEvidence } from './riskDecisionEvidence';
 
 export const riskRatings = [1, 2, 3, 4, 5] as const;
+export const riskAssessmentMethod = {
+  formula: 'likelihood * impact',
+  likelihood: riskRatings,
+  impact: riskRatings,
+  minimumScores: { critical: 20, high: 12, medium: 6, low: 2, negligible: 1 },
+} as const;
 export const STRIDE_RISK_DEFAULTS: Record<Threat['stride'], Pick<Risk, 'likelihood' | 'impact'>> = {
   S: { likelihood: 3, impact: 4 },
   T: { likelihood: 3, impact: 4 },
@@ -46,10 +52,11 @@ type RiskEditInput = Omit<RiskEdit, OptionalRiskFields> & Partial<Pick<RiskEdit,
 
 export function calcRiskLevel(likelihood: number, impact: number): RiskLevel {
   const score = likelihood * impact;
-  if (score >= 20) return 'critical';
-  if (score >= 12) return 'high';
-  if (score >= 6) return 'medium';
-  if (score >= 2) return 'low';
+  const { critical, high, medium, low } = riskAssessmentMethod.minimumScores;
+  if (score >= critical) return 'critical';
+  if (score >= high) return 'high';
+  if (score >= medium) return 'medium';
+  if (score >= low) return 'low';
   return 'negligible';
 }
 

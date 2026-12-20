@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyDismissals, checkModel, countOpenHighModelFindings, zonesOf } from '../modelCheck';
+import { applyDismissals, assessModelGate, checkModel, zonesOf } from '../modelCheck';
 import { sanitizeDismissed } from '@/lib/modelCheckDismissed';
 import { presetOperatingProfile, presetZoneOverride } from '@/lib/protectionProfile';
 import type { DiagramEdge, DiagramNode } from '@/types';
@@ -20,13 +20,18 @@ describe('zonesOf', () => {
   });
 });
 
-describe('countOpenHighModelFindings', () => {
+describe('assessModelGate', () => {
   it('counts an open high finding in another diagram and respects dismissals', () => {
-    const unsafe = { nodes: [comp('api', { exposure: 'internet', authentication: 'none' })], edges: [] };
-    const safe = { nodes: [comp('worker', { exposure: 'none' })], edges: [] };
+    const unsafe = { id: 'api-diagram', nodes: [comp('api', { exposure: 'internet', authentication: 'none' })], edges: [] };
+    const safe = { id: 'worker-diagram', nodes: [comp('worker', { exposure: 'none' })], edges: [] };
     const [finding] = checkModel(unsafe);
-    expect(countOpenHighModelFindings([safe, unsafe], {}, {})).toBe(1);
-    expect(countOpenHighModelFindings([safe, unsafe], {}, { [finding.id]: 'Accepted for this product' })).toBe(0);
+    expect(assessModelGate([safe, unsafe], {}, {}).openHighFindings).toBe(1);
+    const reason = 'Accepted for this product';
+    const assessment = assessModelGate([safe, unsafe], {}, { [finding.id]: reason, 'M03:other': 'Not used by this release' });
+    expect(assessment.openHighFindings).toBe(0);
+    expect(assessment.results.map(({ diagramId, dismissed }) => ({ diagramId, dismissed }))).toEqual([
+      { diagramId: safe.id, dismissed: [] }, { diagramId: unsafe.id, dismissed: [{ finding, reason }] },
+    ]);
   });
 });
 

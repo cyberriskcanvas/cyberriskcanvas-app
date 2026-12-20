@@ -2,7 +2,8 @@ import { prisma } from './db';
 import { CI_SOURCES } from './ciEval';
 import { loadGateFindings } from './policyRun';
 import { assessGate, blockingVulns, evaluateGate, GATE_SEVERITIES, latestRunsPerSourcePart, runFails, type GateSeverity } from './ciGate';
-import { countOpenHighModelFindings } from '@/utils/modelCheck';
+import { assessModelGate } from '@/utils/modelCheck';
+import { captureGateDetails } from './ciReleaseEvidence';
 import { sanitizeDismissed } from './modelCheckDismissed';
 import { readReleaseCompliance, type ReleaseComplianceSnapshot } from './releaseCompliance';
 import { readProductCompliance } from './releaseComplianceStore';
@@ -53,8 +54,8 @@ async function assessVersionGate(
 ) {
   const versionId = version.id;
   const failOn = p.failOn ?? (await projectFailOn(projectId));
-  const [{ vulns, policyViolations }, runs] = await Promise.all([
-    loadGateFindings(versionId),
+  const [findings, runs] = await Promise.all([
+    loadGateFindings(versionId, projectId),
     prisma.ciRun.findMany({
       where: { versionId },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -63,11 +64,12 @@ async function assessVersionGate(
   ]);
 
   let model: { diagramCount: number; openHighFindings: number; dismissedFindingIds: string[] } | null = null;
+  let modelResults: ReturnType<typeof assessModelGate>['results'] = [];
   if (p.checkModel) {
     const [project, diagrams, frozen] = await Promise.all([
       prisma.project.findUnique({ where: { id: projectId }, select: { modelCheckDismissed: true } }),
       version.status === 'frozen'
-        ? prisma.diagramVersion.findMany({ where: { projectVersionId: versionId }, select: { nodes: true, edges: true } })
+        ? prisma.diagramVersion.findMany({ where: { projectVersionId: versionId }, select: { diagramId: true, nodes: true, edges: true } })
         : releaseDiagrams ?? readReleaseDiagrams(projectId),
       version.status === 'frozen'
         ? prisma.projectVersion.findUnique({ where: { id: versionId, projectId }, select: { complianceSnapshot: true } })
@@ -75,18 +77,20 @@ async function assessVersionGate(
     ]);
     const compliance = releaseCompliance ?? readReleaseCompliance(frozen?.complianceSnapshot) ?? await readProductCompliance(projectId);
     const dismissed = sanitizeDismissed(project?.modelCheckDismissed);
-    const openHighFindings = countOpenHighModelFindings(diagrams.map((diagram) => ({
+    const modelGate = assessModelGate(diagrams.map((diagram) => ({
+      id: 'diagramId' in diagram ? diagram.diagramId : diagram.id,
       nodes: (diagram.nodes ?? []) as unknown as DiagramNode[],
       edges: (diagram.edges ?? []) as unknown as DiagramEdge[],
     })), {
       decidedRequirements: new Set(Object.keys(compliance.checklist)),
       operatingProfile: compliance.operatingProfile,
     }, dismissed);
-    model = { diagramCount: diagrams.length, openHighFindings, dismissedFindingIds: Object.keys(dismissed).sort() };
+    model = { diagramCount: diagrams.length, openHighFindings: modelGate.openHighFindings, dismissedFindingIds: Object.keys(dismissed).sort() };
+    modelResults = modelGate.results;
   }
 
-  const assessment = assessGate({ vulns, policyViolations, runs, require: p.require, failOn, modelHighFindings: model?.openHighFindings });
-  return { assessment, model };
+  const assessment = assessGate({ ...findings, runs, require: p.require, failOn, modelHighFindings: model?.openHighFindings });
+  return { assessment, model, modelResults, findings };
 }
 
 export async function evaluateCiRelease(
@@ -96,7 +100,7 @@ export async function evaluateCiRelease(
   diagrams?: ReleaseDiagrams,
   compliance?: ReleaseComplianceSnapshot,
 ) {
-  const { assessment, model } = await assessVersionGate(projectId, version, params, diagrams, compliance);
+  const { assessment, model, modelResults, findings } = await assessVersionGate(projectId, version, params, diagrams, compliance);
   const { result, runs, vulnerabilities, policyViolations } = assessment;
   const decision = result.pass ? {
     schemaVersion: 1,
@@ -113,7 +117,9 @@ export async function evaluateCiRelease(
     vulnerabilities,
     policyViolations,
   } satisfies Prisma.InputJsonObject : null;
-  return { result, decision };
+  return decision
+    ? { result, decision, details: captureGateDetails(findings, runs.map(({ run }) => run), modelResults, result.failOn) }
+    : { result, decision: null, details: undefined };
 }
 
 /** Gate state of one version for the product overview: latest run per source, reasons, verdict, blocking findings. */

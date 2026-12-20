@@ -35,3 +35,15 @@ export function readReleaseGate(value: Prisma.JsonValue | undefined): Prisma.Jso
   if (!gate || typeof gate !== 'object' || Array.isArray(gate) || gate.schemaVersion !== 1 || gate.pass !== true) return null;
   return gate;
 }
+
+/** Exports only recorded inputs, so older releases never inherit today's method or policies. */
+export function readReleaseBasis(value: Prisma.JsonValue | undefined): Prisma.JsonObject | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.schemaVersion !== 1) return null;
+  const { checklist, operatingProfile, riskAssessmentMethod, releaseGateDetails } = value;
+  if (!checklist || typeof checklist !== 'object' || Array.isArray(checklist)) return null;
+  return {
+    schemaVersion: 1, checklist, operatingProfile,
+    ...(riskAssessmentMethod && { riskAssessmentMethod }),
+    ...(readReleaseGate(value) && releaseGateDetails && { releaseGateDetails }),
+  };
+}

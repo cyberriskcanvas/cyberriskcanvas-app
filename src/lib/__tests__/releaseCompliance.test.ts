@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { presetOperatingProfile } from '../protectionProfile';
-import { captureReleaseCompliance, readReleaseCompliance } from '../releaseCompliance';
+import { captureReleaseCompliance, readReleaseBasis, readReleaseCompliance } from '../releaseCompliance';
 
 describe('release compliance snapshots', () => {
   it('captures effective decisions and the operating profile without sharing mutable settings', () => {
@@ -34,5 +34,17 @@ describe('release compliance snapshots', () => {
     expect(readReleaseCompliance(captureReleaseCompliance(undefined, {}, {}))).toEqual({
       schemaVersion: 1, checklist: {}, operatingProfile: null,
     });
+  });
+
+  it('exports only the release basis recorded at the time and keeps it separate from the gate summary', () => {
+    const archived = { schemaVersion: 1, checklist: {}, operatingProfile: null };
+    const releaseGate = { schemaVersion: 1, pass: true };
+    const releaseGateDetails = { schemaVersion: 1, findings: [], violations: [] };
+    const riskAssessmentMethod = { formula: 'recorded formula' };
+    expect(readReleaseBasis(null)).toBeNull();
+    expect(readReleaseBasis(archived)).toEqual(archived);
+    expect(readReleaseBasis({ ...archived, riskAssessmentMethod })).toEqual({ ...archived, riskAssessmentMethod });
+    expect(readReleaseBasis({ ...archived, releaseGate, releaseGateDetails, riskAssessmentMethod, riskDecisionEvidenceIds: ['file'] }))
+      .toEqual({ ...archived, riskAssessmentMethod, releaseGateDetails });
   });
 });

@@ -76,6 +76,7 @@ The gate can require scan sources, fail on findings or untriaged vulnerabilities
 
 - To release from CI, set `CRC_RELEASE` or the GitHub Action's `release` input. A successful release freezes the diagrams evaluated by the gate. Retrying the same release label is idempotent.
 - Each new CI release archives the effective threshold, required sources, selected runs and the gate results. Download `release-gate.json` in the release evidence bundle or use a project CI token with `GET /api/ci/release?version=2`. Manual releases and older versions without a recorded gate decision return `404` from this endpoint.
+- In **Reports & exports → Measures**, select a released product version and download its evidence ZIP. `release-basis.json` contains the CRA checklist and operating profile recorded at release. New releases also preserve the risk scoring method. For new CI releases, the file includes the findings, applied policies, waiver reasons and architecture decisions evaluated by the gate. Older releases include the inputs recorded at the time.
 - For issue synchronization, use the Action's `issues` input, the GitLab `.crc-issues` job, or [`sync-issues.sh`](../public/ci/sync-issues.sh). The pipeline supplies the issue tracker credentials.
 - To show gate results on a pull or merge request, use the Action's `comment` input or the GitLab template's JUnit report and optional merge-request comment.
 

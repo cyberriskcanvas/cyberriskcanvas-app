@@ -283,13 +283,15 @@ export function applyDismissals(findings: Finding[], dismissed: Record<string, s
   return { open, covered, dismissed: done };
 }
 
-export function countOpenHighModelFindings(
-  diagrams: readonly Pick<ModelCheckInput, 'nodes' | 'edges'>[],
+export function assessModelGate(
+  diagrams: readonly (Pick<ModelCheckInput, 'nodes' | 'edges'> & { id: string })[],
   context: Omit<ModelCheckInput, 'nodes' | 'edges'>,
   dismissed: Record<string, string>,
-): number {
-  return diagrams.reduce((total, diagram) => {
-    const { open } = applyDismissals(checkModel({ ...context, ...diagram }), dismissed);
-    return total + open.filter((finding) => finding.severity === 'high').length;
-  }, 0);
+) {
+  const results = diagrams.map(({ id, nodes, edges }) => ({
+    diagramId: id,
+    ...applyDismissals(checkModel({ ...context, nodes, edges }), dismissed),
+  }));
+  const openHighFindings = results.reduce((total, { open }) => total + open.filter(({ severity }) => severity === 'high').length, 0);
+  return { openHighFindings, results };
 }

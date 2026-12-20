@@ -8,7 +8,7 @@ import { readCiTestRuns } from '@/lib/ciTestRuns';
 import { readFrozenCiTestRuns } from '@/lib/ciTestStatus';
 import { prisma } from '@/lib/db';
 import { readFrozenDiagramSnapshots, readMeasureDiagrams } from '@/lib/releaseDiagrams';
-import { readReleaseGate } from '@/lib/releaseCompliance';
+import { readReleaseBasis, readReleaseGate } from '@/lib/releaseCompliance';
 import { collectMeasureEntries, hasLinkedCiTests, measureWorkItems } from '@/utils/measureWorklist';
 import { measureEvidenceFiles } from '@/utils/measureEvidence';
 import { compareMeasurePlans, measurePlanSnapshot, readMeasurePlanHistory, type MeasureHistoryCursor, type MeasureHistoryPage } from '@/utils/measureHistory';
@@ -97,7 +97,7 @@ export async function getProductMeasureWorklist(projectId: string, versionId?: s
     frozen ? readFrozenDiagramSnapshots(projectId, [selected.id]) : readMeasureDiagrams([projectId]),
     canEdit ? prisma.user.findMany({ where: assignableProjectMember(projectId), select: { id: true, name: true, email: true }, orderBy: [{ name: 'asc' }, { email: 'asc' }] }) : [],
     frozen ? prisma.projectVersion.findUnique({
-      where: { id: selected.id, projectId, status: 'frozen' }, select: { frozenCiTestRuns: true, complianceSnapshot: true },
+      where: { id: selected.id, projectId, status: 'frozen' }, select: { frozenCiTestRuns: true },
     }) : null,
   ]);
   const entries = collectMeasureEntries(diagrams);
@@ -118,13 +118,26 @@ export async function getProductMeasureWorklist(projectId: string, versionId?: s
     versions,
     list: {
       version: selected, canEdit, assignees, userId: session.user.id,
-      releaseGate: readReleaseGate(archived?.complianceSnapshot),
       items: measureWorkItems(entries, ci).map((item, index) => ({
         ...item, evidenceFiles: measureEvidenceFiles(entries[index].measure, item.diagramId, records, frozen),
       })),
       snapshotsMissing: frozen && diagrams.length === 0,
       diagramNamesMissing: frozen && diagrams.some((diagram) => 'nameRecorded' in diagram && !diagram.nameRecorded),
     },
+  };
+}
+
+export async function getMeasureReleaseBasis(projectId: string, versionId: string) {
+  if (!validId(projectId) || !validId(versionId)) throw new Error('Invalid product or version');
+  const { user } = await requireSession();
+  await assertProjectAccess(projectId, user.id);
+  const version = await prisma.projectVersion.findUnique({
+    where: { id: versionId, projectId, status: 'frozen' }, select: { complianceSnapshot: true },
+  });
+  if (!version) throw new Error('Release not found');
+  return {
+    releaseGate: readReleaseGate(version.complianceSnapshot),
+    releaseBasis: readReleaseBasis(version.complianceSnapshot),
   };
 }
 

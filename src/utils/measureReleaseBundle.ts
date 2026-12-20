@@ -51,12 +51,13 @@ export function bundleEvidencePath(index: number, name: string) {
 }
 
 export async function buildMeasureReleaseBundle({
-  projectId, versionId, release, releaseGate, rows, renderPdf, csv, signal, onProgress,
+  projectId, versionId, release, releaseGate, releaseBasis, rows, renderPdf, csv, signal, onProgress,
 }: {
   projectId: string;
   versionId: string;
   release: MeasureRelease;
   releaseGate?: Prisma.JsonObject | null;
+  releaseBasis?: Prisma.JsonObject | null;
   rows: readonly MeasureReleaseBundleRow[];
   renderPdf: () => Promise<Uint8Array>;
   csv: string;
@@ -68,6 +69,7 @@ export async function buildMeasureReleaseBundle({
   const documents = {
     measuresPdf: 'measures.pdf', measuresCsv: 'measures.csv',
     ...(releaseGate && { releaseGate: 'release-gate.json' }),
+    ...(releaseBasis && { releaseBasis: 'release-basis.json' }),
   };
   // ZIP stores the entry count in 16 bits. Also reserve an entry for the manifest.
   const maxEvidenceFiles = 65535 - Object.keys(documents).length - 1;
@@ -93,6 +95,9 @@ export async function buildMeasureReleaseBundle({
   addDocument(documents.measuresCsv, encoder.encode(csv));
   if (releaseGate && documents.releaseGate) {
     addDocument(documents.releaseGate, encoder.encode(JSON.stringify(releaseGate, null, 2) + '\n'));
+  }
+  if (releaseBasis && documents.releaseBasis) {
+    addDocument(documents.releaseBasis, encoder.encode(JSON.stringify(releaseBasis, null, 2) + '\n'));
   }
 
   let bytes = 0;

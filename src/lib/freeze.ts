@@ -7,6 +7,7 @@ import { readReleaseEvidence } from './releasedEvidence';
 import { collectMeasureEntries, hasLinkedCiTests } from '@/utils/measureWorklist';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
 import { collectRequirementTests, requirementTestKey } from '@/utils/requirementVerification';
+import { riskAssessmentMethod } from '@/utils/riskAssessment';
 import { readProductCompliance } from './releaseComplianceStore';
 import type { ReleaseComplianceSnapshot } from './releaseCompliance';
 
@@ -26,6 +27,7 @@ export async function freezeActiveVersion(opts: {
   releaseDiagrams?: ReleaseDiagrams;
   complianceSnapshot?: ReleaseComplianceSnapshot;
   releaseGate?: Prisma.InputJsonObject;
+  releaseGateDetails?: Prisma.InputJsonObject;
 }) {
   const { projectId } = opts;
   const label = opts.label.trim();
@@ -39,7 +41,11 @@ export async function freezeActiveVersion(opts: {
   const fileIds = [...new Set(entries.flatMap(({ measure }) => (measure.evidenceFiles ?? []).map(({ id }) => id)))];
   return withProjectReleaseLock(projectId, async (tx) => {
     const compliance = opts.complianceSnapshot ?? await readProductCompliance(projectId, tx);
-    const complianceSnapshot = { ...compliance, ...(opts.releaseGate && { releaseGate: opts.releaseGate }) };
+    const complianceSnapshot = {
+      ...compliance, riskAssessmentMethod,
+      ...(opts.releaseGate && { releaseGate: opts.releaseGate }),
+      ...(opts.releaseGateDetails && { releaseGateDetails: opts.releaseGateDetails }),
+    };
     const [frozen] = await tx.projectVersion.updateManyAndReturn({
       where: { id: active.id, status: 'active' },
       data: { status: 'frozen', label, frozenAt: new Date(), frozenByName },

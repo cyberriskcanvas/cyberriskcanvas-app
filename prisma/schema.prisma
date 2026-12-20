@@ -266,6 +266,7 @@ model ProjectDocument {
   storagePath String
   size        Int
   createdAt   DateTime @default(now())
+  removedAt   DateTime? // Hidden from the working version, retained for releases that captured it
 
   @@index([projectId])
   @@map("project_documents")

@@ -1,9 +1,9 @@
-import { prisma } from './db';
 import { matchComponents } from './osv';
 import { flagExploitedFindings } from './exploited';
 import { loadFindings } from './findings';
 import { writeSnapshots } from './metrics';
 import { componentKey, isAnalysable, type BomComponent, type SbomFormat } from './sbomParse';
+import { withProjectReleaseLock } from './releaseLock';
 
 export const MAX_COMPONENTS = Number(process.env.SBOM_MAX_COMPONENTS) || 20_000;
 const MAX_LEN = { name: 256, version: 64, purl: 1024, short: 256 };
@@ -38,12 +38,15 @@ export async function ingestSbom({ projectId, versionId, fileName, format, compo
   });
   await matchComponents([...new Set(rows.map((r) => r.purl).filter(isAnalysable))]);
 
-  const [, sbom] = await prisma.$transaction([
-    prisma.projectSbom.deleteMany({ where: { versionId, part } }),
-    prisma.projectSbom.create({
+  const sbom = await withProjectReleaseLock(projectId, async (tx) => {
+    const active = await tx.projectVersion.findUnique({ where: { id: versionId, projectId, status: 'active' }, select: { id: true } });
+    if (!active) return null;
+    await tx.projectSbom.deleteMany({ where: { versionId, part } });
+    return tx.projectSbom.create({
       data: { versionId, projectId, part, fileName: fileName.slice(0, 255), format, componentCount: rows.length, components: { create: rows } },
-    }),
-  ]);
+    });
+  });
+  if (!sbom) return null;
 
   await flagExploitedFindings().catch((e) => console.error('[exploited] check failed:', e instanceof Error ? e.message : e));
 

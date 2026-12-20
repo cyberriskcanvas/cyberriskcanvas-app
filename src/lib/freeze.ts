@@ -6,10 +6,11 @@ import { withProjectReleaseLock } from './releaseLock';
 import { readReleaseEvidence } from './releasedEvidence';
 import { collectMeasureEntries, hasLinkedCiTests } from '@/utils/measureWorklist';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
-import { collectRequirementTests, requirementTestKey } from '@/utils/requirementVerification';
+import { collectRequirementTests } from '@/utils/requirementVerification';
 import { riskAssessmentMethod } from '@/utils/riskAssessment';
 import { readProductCompliance } from './releaseComplianceStore';
 import type { ReleaseComplianceSnapshot } from './releaseCompliance';
+import { captureReleaseDocumentation } from './releaseDocumentation';
 
 export class ActiveVersionChanged extends Error {
   constructor() {
@@ -41,8 +42,9 @@ export async function freezeActiveVersion(opts: {
   const fileIds = [...new Set(entries.flatMap(({ measure }) => (measure.evidenceFiles ?? []).map(({ id }) => id)))];
   return withProjectReleaseLock(projectId, async (tx) => {
     const compliance = opts.complianceSnapshot ?? await readProductCompliance(projectId, tx);
+    const craDossier = await captureReleaseDocumentation(tx, projectId, label || `v${active.number}`);
     const complianceSnapshot = {
-      ...compliance, riskAssessmentMethod,
+      ...compliance, riskAssessmentMethod, craDossier,
       ...(opts.releaseGate && { releaseGate: opts.releaseGate }),
       ...(opts.releaseGateDetails && { releaseGateDetails: opts.releaseGateDetails }),
     };
@@ -53,10 +55,8 @@ export async function freezeActiveVersion(opts: {
     });
     if (!frozen) throw new ActiveVersionChanged();
     const requirements = readSecurityRequirements(frozen.securityRequirements);
-    const requirementTestKeys = new Set(requirements.flatMap((entry) => (entry.testLinks ?? []).map(requirementTestKey)));
-    const usesRequirementCi = requirementTestKeys.size > 0 && collectRequirementTests(diagrams, null)
-      .some((test) => test.status === 'unknown' && requirementTestKeys.has(requirementTestKey(test)));
-    const frozenCiTestRuns = hasLinkedCiTests(entries) || usesRequirementCi ? await readCiTestRuns(projectId, active.id, tx) : [];
+    const usesCiTests = collectRequirementTests(diagrams, null).some((test) => test.status === 'unknown');
+    const frozenCiTestRuns = hasLinkedCiTests(entries) || usesCiTests ? await readCiTestRuns(projectId, active.id, tx) : [];
     const requirementFileIds = [...new Set(requirements.flatMap((entry) => entry.evidenceIds ?? []))];
     const availableFiles = requirementFileIds.length ? await tx.measureEvidence.findMany({
       where: { id: { in: requirementFileIds }, projectId, diagram: { projectId }, removedAt: null }, select: { id: true },

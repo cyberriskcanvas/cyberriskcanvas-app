@@ -13,6 +13,7 @@ import type { JourneyData } from '@/utils/deriveJourney';
 import { sanitizeDocData, type DocData } from '@/lib/docData';
 import { sanitizeOperatingProfile, type OperatingProfile } from '@/lib/protectionProfile';
 import type { ProductFacts } from '@/utils/docGenerators';
+import { documentProductFields, productDocuments, resolveDocumentReferences } from '@/lib/releaseDocumentation';
 
 export interface ProductInfo {
   craClass: string | null;
@@ -79,30 +80,18 @@ export async function getDocContext(projectId: string): Promise<DocContext> {
   const session = await requireSession();
   await assertProjectAccess(projectId, session.user.id);
   const [project, org, version, documents] = await Promise.all([
-    prisma.project.findUnique({ where: { id: projectId }, select: { name: true, craClass: true, intendedPurpose: true, supportPeriodEnd: true, supportPeriodRationale: true, docData: true, operatingProfile: true } }),
+    prisma.project.findUnique({ where: { id: projectId }, select: { ...documentProductFields, operatingProfile: true } }),
     getOrg(),
     prisma.projectVersion.findFirst({ where: { projectId }, orderBy: { number: 'desc' }, select: { number: true, label: true } }),
-    prisma.projectDocument.findMany({ where: { projectId }, select: { id: true, name: true }, orderBy: { createdAt: 'desc' } }),
+    prisma.projectDocument.findMany({ where: { projectId, removedAt: null }, select: { id: true, name: true }, orderBy: { createdAt: 'desc' } }),
   ]);
   if (!project) throw new Error('Project not found');
-  const data = sanitizeDocData(project.docData);
-  const operatingProfile = sanitizeOperatingProfile(project.operatingProfile);
-  // sensible defaults so the forms start filled
-  const orgName = org.name || org.publisherName;
-  if (!data.manufacturer.name && orgName) data.manufacturer.name = orgName;
+  const context = productDocuments(project, org, version ? version.label || `Version ${version.number}` : null);
+  resolveDocumentReferences(context.data, documents);
   return {
-    data,
+    ...context,
     documents,
-    operatingProfile,
-    facts: {
-      productName: project.name,
-      version: version ? version.label || `Version ${version.number}` : null,
-      intendedPurpose: project.intendedPurpose,
-      supportPeriodEnd: project.supportPeriodEnd?.toISOString() ?? null,
-      supportPeriodRationale: project.supportPeriodRationale,
-      vulnerabilityContact: org.contactDetails?.trim() || null,
-      craClass: project.craClass,
-    },
+    operatingProfile: sanitizeOperatingProfile(project.operatingProfile),
   };
 }
 
@@ -114,13 +103,8 @@ export async function saveDocData(projectId: string, input: unknown): Promise<Do
   // attached documents must belong to this project; the name is taken from the database
   const ids = Object.values(data.annexVII).map((e) => e?.documentId).filter((x): x is string => !!x);
   if (ids.length > 0) {
-    const docs = await prisma.projectDocument.findMany({ where: { projectId, id: { in: ids } }, select: { id: true, name: true } });
-    const names = new Map(docs.map((d) => [d.id, d.name]));
-    for (const e of Object.values(data.annexVII)) {
-      if (!e?.documentId) continue;
-      if (names.has(e.documentId)) e.documentName = names.get(e.documentId);
-      else { delete e.documentId; delete e.documentName; }
-    }
+    const docs = await prisma.projectDocument.findMany({ where: { projectId, id: { in: ids }, removedAt: null }, select: { id: true, name: true } });
+    resolveDocumentReferences(data, docs);
   }
   await prisma.project.update({ where: { id: projectId }, data: { docData: data as object } });
   return data;

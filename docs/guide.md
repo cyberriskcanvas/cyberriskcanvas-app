@@ -82,6 +82,8 @@ The gate can require scan sources, fail on findings or untriaged vulnerabilities
 
 ## API and exports
 
+In **Documents → CRA release dossier**, select a frozen product version. The ZIP contains the Annex VII documentation overview, archived architecture, risk and verification records, release basis and any recorded SBOM inventory in `dossier.pdf` and `dossier.json`. It also includes the generated Annex II and declaration drafts when the release captured their source data. Original PDFs linked to Annex VII and files linked to measures, requirements or risk decisions stay with that release. The coverage table identifies missing material and drafts, including gaps in older releases.
+
 Your instance serves the interactive OpenAPI documentation at `/api/api-docs` and the specification at `/api/openapi.json`. For supported product endpoints, create a bearer token in **Settings → API Keys**.
 
 ```bash

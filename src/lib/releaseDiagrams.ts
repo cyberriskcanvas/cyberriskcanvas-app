@@ -49,7 +49,7 @@ export async function readFrozenDiagramSnapshots(projectId: string, versionIds: 
   const rows = await prisma.diagramVersion.findMany({
     where: { projectVersionId: { in: versionIds }, diagram: { projectId } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    select: { projectVersionId: true, diagramId: true, diagramName: true, diagram: { select: { name: true } }, nodes: true, edges: true },
+    select: { projectVersionId: true, diagramId: true, diagramName: true, diagram: { select: { name: true } }, nodes: true, edges: true, viewport: true },
   });
   const known = new Set<string>();
   return rows.filter(({ diagramId, projectVersionId }) => {

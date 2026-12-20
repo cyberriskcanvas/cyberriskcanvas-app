@@ -1,4 +1,4 @@
-ARG NODE_VERSION=26-alpine
+ARG NODE_VERSION=26.15.1-alpine
 ARG TARGETPLATFORM=linux/amd64
 
 # ── Stage 1: Production dependencies only (for runner) ───────────────────────

@@ -219,3 +219,5 @@ const de: typeof en = {
 export function useRiskAssessmentT() {
   return useLanguageStore((state) => state.lang) === 'de' ? de : en;
 }
+
+export { en as riskAssessmentEnglish, de as riskAssessmentGerman };

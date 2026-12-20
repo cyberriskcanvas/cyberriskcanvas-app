@@ -55,6 +55,42 @@ describe('compareVersionSnapshots', () => {
     expect(result.review).toEqual([]);
   });
 
+  it('compares each risk link by ID and resolves labels from its own snapshot', () => {
+    const before = component('server', 10);
+    const after = component('server', 10);
+    before.data.assets = [
+      { id: 'old', name: 'Access policy', category: 'data' },
+      { id: 'missing', name: 'Service settings', category: 'data' },
+    ];
+    before.data.risks = [{ ...risk, assetIds: ['missing', 'old', 'old'] }];
+    before.data.measures = [{ id: 'old', title: 'Review access', riskId: risk.id, status: 'open' }];
+    after.data.assets = [{ id: 'new', name: 'Access policy', category: 'data' }];
+    after.data.risks = [{ ...risk, assetIds: ['new', 'missing'] }];
+    after.data.measures = [
+      { id: 'old', title: 'Review access', status: 'open' },
+      { id: 'new', title: 'Review configuration', riskId: risk.id, status: 'open' },
+    ];
+    const { changes } = compareVersionSnapshots(side([before]), side([after]));
+    const treatment = changes.find(({ category }) => category === 'risks');
+    expect(treatment?.fields).toHaveLength(5);
+    expect(treatment?.fields).toEqual(expect.arrayContaining([
+      { name: 'riskAsset:old', before: 'Access policy', after: '' },
+      { name: 'riskAsset:new', before: '', after: 'Access policy' },
+      { name: 'riskAsset:missing', before: 'Service settings', after: 'missing', afterLinkStatus: 'missing' },
+      { name: 'riskMeasure:old', before: 'Review access', after: '' },
+      { name: 'riskMeasure:new', before: '', after: 'Review configuration' },
+    ]));
+    const field = treatment!.fields.find(({ name }) => name === 'riskAsset:missing')!;
+    expect(presentVersionField('risks', field, versionComparisonEnglish, verificationEnglish))
+      .toEqual({ label: 'Linked asset', before: 'Service settings', after: 'Asset unavailable (missing)' });
+    expect(filterVersionChanges(changes, { category: 'risks', kind: '', query: 'Review access' },
+      versionComparisonEnglish, verificationEnglish)).toEqual([treatment]);
+
+    before.data.risks = [{ ...risk, assetIds: ['old', 'missing'] }];
+    const unchanged = { ...before, data: { ...before.data, risks: [{ ...risk, assetIds: ['missing', 'old'] }] } };
+    expect(compareVersionSnapshots(side([before]), side([unchanged])).changes).toEqual([]);
+  });
+
   it('assigns a connection review to both affected components when encryption changes', () => {
     const nodes = [component('server', 10), component('client', 500)];
     const edge = { id: 'interface', source: 'client', target: 'server', data: { encrypted: false, protocol: 'HTTP' } };

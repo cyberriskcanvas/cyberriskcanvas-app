@@ -4,6 +4,7 @@ import { CRA_REQUIREMENTS, calculateCRACompliance } from '@/data/cra';
 import type { CiLatest } from '@/lib/ciTestStatus';
 import { getMeasureVerification } from './measureVerification';
 import type { ProductSecurityRequirement } from './productSecurityRequirements';
+import { riskTreatmentIndex, riskTreatmentLinks, type RiskTreatmentLinks } from './riskTreatment';
 
 // ─── Flat record types enriched with component context ───────────────────────
 
@@ -12,6 +13,7 @@ export interface FlatThreat extends Threat { componentId: string; componentLabel
 export interface FlatRisk extends Risk {
   componentId: string; componentLabel: string; componentType: string;
   threatName?: string; threatStride?: Threat['stride'];
+  treatment: RiskTreatmentLinks;
 }
 export interface FlatMeasure extends Measure { componentId: string; componentLabel: string }
 export interface ComponentCompliance {
@@ -83,9 +85,15 @@ export function aggregateDiagram(
     for (const t of ((data.threats ?? []) as Threat[]).filter((x) => !x.draft)) {
       threats.push({ ...t, componentId: node.id, componentLabel: label, componentType: type });
     }
-    for (const r of (data.risks ?? []) as Risk[]) {
-      const threat = ((data.threats ?? []) as Threat[]).find((t) => t.id === r.threatId);
-      risks.push({ ...r, componentId: node.id, componentLabel: label, componentType: type, threatName: threat?.name, threatStride: threat?.stride });
+    if (data.risks?.length) {
+      const treatmentIndex = riskTreatmentIndex(data);
+      for (const r of data.risks) {
+        const threat = data.threats?.find((t) => t.id === r.threatId);
+        risks.push({
+          ...r, componentId: node.id, componentLabel: label, componentType: type, threatName: threat?.name, threatStride: threat?.stride,
+          treatment: riskTreatmentLinks(r, treatmentIndex),
+        });
+      }
     }
     for (const m of (data.measures ?? []) as Measure[]) {
       measures.push({ ...m, componentId: node.id, componentLabel: label });

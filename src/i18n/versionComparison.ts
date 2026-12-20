@@ -1,5 +1,6 @@
 import { useLanguageStore } from '@/store/languageStore';
 import { securityRequirementsEnglish, securityRequirementsGerman } from './securityRequirements';
+import { riskAssessmentEnglish, riskAssessmentGerman } from './riskAssessment';
 
 const en = {
   title: 'Version comparison',
@@ -84,11 +85,14 @@ const en = {
     implementationStatus: securityRequirementsEnglish.implementationStatus,
     linkedTests: securityRequirementsEnglish.linkedTests,
     linkedEvidence: securityRequirementsEnglish.linkedEvidence,
+    linkedAsset: 'Linked asset',
+    linkedMeasure: 'Linked measure',
     sbomLinks: 'SBOM package links',
     versions: 'Versions', licenses: 'Licenses', direct: 'Direct dependency',
   },
   implementationStatuses: securityRequirementsEnglish.implementationStatuses,
   unavailableEvidence: securityRequirementsEnglish.missingLinkedEvidence,
+  unavailableAsset: riskAssessmentEnglish.treatment.missingAsset,
 };
 
 const de: typeof en = {
@@ -174,11 +178,14 @@ const de: typeof en = {
     implementationStatus: securityRequirementsGerman.implementationStatus,
     linkedTests: securityRequirementsGerman.linkedTests,
     linkedEvidence: securityRequirementsGerman.linkedEvidence,
+    linkedAsset: 'Verknüpftes Schutzobjekt',
+    linkedMeasure: 'Verknüpfte Maßnahme',
     sbomLinks: 'Verknüpfte SBOM-Pakete',
     versions: 'Versionen', licenses: 'Lizenzen', direct: 'Direkte Abhängigkeit',
   },
   implementationStatuses: securityRequirementsGerman.implementationStatuses,
   unavailableEvidence: securityRequirementsGerman.missingLinkedEvidence,
+  unavailableAsset: riskAssessmentGerman.treatment.missingAsset,
 };
 
 export function useVersionComparisonT() {

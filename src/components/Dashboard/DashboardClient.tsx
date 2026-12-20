@@ -29,6 +29,7 @@ import { ComplianceOverview } from '@/components/Dashboard/ComplianceOverview';
 import { ProductMeasuresPanel } from '@/components/Dashboard/ProductMeasuresPanel';
 import { TraceabilityMatrix } from '@/components/Dashboard/TraceabilityMatrix';
 import { TraceabilityGaps } from '@/components/Dashboard/TraceabilityGaps';
+import { RiskTreatmentPanel } from '@/components/Dashboard/RiskTreatmentPanel';
 import { VersionComparisonPanel } from '@/components/Versioning/VersionComparisonPanel';
 import { useVersionComparisonT } from '@/i18n/versionComparison';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
@@ -317,6 +318,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
             <div className="xl:col-span-2">
               <TraceabilityGaps gaps={collectTraceabilityGaps(summary, requirements)} diagramId={diagramId} versionId={versionId} />
             </div>
+            <RiskTreatmentPanel risks={summary.risks} diagramId={diagramId} versionId={versionId} />
             <div className="xl:col-span-2"><TraceabilityMatrix rows={summary.traceabilityRows} projectId={projectId} /></div>
           </div>
         )}

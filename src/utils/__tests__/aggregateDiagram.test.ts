@@ -122,6 +122,27 @@ describe('aggregateDiagram - threat and risk flattening', () => {
     expect(result.risks[0].threatName).toBeUndefined();
   });
 
+  it('resolves risk links on the same component, including risks without measures', () => {
+    const risk = { ...makeRisk('r1', 't1', 'low'), assetIds: ['shared', 'draft', 'other', 'shared'] };
+    const nodes = [
+      makeNode('api', 'software', {
+        risks: [risk], assets: [{ id: 'shared', name: 'Access policy', category: 'data' }, {
+          id: 'draft', name: 'Proposed asset', category: 'data', draft: true,
+        }],
+      }),
+      makeNode('worker', 'software', {
+        risks: [risk], assets: [{ id: 'other', name: 'Worker policy', category: 'data' }],
+        measures: [{ id: 'm1', title: 'Review worker policy', status: 'open', riskId: 'r1' }],
+      }),
+    ];
+    const [api, worker] = aggregateDiagram(nodes).risks;
+    expect(api.treatment).toEqual({ assets: [{ id: 'shared', label: 'Access policy' }, { id: 'draft' }, { id: 'other' }], measures: [] });
+    expect(worker.treatment).toEqual({
+      assets: [{ id: 'shared' }, { id: 'draft' }, { id: 'other', label: 'Worker policy' }],
+      measures: [{ id: 'm1', label: 'Review worker policy' }],
+    });
+  });
+
   it('counts risks by level in riskCounts', () => {
     const nodes = [
       makeNode('n1', 'hardware', {

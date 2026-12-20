@@ -3,6 +3,7 @@ import type { DiagramEdge, DiagramNode, Risk, SecurityTestStatus } from '@/types
 import { readMeasureTarget, type MeasureTarget } from './measurePlanning';
 import type { RiskTarget } from './riskAssessment';
 import { readRiskPlanning } from './riskPlanning';
+import { riskTreatmentIndex, riskTreatmentLinks, type RiskTreatmentLink } from './riskTreatment';
 import { getMeasureVerification } from './measureVerification';
 import { zonesOf } from './modelCheck';
 import { requirementCode, type ProductSecurityRequirement } from './productSecurityRequirements';
@@ -92,11 +93,24 @@ function display(value: unknown, distinguishOwner = false): string {
   return typeof value === 'object' ? stable(value) : String(value);
 }
 
+export function riskTreatmentField(name: string) {
+  if (name.startsWith('riskAsset:')) return 'linkedAsset';
+  if (name.startsWith('riskMeasure:')) return 'linkedMeasure';
+}
+
+function fieldLink(name: string, value: unknown): Omit<RequirementVerificationEntry, 'key'> | undefined {
+  if (value === undefined) return;
+  if (requirementVerificationField(name)) return value as RequirementVerificationEntry;
+  if (riskTreatmentField(name)) {
+    const { id, label } = value as RiskTreatmentLink;
+    return label === undefined ? { label: id, status: 'missing' } : { label };
+  }
+}
+
 function changeField(name: string, previous: unknown, current: unknown): VersionChange['fields'][number] {
   const distinguishOwner = name === 'owner' && display(previous) === display(current);
-  const linkField = requirementVerificationField(name);
-  const previousLink = linkField ? previous as RequirementVerificationEntry | undefined : undefined;
-  const currentLink = linkField ? current as RequirementVerificationEntry | undefined : undefined;
+  const previousLink = fieldLink(name, previous);
+  const currentLink = fieldLink(name, current);
   const before = previousLink?.label ?? display(previous, distinguishOwner);
   const after = currentLink?.label ?? display(current, distinguishOwner);
   const status = {
@@ -217,10 +231,16 @@ function diagramEntities(diagrams: VersionDiagram[], ciLatest: VersionSide['ciLa
         const { id, name, stride, description, cweId } = threat;
         threats.push({ id: key(diagram.id, node.id, id), label: name, location, fields: { label: name, stride, description, cweId } });
       }
+      const treatmentIndex = riskTreatmentIndex(data);
       for (const risk of data.risks ?? []) {
         const id = key(diagram.id, node.id, risk.id);
         const label = threatNames.get(risk.threatId) ?? risk.id;
         const { ownerUserId, acceptanceExpiresOn, reviewDueOn } = readRiskPlanning(risk);
+        const links = riskTreatmentLinks(risk, treatmentIndex);
+        const linkFields = Object.fromEntries([
+          ...links.assets.map((link) => [`riskAsset:${link.id}`, link]),
+          ...links.measures.map((link) => [`riskMeasure:${link.id}`, link]),
+        ]);
         const fields = {
           initialRating: riskRating(risk), targetRating: riskRating(risk.targetRisk), targetRationale: risk.targetRisk?.rationale || undefined,
           residualRating: riskRating(risk.residualRisk),
@@ -230,6 +250,7 @@ function diagramEntities(diagrams: VersionDiagram[], ciLatest: VersionSide['ciLa
           acceptanceExpiresOn, reviewDueOn,
           requirements: sortedIds(risk.securityRequirementIds).map((id) => requirementCodes.get(id) ?? id).join(', ') || undefined,
           threat: risk.threatId, bsiEnvironment: risk.bsiEnvironment,
+          ...linkFields,
         };
         risks.push({ id, label, location, fields });
         review.push({

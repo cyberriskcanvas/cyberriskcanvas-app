@@ -9,7 +9,7 @@ import { useVersionComparisonT, type VersionComparisonT } from '@/i18n/versionCo
 import { useVerificationT } from '@/i18n/verification';
 import { measureWorklistHref } from '@/utils/measurePlanning';
 import { riskAssessmentHref } from '@/utils/riskAssessment';
-import { changeCategories, changeKinds, type ChangeKind, type VersionChange } from '@/utils/projectVersionDiff';
+import { changeCategories, changeKinds, riskTreatmentField, type ChangeKind, type VersionChange } from '@/utils/projectVersionDiff';
 import {
   comparisonVersionLabel, comparisonWarnings, filterVersionChanges, presentVersionField,
   readVersionComparisonFilters, versionComparisonFilterFragment, type VersionComparisonFilters,
@@ -46,14 +46,24 @@ function ChangeRow({ change, t, verification, dashboardDiagramId, base, target }
       <dl className="grid gap-2 bg-[#faf9f7] px-4 py-3 text-xs sm:grid-cols-2">
         {change.fields.map((field) => {
           const { label, before, after } = presentVersionField(change.category, field, t, verification);
+          const linkChange = change.kind === 'modified' && riskTreatmentField(field.name)
+            ? !field.before ? 'added' : !field.after ? 'removed' : null
+            : null;
           return (
             <div key={field.name} className="min-w-0">
               <dt className="font-semibold">{label}</dt>
-              <dd className="mt-0.5 break-words">
-                {change.kind !== 'added' && before}
-                {change.kind === 'modified' && <span className="px-1 text-[#6b6460]">→</span>}
-                {change.kind !== 'removed' && after}
-              </dd>
+              {linkChange ? (
+                <dd className="mt-0.5 break-words">
+                  <span className={cn('mr-1 rounded px-1 py-0.5 font-medium', kindColor[linkChange])}>{t.kinds[linkChange]}</span>
+                  {linkChange === 'added' ? after : before}
+                </dd>
+              ) : (
+                <dd className="mt-0.5 break-words">
+                  {change.kind !== 'added' && before}
+                  {change.kind === 'modified' && <span className="px-1 text-[#6b6460]">→</span>}
+                  {change.kind !== 'removed' && after}
+                </dd>
+              )}
             </div>
           );
         })}

@@ -19,6 +19,7 @@ import { downloadCsv } from '@/utils/csv';
 import { localDateKey } from '@/utils/measurePlanning';
 import { calcRiskLevel, type RiskAssessmentTarget, type RiskEdit, type RiskMeasureDraft } from '@/utils/riskAssessment';
 import { isRiskReviewDue, readRiskPlanning, riskAcceptanceState, riskPlanningDate } from '@/utils/riskPlanning';
+import { riskTreatmentLinkLabel } from '@/utils/riskTreatment';
 import {
   assessmentRowKey as rowKey, assessmentTableViews, defaultAssessmentFilters, riskAssessmentRows,
   type AssessmentRow as Row, type AssessmentTableView as TableView,
@@ -96,9 +97,7 @@ export function RiskAssessmentView({
   const focusKey = selectedRiskKey ?? requestedKey;
   const linkedKey = focusKey && risksByKey.has(focusKey) ? focusKey : null;
   const measuresByKey = new Map(summary.measures.map((measure) => [rowKey(measure), measure]));
-  const assetsByKey = new Map(summary.assets.map((asset) => [rowKey(asset), asset]));
   const assetsByComponent = groupByKey(summary.assets, ({ componentId }) => componentId);
-  const measuresByRisk = groupByKey(summary.measures, ({ componentId, riskId }) => rowKey({ componentId, id: riskId ?? '' }));
   const risksByAsset = groupByKey(summary.risks.flatMap((risk) =>
     [...new Set(risk.assetIds)].map((id) => ({ assetKey: rowKey({ componentId: risk.componentId, id }), risk }))), ({ assetKey }) => assetKey);
   const testsByComponent = new Map(summary.components.map((component) => [component.id, component.data.securityTests ?? []]));
@@ -151,9 +150,8 @@ export function RiskAssessmentView({
       const { ownerUserId, acceptanceExpiresOn, reviewDueOn } = readRiskPlanning(risk);
       const owner = risk.owner || ownerUserId;
       const reviewDue = isRiskReviewDue(risk, today);
-      const assetNames = (risk.assetIds ?? []).map((id) =>
-        assetsByKey.get(rowKey({ componentId: risk.componentId, id }))?.name ?? t.treatment.missingAsset);
-      const measureNames = measuresByRisk.get(rowKey(risk))?.map(({ title }) => title) ?? [];
+      const assetNames = risk.treatment.assets.map((link) => riskTreatmentLinkLabel(link, t.treatment.missingAsset));
+      const measureNames = risk.treatment.measures.map(({ id, label }) => label ?? id);
       const treatment = [
         assetNames.length > 0 && `${t.views.assets} · ${assetNames.join(', ')}`,
         measureNames.length > 0 && `${t.views.measures} · ${measureNames.join(', ')}`,

@@ -11,6 +11,8 @@ import { generateStatementOfApplicability } from '@/data/tr03183h';
 import { BRAND, MM, PAGE_WIDTH, WHITE, dataTable, downloadPdf, note, pdfDocument, section, type Cell } from './pdf';
 import { calcRiskLevel } from './riskAssessment';
 import { riskAcceptanceState } from './riskPlanning';
+import { riskTreatmentLinkLabel } from './riskTreatment';
+import { riskAssessmentEnglish } from '@/i18n/riskAssessment';
 import { verificationEnglish } from '@/i18n/verification';
 import { securityRequirementsEnglish } from '@/i18n/securityRequirements';
 import { requirementCode, risksByRequirement, type ProductSecurityRequirement } from './productSecurityRequirements';
@@ -138,6 +140,22 @@ export async function exportPdf(
           { fontSize: 7.5 },
         ),
   ];
+
+  const linkedRisksForReport = summary.risks.filter(({ treatment }) => treatment.assets.length || treatment.measures.length);
+  if (linkedRisksForReport.length > 0) {
+    risks.push(
+      { text: riskAssessmentEnglish.treatment.links, fontSize: 10, bold: true, margin: [0, 12, 0, 4] },
+      dataTable(
+        ['Component', 'Linked Threat', riskAssessmentEnglish.views.assets, riskAssessmentEnglish.views.measures],
+        linkedRisksForReport.map(({ id, componentLabel, threatName, treatment }) => [
+          componentLabel, threatName ?? id,
+          ...(['assets', 'measures'] as const).map((kind) =>
+            treatment[kind].map((link) => riskTreatmentLinkLabel(link, riskAssessmentEnglish.treatment.missingAsset)).join('\n') || '—'),
+        ]),
+        { fontSize: 7.5, allowRowBreaks: true },
+      ),
+    );
+  }
 
   const assessedResidualRisks = summary.risks.flatMap((risk) => risk.residualRisk
     ? [{ risk, assessment: risk.residualRisk }]

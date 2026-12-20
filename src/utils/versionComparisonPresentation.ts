@@ -2,7 +2,7 @@ import type { useVerificationT } from '@/i18n/verification';
 import type { VersionComparisonT } from '@/i18n/versionComparison';
 import type { SecurityTestStatus } from '@/types';
 import type { VerificationStatus } from './measureVerification';
-import { changeCategories, changeKinds, type ChangeCategory, type ChangeKind, type VersionChange, type VersionComparison } from './projectVersionDiff';
+import { changeCategories, changeKinds, riskTreatmentField, type ChangeCategory, type ChangeKind, type VersionChange, type VersionComparison } from './projectVersionDiff';
 import { readRequirementImplementationStatus } from './productSecurityRequirements';
 import { requirementVerificationField } from './requirementVerification';
 
@@ -79,8 +79,11 @@ export function presentVersionField(
 ) {
   const testResult = category === 'tests' && field.name === 'status';
   const linkField = requirementVerificationField(field.name);
-  const label = testResult ? verification.details.result : t.fields[linkField ?? field.name as keyof typeof t.fields] ?? field.name;
+  const treatment = riskTreatmentField(field.name);
+  const label = testResult ? verification.details.result : t.fields[linkField ?? treatment ?? field.name as keyof typeof t.fields] ?? field.name;
   function display(value: string, linkStatus: typeof field.beforeLinkStatus) {
+    if (treatment === 'linkedAsset' && linkStatus === 'missing') return `${t.unavailableAsset} (${value})`;
+    if (treatment) return value || '—';
     if (linkField && linkStatus) {
       const status = linkField === 'linkedEvidence' ? t.unavailableEvidence : verification.testStatuses[linkStatus];
       return `${value} · ${status}`;

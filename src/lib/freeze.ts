@@ -42,7 +42,7 @@ export async function freezeActiveVersion(opts: {
     const complianceSnapshot = { ...compliance, ...(opts.releaseGate && { releaseGate: opts.releaseGate }) };
     const [frozen] = await tx.projectVersion.updateManyAndReturn({
       where: { id: active.id, status: 'active' },
-      data: { status: 'frozen', label, frozenAt: new Date(), frozenByName, complianceSnapshot: complianceSnapshot as object },
+      data: { status: 'frozen', label, frozenAt: new Date(), frozenByName },
       select: { securityRequirements: true },
     });
     if (!frozen) throw new ActiveVersionChanged();
@@ -60,10 +60,16 @@ export async function freezeActiveVersion(opts: {
     const frozenRequirements = availableIds.size === requirementFileIds.length ? undefined : requirements.map((entry) => ({
       ...entry, ...(entry.evidenceIds && { evidenceIds: entry.evidenceIds.filter((id) => availableIds.has(id)) }),
     }));
+    const { snapshots, riskDecisionEvidenceIds } = await readReleaseEvidence(tx, projectId, diagrams, fileIds);
     await tx.projectVersion.update({
-      where: { id: active.id }, data: { frozenCiTestRuns, securityRequirements: frozenRequirements },
+      where: { id: active.id },
+      data: {
+        frozenCiTestRuns, securityRequirements: frozenRequirements,
+        complianceSnapshot: {
+          ...complianceSnapshot, ...(riskDecisionEvidenceIds.length > 0 && { riskDecisionEvidenceIds }),
+        } as object,
+      },
     });
-    const snapshots = await readReleaseEvidence(tx, projectId, diagrams, fileIds);
     if (snapshots.length) {
       await tx.diagramVersion.createMany({
         data: snapshots.map((d) => ({

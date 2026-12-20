@@ -1,5 +1,6 @@
 import { Prisma } from '@/generated/prisma/client';
 import type { DiagramNode } from '@/types';
+import { collectRiskDecisionEvidence, readRiskDecisionEvidence } from '@/utils/riskDecisionEvidence';
 import type { ReleaseDiagrams } from './releaseDiagrams';
 
 type EvidenceScope = { id: string; projectId: string; diagramId: string; measureId: string };
@@ -16,6 +17,7 @@ export async function hasReleasedEvidence(
         ${versionId === undefined ? Prisma.empty : Prisma.sql`AND v.id = ${versionId}`}
         AND (
           v."securityRequirements" @> jsonb_build_array(jsonb_build_object('evidenceIds', jsonb_build_array(${id}::text)))
+          OR v."complianceSnapshot" @> jsonb_build_object('riskDecisionEvidenceIds', jsonb_build_array(${id}::text))
           OR EXISTS (
             SELECT 1 FROM diagram_versions d
             WHERE d."projectVersionId" = v.id AND d."diagramId" = ${diagramId}
@@ -29,28 +31,46 @@ export async function hasReleasedEvidence(
 }
 
 export async function readReleaseEvidence(
-  tx: Prisma.TransactionClient, projectId: string, diagrams: ReleaseDiagrams, fileIds: string[],
-): Promise<ReleaseDiagrams> {
-  if (!fileIds.length) return diagrams;
+  tx: Prisma.TransactionClient, projectId: string, diagrams: ReleaseDiagrams, measureFileIds: string[],
+) {
+  const decisionIds = new Set(collectRiskDecisionEvidence(diagrams).flatMap(({ evidence }) => [...evidence.residual, ...evidence.acceptance]));
+  const fileIds = [...new Set([...measureFileIds, ...decisionIds])];
+  if (!fileIds.length) return { snapshots: diagrams, riskDecisionEvidenceIds: [] };
   const records = await tx.measureEvidence.findMany({
-    where: { projectId, id: { in: fileIds }, removedAt: null },
+    where: { projectId, diagram: { projectId }, id: { in: fileIds }, removedAt: null },
     select: { id: true, name: true, diagramId: true, measureId: true },
   });
   const byId = new Map(records.map((record) => [record.id, record]));
-  return diagrams.map((diagram) => {
+  const snapshots = diagrams.map((diagram) => {
     if (!Array.isArray(diagram.nodes)) return diagram;
     const nodes = (diagram.nodes as DiagramNode[]).map((node) => {
-      if (!node.data?.measures?.some((measure) => measure.evidenceFiles?.length)) return node;
-      const measures = node.data.measures.map((measure) => {
+      const { data } = node;
+      const hasMeasureFiles = data?.measures?.some((measure) => measure.evidenceFiles?.length);
+      const hasDecisions = (node.type === 'hardware' || node.type === 'software') && data?.risks?.some((risk) => risk.decisionEvidence);
+      if (!hasMeasureFiles && !hasDecisions) return node;
+      const measures = hasMeasureFiles ? data.measures?.map((measure) => {
         if (!measure.evidenceFiles?.length) return measure;
         const evidenceFiles = [...new Set(measure.evidenceFiles.map(({ id }) => id))].flatMap((id) => {
           const record = byId.get(id);
           return record?.diagramId === diagram.id && record.measureId === measure.id ? [{ id, name: record.name }] : [];
         });
         return { ...measure, evidenceFiles };
-      });
-      return { ...node, data: { ...node.data, measures } };
+      }) : data.measures;
+      const risks = hasDecisions ? data.risks?.map((risk) => {
+        if (!risk.decisionEvidence) return risk;
+        const { residual, acceptance } = readRiskDecisionEvidence(risk);
+        return {
+          ...risk,
+          decisionEvidence: {
+            ...risk.decisionEvidence,
+            residual: residual.filter((id) => byId.has(id)),
+            acceptance: acceptance.filter((id) => byId.has(id)),
+          },
+        };
+      }) : data.risks;
+      return { ...node, data: { ...data, measures, risks } };
     });
     return { ...diagram, nodes };
   });
+  return { snapshots, riskDecisionEvidenceIds: [...decisionIds].filter((id) => byId.has(id)).sort() };
 }

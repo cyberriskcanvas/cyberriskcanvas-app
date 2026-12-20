@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DiagramNode, Measure, Risk } from '@/types';
+import { clearRiskAcceptance } from '../riskPlanning';
+import { readRiskDecisionEvidence } from '../riskDecisionEvidence';
 import {
   applyRiskEdit, calcRiskLevel, parseRiskEdit, parseRiskMeasureDraft, preserveRiskEdits, preserveScopedRisk, readRiskAssessmentTarget, riskAssessmentHref, riskEditValues,
 } from '../riskAssessment';
@@ -33,7 +35,7 @@ describe('parseRiskEdit', () => {
     expect(parseRiskEdit(edit)).toEqual({
       likelihood: 4, impact: 4, status: 'open', residualRisk: null, targetRisk: null,
       planning: { ownerUserId: null, acceptanceExpiresOn: null, reviewDueOn: null },
-      requirementIds: [], assetIds: [],
+      requirementIds: [], assetIds: [], decisionEvidence: { residual: [], acceptance: [] },
     });
   });
 
@@ -46,6 +48,10 @@ describe('parseRiskEdit', () => {
     expect(parseRiskEdit(edit)).not.toHaveProperty('assetIds');
     expect(parseRiskEdit({ ...edit, assetIds: ['second', 'first', 'second'] })?.assetIds).toEqual(['first', 'second']);
     expect(parseRiskEdit({ ...edit, assetIds: [''] })).toBeNull();
+    expect(parseRiskEdit(edit)).not.toHaveProperty('decisionEvidence');
+    expect(parseRiskEdit({ ...edit, decisionEvidence: { residual: ['z', 'a', 'z'], acceptance: [] } })?.decisionEvidence)
+      .toEqual({ residual: ['a', 'z'], acceptance: [] });
+    expect(parseRiskEdit({ ...edit, decisionEvidence: { residual: [], acceptance: [null] } })).toBeNull();
   });
 
   it('rejects invalid ratings, statuses, and a missing residual rationale', () => {
@@ -95,6 +101,25 @@ describe('applyRiskEdit', () => {
     const previous: Risk = { ...original, residualRisk: { likelihood: 1, impact: 3, rationale: 'Initial test', ...assessor } };
     const updated = applyRiskEdit(previous, { ...riskEditValues(previous), status: 'in-progress' }, { ...assessor, assessedAt: 'later' });
     expect(updated).toEqual({ ...previous, status: 'in-progress' });
+  });
+
+  it('secures the links to the current decisions through reassessment, revocation and stale canvas saves', () => {
+    const previous: Risk = { ...original, residualRisk: { likelihood: 1, impact: 3, rationale: 'Initial test', ...assessor } };
+    const linked = applyRiskEdit(previous, {
+      ...riskEditValues(previous), decisionEvidence: { residual: ['report'], acceptance: ['approval'] },
+    }, assessor);
+    expect(linked.residualRisk).toEqual(previous.residualRisk);
+    expect(linked.decisionEvidence).toEqual({ residual: ['report'], acceptance: ['approval'], revision: 1 });
+    expect(preserveScopedRisk(previous, linked).decisionEvidence).toEqual(linked.decisionEvidence);
+
+    const revoked = clearRiskAcceptance(linked);
+    expect(readRiskDecisionEvidence(revoked)).toEqual({ residual: ['report'], acceptance: [] });
+    expect(preserveScopedRisk(linked, revoked).acceptedBy).toBeUndefined();
+    expect(preserveScopedRisk(linked, revoked).decisionEvidence?.acceptance).toEqual([]);
+
+    const revised = applyRiskEdit(linked, { ...riskEditValues(linked), residualRisk: null }, assessor);
+    expect(revised.decisionEvidence).toEqual({ residual: [], acceptance: [], revision: 2 });
+    expect(preserveScopedRisk(linked, revised).residualRisk).toBeUndefined();
   });
 
   it('edits or removes the target independently of the actual assessments and acceptance', () => {

@@ -48,5 +48,10 @@ export function clearRiskAcceptance(risk: Risk): Risk {
   delete updated.acceptanceDate;
   delete updated.acceptanceReason;
   delete updated.acceptanceExpiresOn;
+  if (risk.decisionEvidence?.acceptance?.length) {
+    updated.decisionEvidence = {
+      ...risk.decisionEvidence, acceptance: [], revision: risk.decisionEvidence.revision + 1,
+    };
+  }
   return updated;
 }

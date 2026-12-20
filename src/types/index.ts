@@ -95,6 +95,7 @@ export interface Risk {
   acceptanceReason?: string;
   acceptedBy?: string;
   acceptanceDate?: string;
+  decisionEvidence?: { residual: string[]; acceptance: string[]; revision: number };
   /** True when acceptance was applied automatically by the product/zone protection profile. */
   acceptedByProfile?: boolean;
 }

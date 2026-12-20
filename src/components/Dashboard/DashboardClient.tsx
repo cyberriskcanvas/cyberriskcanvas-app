@@ -30,6 +30,7 @@ import { ProductMeasuresPanel } from '@/components/Dashboard/ProductMeasuresPane
 import { TraceabilityMatrix } from '@/components/Dashboard/TraceabilityMatrix';
 import { TraceabilityGaps } from '@/components/Dashboard/TraceabilityGaps';
 import { RiskTreatmentPanel } from '@/components/Dashboard/RiskTreatmentPanel';
+import { RiskDecisionEvidencePanel } from '@/components/Dashboard/RiskDecisionEvidencePanel';
 import { VersionComparisonPanel } from '@/components/Versioning/VersionComparisonPanel';
 import { useVersionComparisonT } from '@/i18n/versionComparison';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
@@ -320,6 +321,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
                 projectId={projectId} diagramId={diagramId} versionId={versionId} />
             </div>
             <RiskTreatmentPanel risks={summary.risks} diagramId={diagramId} versionId={versionId} />
+            <RiskDecisionEvidencePanel key={projectId} projectId={projectId} />
             <div className="xl:col-span-2"><TraceabilityMatrix rows={summary.traceabilityRows} projectId={projectId} /></div>
           </div>
         )}

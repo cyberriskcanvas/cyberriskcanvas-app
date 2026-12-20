@@ -8,6 +8,7 @@ import { linkableRequirements, requirementCode, type ProductSecurityRequirement 
 import { calcRiskLevel, maxRiskMeasureTitleLength, maxRiskRationaleLength, riskEditValues, riskRatings, riskStatuses, type RiskEdit, type RiskMeasureDraft } from '@/utils/riskAssessment';
 import { hasRiskAcceptance } from '@/utils/riskPlanning';
 import { ProjectAssigneeField } from './ProjectAssigneeField';
+import { RiskDecisionEvidenceFields } from './RiskDecisionEvidenceFields';
 
 const fieldClass = 'mt-1 w-full rounded-md border border-[#ded9cf] bg-white px-2 py-1.5 text-sm';
 
@@ -42,6 +43,8 @@ export function RiskAssessmentForm({ risk, projectId, requirements, assets, onSa
   const [saving, setSaving] = useState(false);
   const [newMeasure, setNewMeasure] = useState<RiskMeasureDraft | null>(null);
   const hasAcceptance = hasRiskAcceptance(risk);
+  const assessmentChanged = edit.likelihood !== expected.likelihood || edit.impact !== expected.impact ||
+    JSON.stringify(edit.residualRisk) !== JSON.stringify(expected.residualRisk);
   const dateFields = hasAcceptance ? (['acceptanceExpiresOn', 'reviewDueOn'] as const) : (['reviewDueOn'] as const);
   const scoreText = (likelihood: number, impact: number) => `${t.levels[calcRiskLevel(likelihood, impact)]} (${likelihood * impact})`;
   const canSave = newMeasure ? Boolean(newMeasure.title.trim()) : JSON.stringify(edit) !== JSON.stringify(expected);
@@ -155,6 +158,9 @@ export function RiskAssessmentForm({ risk, projectId, requirements, assets, onSa
           </label>
         ))}
       </fieldset>
+      <RiskDecisionEvidenceFields projectId={projectId}
+        enabled={{ residual: edit.residualRisk !== null, acceptance: hasAcceptance && !assessmentChanged }}
+        value={edit.decisionEvidence} onChange={(decisionEvidence) => setEdit({ ...edit, decisionEvidence })} disabled={saving} />
       <details className="rounded-md border border-[#ded9cf] bg-white px-3 py-2">
         <summary className="cursor-pointer text-sm font-semibold">{t.treatment.links}</summary>
         <fieldset disabled={saving} className="mt-3 space-y-2">

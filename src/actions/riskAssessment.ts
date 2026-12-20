@@ -6,10 +6,11 @@ import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeCompo
 import type { Measure, Risk } from '@/types';
 import { applyRiskEdit, parseRiskEdit, parseRiskMeasureDraft, riskEditValues } from '@/utils/riskAssessment';
 import { hasRiskAcceptance } from '@/utils/riskPlanning';
+import { readRiskDecisionEvidence } from '@/utils/riskDecisionEvidence';
 import { linkableRequirements, readSecurityRequirements } from '@/utils/productSecurityRequirements';
 
 type Result = { status: 'saved'; risk: Risk; measure?: Measure } | { status: 'conflict'; risk: Risk } |
-  { status: 'invalid' | 'invalid-assignee' | 'missing' | 'version-changed' | 'requirements-changed' | 'assets-changed' };
+  { status: 'invalid' | 'invalid-assignee' | 'missing' | 'version-changed' | 'requirements-changed' | 'assets-changed' | 'evidence-changed' };
 
 export async function saveRiskAssessment(input: ComponentEditTarget & {
   riskId: string;
@@ -42,9 +43,9 @@ export async function saveRiskAssessment(input: ComponentEditTarget & {
     // Older clients may omit fields that were added to the form later.
     const withCurrentFields = ({
       targetRisk = currentEdit.targetRisk, planning = currentEdit.planning, requirementIds = currentEdit.requirementIds,
-      assetIds = currentEdit.assetIds, ...values
+      assetIds = currentEdit.assetIds, decisionEvidence = currentEdit.decisionEvidence, ...values
     }: typeof edit) => ({
-      ...values, targetRisk, planning, requirementIds, assetIds,
+      ...values, targetRisk, planning, requirementIds, assetIds, decisionEvidence,
     });
     if (JSON.stringify(currentEdit) !== JSON.stringify(withCurrentFields(expected))) {
       return { result: { status: 'conflict', risk: current } };
@@ -73,6 +74,14 @@ export async function saveRiskAssessment(input: ComponentEditTarget & {
       assessedBy: user.name || user.email || user.id,
       assessedAt: new Date().toISOString(),
     }, owner);
+    const evidence = readRiskDecisionEvidence(risk);
+    const added = new Set([
+      ...evidence.residual.filter((id) => !currentEdit.decisionEvidence.residual.includes(id)),
+      ...evidence.acceptance.filter((id) => !currentEdit.decisionEvidence.acceptance.includes(id)),
+    ]);
+    if (added.size > 0 && await tx.measureEvidence.count({
+      where: { id: { in: [...added] }, projectId, diagram: { projectId }, removedAt: null },
+    }) !== added.size) return { result: { status: 'evidence-changed' } };
     const measure: Measure | undefined = draft ? {
       ...draft, status: 'open', riskId: risk.id, riskCreationRevision: (data.riskMeasureRevision ?? 0) + 1,
     } : undefined;

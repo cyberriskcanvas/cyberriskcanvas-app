@@ -1,6 +1,7 @@
 import type { DiagramNode, Measure, Risk, RiskLevel, Threat } from '@/types';
 import { clearRiskAcceptance, hasRiskAcceptance, parseRiskPlanning, readRiskPlanning, type RiskPlanning } from './riskPlanning';
 import { parseLinkedIds } from './measureVerification';
+import { parseRiskDecisionEvidence, readRiskDecisionEvidence, type RiskDecisionEvidence } from './riskDecisionEvidence';
 
 export const riskRatings = [1, 2, 3, 4, 5] as const;
 export const STRIDE_RISK_DEFAULTS: Record<Threat['stride'], Pick<Risk, 'likelihood' | 'impact'>> = {
@@ -38,8 +39,9 @@ export type RiskEdit = Pick<Risk, 'likelihood' | 'impact' | 'status'> & {
   planning: RiskPlanning;
   requirementIds: string[];
   assetIds: string[];
+  decisionEvidence: RiskDecisionEvidence;
 };
-type OptionalRiskFields = 'targetRisk' | 'planning' | 'requirementIds' | 'assetIds';
+type OptionalRiskFields = 'targetRisk' | 'planning' | 'requirementIds' | 'assetIds' | 'decisionEvidence';
 type RiskEditInput = Omit<RiskEdit, OptionalRiskFields> & Partial<Pick<RiskEdit, OptionalRiskFields>>;
 
 export function calcRiskLevel(likelihood: number, impact: number): RiskLevel {
@@ -65,7 +67,7 @@ function parseRating(value: unknown, requiresRationale: boolean): RatingEdit | n
 
 export function parseRiskEdit(value: unknown): RiskEditInput | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { likelihood, impact, status, residualRisk, targetRisk, planning, requirementIds, assetIds } = value as Record<string, unknown>;
+  const { likelihood, impact, status, residualRisk, targetRisk, planning, requirementIds, assetIds, decisionEvidence } = value as Record<string, unknown>;
   if (!isRating(likelihood) || !isRating(impact)) return null;
   if (status !== 'open' && status !== 'in-progress' && status !== 'mitigated') return null;
   const residual = parseRating(residualRisk, true);
@@ -73,17 +75,20 @@ export function parseRiskEdit(value: unknown): RiskEditInput | null {
   const plan = parseRiskPlanning(planning);
   const links = parseLinkedIds(requirementIds);
   const assets = parseLinkedIds(assetIds);
+  const evidence = parseRiskDecisionEvidence(decisionEvidence);
   if (residualRisk !== null && !residual) return null;
   if (targetRisk != null && !target) return null;
   if (planning !== undefined && !plan) return null;
   if (requirementIds !== undefined && !links) return null;
   if (assetIds !== undefined && !assets) return null;
+  if (decisionEvidence !== undefined && !evidence) return null;
   return {
     likelihood, impact, status, residualRisk: residual,
     ...(targetRisk !== undefined && { targetRisk: target }),
     ...(plan && { planning: plan }),
     ...(links && { requirementIds: links }),
     ...(assets && { assetIds: assets }),
+    ...(evidence && { decisionEvidence: evidence }),
   };
 }
 
@@ -100,6 +105,7 @@ export function riskEditValues(risk: Risk): RiskEdit {
     planning: readRiskPlanning(risk),
     requirementIds: parseLinkedIds(risk.securityRequirementIds ?? []) ?? [],
     assetIds: parseLinkedIds(risk.assetIds ?? []) ?? [],
+    decisionEvidence: readRiskDecisionEvidence(risk),
   };
 }
 
@@ -146,8 +152,17 @@ export function applyRiskEdit(
     updated.reviewDueOn = planning.reviewDueOn ?? undefined;
     updated.planningRevision = (risk.planningRevision ?? 0) + 1;
   }
-  // An acceptance applies to the assessment on which the decision was made.
-  return assessmentChanged ? clearRiskAcceptance(updated) : updated;
+  // An acceptance and its evidence apply to the assessment on which the decision was made.
+  const result = assessmentChanged ? clearRiskAcceptance(updated) : updated;
+  const decisionEvidence = {
+    residual: result.residualRisk ? edit.decisionEvidence.residual : [],
+    acceptance: hasRiskAcceptance(result) ? edit.decisionEvidence.acceptance : [],
+  };
+  if (JSON.stringify(previous.decisionEvidence) !== JSON.stringify(decisionEvidence) ||
+      (residualChanged && decisionEvidence.residual.length > 0)) {
+    result.decisionEvidence = { ...decisionEvidence, revision: (risk.decisionEvidence?.revision ?? 0) + 1 };
+  }
+  return result;
 }
 
 /** Canvas changes can arrive with an older copy of fields edited in the risk table. */
@@ -161,6 +176,10 @@ export function preserveScopedRisk(incoming: Risk, saved: Risk): Risk {
   }
   if ((incoming.assetLinksRevision ?? 0) < (saved.assetLinksRevision ?? 0)) {
     merged = { ...merged, assetIds: saved.assetIds, assetLinksRevision: saved.assetLinksRevision };
+  }
+  if ((incoming.decisionEvidence?.revision ?? 0) < (saved.decisionEvidence?.revision ?? 0)) {
+    const { residualRisk, acceptanceReason, acceptedBy, acceptanceDate, acceptedByProfile, decisionEvidence } = saved;
+    merged = { ...merged, residualRisk, acceptanceReason, acceptedBy, acceptanceDate, acceptedByProfile, decisionEvidence };
   }
   const incomingPlanning = incoming.planningRevision ?? 0;
   const savedPlanning = saved.planningRevision ?? 0;

@@ -84,6 +84,22 @@ const en = {
   recordResidual: 'Record residual risk',
   rationale: 'Justification',
   planning: 'Ownership and review',
+  decisionEvidence: {
+    title: 'Evidence for risk decisions',
+    residual: 'Residual assessment evidence',
+    acceptance: 'Acceptance evidence',
+    search: 'Search evidence files',
+    loading: 'Loading evidence…',
+    failed: 'Evidence could not be loaded.',
+    retry: 'Try again',
+    emptyCatalogue: 'There are no evidence files to link.',
+    noMatches: 'No evidence files match the search.',
+    unavailable: 'Evidence file unavailable',
+    version: 'Evidence version',
+    working: 'Working version',
+    noDecisions: 'There are no linked files for risk decisions in this version.',
+    versionUnavailable: 'The selected version is unavailable.',
+  },
   treatment: {
     links: 'Assets and measures',
     linkedRisks: 'Linked risks',
@@ -105,6 +121,7 @@ const en = {
   'invalid-assignee': 'Choose a current project member as the risk owner.',
   'requirements-changed': 'A selected requirement was archived or removed. Reload the diagram and update the links.',
   'assets-changed': 'A selected asset changed. Reload the diagram and update the links.',
+  'evidence-changed': 'A selected evidence file is unavailable. Reopen the assessment to update the links.',
   failed: 'The assessment could not be saved. Try again.',
 };
 
@@ -192,6 +209,22 @@ const de: typeof en = {
   recordResidual: 'Restrisiko bewerten',
   rationale: 'Begründung',
   planning: 'Verantwortung und Wiedervorlage',
+  decisionEvidence: {
+    title: 'Nachweise zu Risikoentscheidungen',
+    residual: 'Nachweise zur Restrisikobewertung',
+    acceptance: 'Nachweise zur Risikoakzeptanz',
+    search: 'Nachweisdateien durchsuchen',
+    loading: 'Nachweise werden geladen …',
+    failed: 'Die Nachweise konnten nicht geladen werden.',
+    retry: 'Erneut versuchen',
+    emptyCatalogue: 'Es gibt keine Nachweisdateien zum Verknüpfen.',
+    noMatches: 'Keine Nachweisdateien entsprechen der Suche.',
+    unavailable: 'Nachweisdatei nicht verfügbar',
+    version: 'Nachweise aus Version',
+    working: 'Arbeitsversion',
+    noDecisions: 'In dieser Version sind keine Nachweisdateien mit Risikoentscheidungen verknüpft.',
+    versionUnavailable: 'Die ausgewählte Version ist nicht verfügbar.',
+  },
   treatment: {
     links: 'Schutzobjekte und Maßnahmen',
     linkedRisks: 'Verknüpfte Risiken',
@@ -213,6 +246,7 @@ const de: typeof en = {
   'invalid-assignee': 'Wähle ein aktuelles Projektmitglied als Risikoeigentümer.',
   'requirements-changed': 'Eine ausgewählte Anforderung wurde archiviert oder entfernt. Lade das Diagramm neu und aktualisiere die Verknüpfungen.',
   'assets-changed': 'Ein ausgewähltes Schutzobjekt wurde geändert. Lade das Diagramm neu und aktualisiere die Zuordnungen.',
+  'evidence-changed': 'Eine ausgewählte Nachweisdatei ist nicht verfügbar. Öffne die Bewertung erneut, um die Zuordnungen anzupassen.',
   failed: 'Die Bewertung konnte nicht gespeichert werden. Versuche es erneut.',
 };
 

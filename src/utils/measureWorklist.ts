@@ -1,5 +1,5 @@
 import type { DiagramNode, Measure, SecurityTest } from '@/types';
-import { readMeasurePlanning, type MeasureWorkItem } from '@/utils/measurePlanning';
+import { isMeasureDeputyOn, readMeasurePlanning, type MeasureWorkItem } from '@/utils/measurePlanning';
 import { measureVerificationStatus, readLinkedVerificationTests } from '@/utils/measureVerification';
 import type { CiLatest } from '@/lib/ciTestStatus';
 
@@ -11,7 +11,7 @@ type MeasureEntry = {
   location: Pick<MeasureWorkItem, 'diagramId' | 'diagramName' | 'componentId' | 'componentLabel'>;
 };
 
-export function collectMeasureEntries(diagrams: MeasureDiagram[], ownerUserId?: string): MeasureEntry[] {
+export function collectMeasureEntries(diagrams: MeasureDiagram[], assigneeId?: string, coverageDay?: string): MeasureEntry[] {
   return diagrams.flatMap((diagram) => {
     const nodes = Array.isArray(diagram.nodes) ? diagram.nodes as DiagramNode[] : [];
     return nodes.flatMap((node) => {
@@ -21,7 +21,8 @@ export function collectMeasureEntries(diagrams: MeasureDiagram[], ownerUserId?: 
         componentId: node.id, componentLabel: node.data.label || node.id,
       };
       return (node.data.measures ?? [])
-        .filter((measure) => ownerUserId === undefined || measure.ownerUserId === ownerUserId)
+        .filter((measure) => assigneeId === undefined || measure.ownerUserId === assigneeId ||
+          (coverageDay !== undefined && measure.deputy?.userId === assigneeId && isMeasureDeputyOn(measure.deputy, coverageDay)))
         .map((measure) => ({ measure, tests: node.data.securityTests ?? [], location }));
     });
   });

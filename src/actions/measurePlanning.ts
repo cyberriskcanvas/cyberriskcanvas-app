@@ -12,7 +12,7 @@ import { readReleaseBasis, readReleaseGate } from '@/lib/releaseCompliance';
 import { collectMeasureEntries, hasLinkedCiTests, measureWorkItems } from '@/utils/measureWorklist';
 import { measureEvidenceFiles } from '@/utils/measureEvidence';
 import { compareMeasurePlans, measurePlanSnapshot, readMeasurePlanHistory, type MeasureHistoryCursor, type MeasureHistoryPage } from '@/utils/measureHistory';
-import { applyMeasurePlanning, isMyPendingMeasure, measurePlanningRevision, parseMeasurePlanning, readMeasurePlanning, type MeasurePlanningState, type PersonalMeasure } from '@/utils/measurePlanning';
+import { applyMeasurePlanning, isDateKey, isMyPendingMeasure, localDateKey, measurePlanningRevision, parseMeasurePlanning, readMeasurePlanning, sameMeasureDeputy, type MeasurePlanningState, type PersonalMeasure } from '@/utils/measurePlanning';
 import type { Prisma } from '@/generated/prisma/client';
 import { visibleProjectIds } from './projects';
 
@@ -141,8 +141,9 @@ export async function getMeasureReleaseBasis(projectId: string, versionId: strin
   };
 }
 
-export async function getMyMeasureWorklist(): Promise<PersonalMeasure[]> {
+export async function getMyMeasureWorklist(day?: string): Promise<PersonalMeasure[]> {
   const { user } = await requireSession();
+  const today = isDateKey(day) ? day : localDateKey(new Date());
   const visible = await visibleProjectIds(user.id);
   const projects = await prisma.project.findMany({
     where: {
@@ -150,22 +151,30 @@ export async function getMyMeasureWorklist(): Promise<PersonalMeasure[]> {
       versions: { some: { status: 'active' } },
     },
     select: {
-      id: true, name: true,
+      id: true, name: true, teamId: true,
       versions: { where: { status: 'active' }, orderBy: { number: 'desc' }, take: 1, select: { id: true, number: true } },
     },
   });
-  const diagrams = await readMeasureDiagrams(projects.map(({ id }) => id));
+  const [diagrams, memberships] = await Promise.all([
+    readMeasureDiagrams(projects.map(({ id }) => id)),
+    prisma.teamMember.findMany({
+      where: { userId: user.id, team: { type: { not: 'review' } } }, select: { teamId: true },
+    }),
+  ]);
   const diagramsByProject = Map.groupBy(diagrams, (diagram) => diagram.projectId);
-  const assignments = await Promise.all(projects.map(async ({ id, name, versions }) => {
+  const productTeams = new Set(memberships.map(({ teamId }) => teamId));
+  const assignments = await Promise.all(projects.map(async ({ id, name, teamId, versions }) => {
     const version = versions[0];
     if (!version) return { items: [], versionId: '' };
-    const entries = collectMeasureEntries(diagramsByProject.get(id) ?? [], user.id);
+    const coverageDay = teamId && productTeams.has(teamId) ? today : undefined;
+    const entries = collectMeasureEntries(diagramsByProject.get(id) ?? [], user.id, coverageDay);
     const awaitingVerification = entries.filter(({ measure }) => measure.status === 'mitigated' && !measure.riskAccepted);
     const ci = hasLinkedCiTests(awaitingVerification) ? await readCiTestRuns(id, version.id) : [];
-    const items = measureWorkItems(entries, ci).filter((item) => isMyPendingMeasure(item, user.id))
+    const items = measureWorkItems(entries, ci).filter((item) => isMyPendingMeasure(item, user.id, coverageDay))
       .map(({ plan, verification, verificationTests: _verificationTests, ...item }): PersonalMeasure => ({
         ...item, projectName: name, versionNumber: version.number,
         owner: plan.owner, dueDate: plan.dueDate, status: plan.status, verification,
+        ...(plan.deputy?.userId === user.id && { coveringFor: plan.owner }),
       }));
     return { items, versionId: version.id };
   }));
@@ -179,7 +188,7 @@ export async function getMyMeasureWorklist(): Promise<PersonalMeasure[]> {
 }
 
 type Result = { status: 'saved' | 'conflict'; plan: MeasurePlanningState } |
-  { status: 'invalid' | 'missing' | 'version-changed' | 'invalid-assignee' };
+  { status: 'invalid' | 'missing' | 'version-changed' | 'invalid-assignee' | 'invalid-deputy' };
 export async function saveMeasurePlanning(input: ComponentEditTarget & {
   measureId: string; expected: string; planning: unknown;
 }): Promise<Result> {
@@ -205,7 +214,16 @@ export async function saveMeasurePlanning(input: ComponentEditTarget & {
       if (!assignee && draft.ownerUserId !== plan.ownerUserId) return { result: { status: 'invalid-assignee' } };
       owner = assignee?.name ?? plan.owner;
     }
-    const measure = applyMeasurePlanning(current, { ...draft, owner });
+    const ownerChanged = draft.ownerUserId !== plan.ownerUserId;
+    let deputy = draft.deputy === undefined ? (ownerChanged ? null : plan.deputy ?? null) : draft.deputy;
+    if (deputy && (ownerChanged || !sameMeasureDeputy(deputy, plan.deputy))) {
+      const member = await tx.user.findFirst({
+        where: { ...assignableProjectMember(projectId), id: deputy.userId }, select: { name: true, email: true },
+      });
+      if (!member) return { result: { status: 'invalid-deputy' } };
+      deputy = { ...deputy, name: (member.name.trim() || member.email).slice(0, 200) };
+    }
+    const measure = applyMeasurePlanning(current, { ...draft, owner, deputy });
     const updated = readMeasurePlanning(measure);
     const before = measurePlanSnapshot(plan);
     const after = measurePlanSnapshot(updated);
@@ -219,7 +237,7 @@ export async function saveMeasurePlanning(input: ComponentEditTarget & {
           projectId, diagramId: input.diagramId, componentId: input.componentId, versionId: input.versionId,
           actorName: user.name ?? null, ...after,
           previousOwner: before.owner, previousOwnerUserId: before.ownerUserId,
-          previousDueDate: before.dueDate, previousStatus: before.status,
+          previousDueDate: before.dueDate, previousStatus: before.status, previousDeputy: before.deputy ?? null,
         },
       },
     });

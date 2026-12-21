@@ -45,12 +45,16 @@ export function MeasureHistoryDialog({ item, onClose }: { item: MeasureWorkItem;
 
   const locale = language === 'de' ? 'de-DE' : 'en-GB';
   const timestamp = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
-  const dueDate = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
+  const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
 
   function displayValue(change: MeasureHistoryChange, value: 'previous' | 'current') {
     if (change.field === 'owner') return change[value] ?? t.unassigned;
+    if (change.field === 'deputy') {
+      const deputy = change[value];
+      return deputy ? `${deputy.name} · ${dateFormat.formatRange(new Date(deputy.startsOn), new Date(deputy.endsOn))}` : t.coverage.none;
+    }
     if (change.field === 'status') return change[value] ? t.statuses[change[value]] : '—';
-    return change[value] ? dueDate.format(new Date(change[value])) : '—';
+    return change[value] ? dateFormat.format(new Date(change[value])) : '—';
   }
 
   return (
@@ -89,7 +93,7 @@ export function MeasureHistoryDialog({ item, onClose }: { item: MeasureWorkItem;
                         {' → '}
                       </>}
                       {displayValue(change, 'current')}
-                      {change.field === 'owner' && change.accountChanged && change.previous === change.current &&
+                      {'accountChanged' in change && change.accountChanged && displayValue(change, 'previous') === displayValue(change, 'current') &&
                         <span className="ml-1 text-xs text-[#6b6460]">({t.history.accountChanged})</span>}
                     </dd>
                   </div>

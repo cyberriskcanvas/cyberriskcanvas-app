@@ -28,13 +28,13 @@ export function MyMeasures() {
 
   useEffect(() => {
     let active = true;
-    getMyMeasureWorklist().then((result) => {
-      if (active) setItems(result);
+    getMyMeasureWorklist(day).then((result) => {
+      if (active) { setItems(result); setLoadError(false); }
     }).catch(() => {
       if (active) setLoadError(true);
     });
     return () => { active = false; };
-  }, [refresh]);
+  }, [day, refresh]);
 
   const rows = useMemo(() => (items ?? []).map((item) => ({
     item,
@@ -121,6 +121,9 @@ function MyMeasureList({ rows, loaded, loadError, onReload }: {
                   </Link>
                   {' · '}{item.diagramName}{' · '}{item.componentLabel}
                 </div>
+                {item.coveringFor !== undefined && <p className="mt-1 break-words text-xs font-medium text-indigo-800">
+                  {t.coverage.forOwner(item.coveringFor)}
+                </p>}
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 {item.dueDate && <time dateTime={item.dueDate} className={cn('text-[#6b6460]', category === 'overdue' && 'font-medium text-red-700')}>

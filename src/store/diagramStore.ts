@@ -135,6 +135,7 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
         if (node.id !== componentId || !node.data.measures) return node;
         const measures = node.data.measures.map((measure) => measure.id === measureId && (measure.planningRevision ?? 0) <= plan.revision ? {
           ...measure, owner: plan.owner || undefined, ownerUserId: plan.ownerUserId ?? undefined,
+          deputy: plan.deputy ?? undefined,
           dueDate: plan.dueDate ?? undefined, planningRevision: plan.revision,
           status: readMeasurePlanning(measure).riskAccepted === plan.riskAccepted ? plan.status : measure.status,
         } : measure);

@@ -45,6 +45,29 @@ describe('measure planning', () => {
     expect(filters({ ...workItem({ ownerUserId: 'me', status: 'mitigated' }), verification: 'verified' })).not.toContain('mine');
   });
 
+  it('accepts a calendar window for a distinct deputy of an account-based assignee', () => {
+    const planning = { owner: 'Alex', ownerUserId: 'owner', dueDate: null, status: 'open' };
+    const deputy = { userId: 'cover', name: 'Kim', startsOn: '2028-02-29', endsOn: '2028-02-29' };
+    expect(parseMeasurePlanning({ ...planning, deputy })).toMatchObject({ deputy });
+    expect(parseMeasurePlanning({ ...planning, deputy: { ...deputy, userId: 'owner' } })).toBeNull();
+    expect(parseMeasurePlanning({ ...planning, deputy: { ...deputy, endsOn: '2028-02-28' } })).toBeNull();
+    expect(parseMeasurePlanning({ ...planning, deputy: { ...deputy, startsOn: '2028-02-30' } })).toBeNull();
+    expect(parseMeasurePlanning({ ...planning, ownerUserId: null, deputy })).toBeNull();
+    expect(parseMeasurePlanning(planning)).not.toHaveProperty('deputy');
+  });
+
+  it('preserves a newer deputy through a stale canvas save and clears coverage on reassignment', () => {
+    const original: Measure = { ...simple, owner: 'Alex', ownerUserId: 'owner' };
+    const initial = readMeasurePlanning(original);
+    const deputy = { userId: 'cover', name: 'Kim', startsOn: '2028-02-29', endsOn: '2028-03-01' };
+    const saved = applyMeasurePlanning(original, { ...initial, deputy });
+    expect(preserveMeasurePlanning({ ...original, description: 'Canvas edit' }, saved)).toMatchObject({
+      description: 'Canvas edit', deputy, planningRevision: 1,
+    });
+    expect(applyMeasurePlanning(saved, { ...initial, status: 'in-progress' }).deputy).toEqual(deputy);
+    expect(applyMeasurePlanning(saved, { ...initial, ownerUserId: 'another-owner' }).deputy).toBeUndefined();
+  });
+
   it('preserves new planning on stale canvas autosaves without dropping measure content', () => {
     const saved = applyMeasurePlanning(simple, { owner: 'Alex', ownerUserId: 'team-member', dueDate: '2026-10-10', status: 'in-progress' });
     expect(measurePlanningRevision(readMeasurePlanning(saved))).not.toBe(measurePlanningRevision(readMeasurePlanning(simple)));

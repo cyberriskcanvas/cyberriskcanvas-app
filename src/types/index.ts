@@ -112,6 +112,8 @@ export interface CRAMapping {
   notes?: string;
 }
 
+export type MeasureDeputy = { userId: string; name: string; startsOn: string; endsOn: string };
+
 export interface Measure {
   id: string;
   title: string;
@@ -123,6 +125,7 @@ export interface Measure {
   cweId?: string;
   owner?: string;
   ownerUserId?: string;
+  deputy?: MeasureDeputy;
   /** Protects planning updates from canvas autosaves based on an older copy. */
   planningRevision?: number;
   dueDate?: string;

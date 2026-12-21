@@ -192,6 +192,7 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
       save(measures.map((m) => m.id === editingId ? {
         ...m, ...base, ...acceptance, status: newStatus,
         ownerUserId: m.owner?.trim() === base.owner ? m.ownerUserId : undefined,
+        deputy: m.owner?.trim() === base.owner ? m.deputy : undefined,
       } : m));
     } else {
       save([...measures, { id: crypto.randomUUID(), status: newStatus, ...base, ...acceptance }]);

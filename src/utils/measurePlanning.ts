@@ -1,4 +1,4 @@
-import type { Measure } from '@/types';
+import type { Measure, MeasureDeputy } from '@/types';
 import type { VerificationStatus, VerificationTest } from './measureVerification';
 
 export const measureStatuses = ['open', 'in-progress', 'mitigated', 'risk-accepted'] as const;
@@ -8,6 +8,7 @@ export type MeasureWorkFilter = (typeof measureWorkFilters)[number];
 export type MeasurePlanning = {
   owner: string;
   ownerUserId: string | null;
+  deputy?: MeasureDeputy | null;
   dueDate: string | null;
   status: Measure['status'];
 };
@@ -27,6 +28,7 @@ export type PersonalMeasure = Omit<MeasureWorkItem, 'plan' | 'verificationTests'
   projectName: string;
   versionNumber: number;
   owner: string;
+  coveringFor?: string;
   dueDate: MeasurePlanning['dueDate'];
   status: MeasurePlanning['status'];
 };
@@ -46,18 +48,41 @@ export function isDateKey(value: unknown): value is string {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+export function readMeasureDeputy(value: unknown): MeasureDeputy | null {
+  if (!value || typeof value !== 'object') return null;
+  const { userId, name, startsOn, endsOn } = value as Record<string, unknown>;
+  if (typeof userId !== 'string' || !userId.trim() || userId.length > 200 || userId.includes('\0') ||
+      typeof name !== 'string' || name.length > 200 ||
+      !isDateKey(startsOn) || !isDateKey(endsOn) || endsOn < startsOn) return null;
+  return { userId, name: name.trim(), startsOn, endsOn };
+}
+
+export function sameMeasureDeputy(first?: MeasureDeputy | null, second?: MeasureDeputy | null) {
+  if (!first || !second) return !first && !second;
+  return first.userId === second.userId && first.name === second.name &&
+    first.startsOn === second.startsOn && first.endsOn === second.endsOn;
+}
+
+export function isMeasureDeputyOn(deputy: MeasureDeputy | null | undefined, day: string) {
+  return !!deputy && deputy.startsOn <= day && day <= deputy.endsOn;
+}
+
 export function parseMeasurePlanning(value: unknown): MeasurePlanning | null {
   if (!value || typeof value !== 'object') return null;
-  const { owner, ownerUserId, dueDate, status } = value as Record<string, unknown>;
+  const { owner, ownerUserId, deputy, dueDate, status } = value as Record<string, unknown>;
   if (typeof owner !== 'string' || owner.length > 200 ||
       (ownerUserId !== null && (typeof ownerUserId !== 'string' || !ownerUserId || ownerUserId.length > 200)) ||
       (dueDate !== null && !isDateKey(dueDate)) || !isStatus(status)) return null;
-  return { owner: owner.trim(), ownerUserId, dueDate, status };
+  const coverage = readMeasureDeputy(deputy);
+  if (deputy != null && (!coverage || !ownerUserId || coverage.userId === ownerUserId)) return null;
+  return { owner: owner.trim(), ownerUserId, ...(deputy !== undefined && { deputy: coverage }), dueDate, status };
 }
 
 export function readMeasurePlanning(measure: Measure): MeasurePlanningState {
+  const deputy = readMeasureDeputy(measure.deputy);
   return {
     owner: measure.owner?.trim() ?? '', ownerUserId: measure.ownerUserId ?? null,
+    ...(measure.ownerUserId && deputy && measure.ownerUserId !== deputy.userId && { deputy }),
     dueDate: isDateKey(measure.dueDate) ? measure.dueDate : null,
     status: isStatus(measure.status) ? measure.status : 'open',
     revision: measure.planningRevision ?? 0,
@@ -66,7 +91,8 @@ export function readMeasurePlanning(measure: Measure): MeasurePlanningState {
 }
 
 export function measurePlanningRevision(plan: MeasurePlanningState): string {
-  return JSON.stringify([plan.revision, plan.owner, plan.ownerUserId, plan.dueDate, plan.status, plan.riskAccepted]);
+  return JSON.stringify([plan.revision, plan.owner, plan.ownerUserId, plan.dueDate, plan.status, plan.riskAccepted,
+    ...(plan.deputy ? [plan.deputy] : [])]);
 }
 
 export function applyMeasurePlanning(measure: Measure, planning: MeasurePlanning): Measure {
@@ -74,6 +100,8 @@ export function applyMeasurePlanning(measure: Measure, planning: MeasurePlanning
     ...measure,
     owner: planning.owner || undefined,
     ownerUserId: planning.ownerUserId ?? undefined,
+    deputy: (planning.deputy === undefined && planning.ownerUserId === (measure.ownerUserId ?? null)
+      ? measure.deputy : planning.deputy) ?? undefined,
     dueDate: planning.dueDate ?? undefined,
     status: planning.status,
     planningRevision: (measure.planningRevision ?? 0) + 1,
@@ -88,6 +116,7 @@ export function preserveMeasurePlanning(incoming: Measure, saved: Measure): Meas
     ? incoming.status : saved.status;
   return {
     ...incoming, status, owner: saved.owner, ownerUserId: saved.ownerUserId, dueDate: saved.dueDate,
+    deputy: saved.deputy,
     planningRevision: saved.planningRevision,
   };
 }
@@ -106,8 +135,10 @@ export function isOpenMeasure(plan: MeasurePlanningState) {
   return !plan.riskAccepted && (plan.status === 'open' || plan.status === 'in-progress');
 }
 
-export function isMyPendingMeasure({ plan, verification }: Pick<MeasureWorkItem, 'plan' | 'verification'>, userId: string) {
-  return plan.ownerUserId === userId && !plan.riskAccepted && (isOpenMeasure(plan) || verification !== 'verified');
+export function isMyPendingMeasure({ plan, verification }: Pick<MeasureWorkItem, 'plan' | 'verification'>, userId: string, coverageDay?: string) {
+  const assigned = plan.ownerUserId === userId ||
+    (coverageDay !== undefined && plan.deputy?.userId === userId && isMeasureDeputyOn(plan.deputy, coverageDay));
+  return assigned && !plan.riskAccepted && (isOpenMeasure(plan) || verification !== 'verified');
 }
 
 export function measureDueFilter(dueDate: string | null, today: string, upcoming: string): 'overdue' | 'dueSoon' | null {
@@ -142,10 +173,10 @@ export function measureWorklistHref({ diagramId, componentId, measureId }: Measu
   return `/diagram/${encodeURIComponent(dashboardDiagramId)}/dashboard?${query}`;
 }
 
-export function matchingWorkFilters(item: MeasureWorkItem, userId: string, today: string, upcoming: string): MeasureWorkFilter[] {
+export function matchingWorkFilters(item: MeasureWorkItem, userId: string, today: string, upcoming: string, canCover = false): MeasureWorkFilter[] {
   const filters: MeasureWorkFilter[] = ['all'];
   const { plan } = item;
-  if (isMyPendingMeasure(item, userId)) filters.push('mine');
+  if (isMyPendingMeasure(item, userId, canCover ? today : undefined)) filters.push('mine');
   if (isOpenMeasure(plan)) {
     if (!plan.owner && !plan.ownerUserId) filters.push('unassigned');
     const due = measureDueFilter(plan.dueDate, today, upcoming);

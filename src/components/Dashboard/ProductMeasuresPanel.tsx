@@ -27,6 +27,7 @@ import { MeasureVerificationSummary } from './MeasureVerificationSummary';
 import { MeasurePlanDialog } from './MeasurePlanDialog';
 import { MeasureBoard } from './MeasureBoard';
 import { MeasureDeadline } from './MeasureDeadline';
+import { MeasureAssignee } from './MeasureAssignee';
 import { isMeasureEscalated, measureDeadlineAttention, measureDeadlineWindow } from '@/utils/measureDeadlines';
 
 type WorklistResult = Awaited<ReturnType<typeof getProductMeasureWorklist>>;
@@ -112,7 +113,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
   const dateFormat = new Intl.DateTimeFormat(language === 'de' ? 'de-DE' : 'en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
   const counts = { all: 0, mine: 0, overdue: 0, dueSoon: 0, verification: 0, unassigned: 0, escalated: 0 };
   const entries = useMemo(() => (worklist?.items ?? []).map((item) => {
-    const filters = matchingWorkFilters(item, worklist?.userId ?? '', deadlineWindow.today, deadlineWindow.upcoming);
+    const filters = matchingWorkFilters(item, worklist?.userId ?? '', deadlineWindow.today, deadlineWindow.upcoming, worklist?.canEdit);
     const attention = frozen ? null : measureDeadlineAttention(
       { status: measurePlanStatus(item.plan), dueDate: item.plan.dueDate }, deadlineWindow, filters.includes('unassigned'),
     );
@@ -130,7 +131,8 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
   const search = query.trim().toLocaleLowerCase();
   const filtered = entries.filter(({ item, filters }) => filters.includes(currentFilter) &&
     (!status || measurePlanStatus(item.plan) === status) &&
-    [item.title, item.diagramName, item.componentLabel, item.plan.owner].some((value) => value.toLocaleLowerCase().includes(search)));
+    [item.title, item.diagramName, item.componentLabel, item.plan.owner, item.plan.deputy?.name ?? '']
+      .some((value) => value.toLocaleLowerCase().includes(search)));
   const linkedKey = target ? rowKey(target) : null;
   useEffect(() => {
     if (!requestedComment) { openedMention.current = undefined; return; }
@@ -341,7 +343,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
                       className={cn('hover:bg-[#faf9f7]', linked && 'bg-indigo-50 hover:bg-indigo-50')}>
                       <th scope="row" className="px-3 py-2.5 font-medium">{item.title}</th>
                       <td className="px-3 py-2.5">{item.componentLabel}<span className="block text-xs text-[#6b6460]">{item.diagramName}</span></td>
-                      <td className="px-3 py-2.5">{item.plan.owner || t.unassigned}</td>
+                      <td className="px-3 py-2.5"><MeasureAssignee plan={item.plan} dateFormat={dateFormat} /></td>
                       <td className="min-w-32 px-3 py-2.5">
                         <MeasureDeadline dueDate={item.plan.dueDate} attention={attention} archivedOverdue={archivedOverdue} dateFormat={dateFormat} />
                       </td>

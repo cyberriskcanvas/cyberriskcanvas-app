@@ -9,6 +9,7 @@ import type { MeasureEvidenceFile } from '@/utils/measureEvidence';
 import { measureCanvasHref, measurePlanStatus, measureStatuses, measureTargetKey, type MeasureWorkFilter, type MeasureWorkItem } from '@/utils/measurePlanning';
 import { MeasureVerificationSummary } from './MeasureVerificationSummary';
 import { MeasureDeadline } from './MeasureDeadline';
+import { MeasureAssignee } from './MeasureAssignee';
 import type { MeasureAttention } from '@/utils/measureDeadlines';
 
 type BoardItem = MeasureWorkItem & { evidenceFiles: MeasureEvidenceFile[] };
@@ -71,7 +72,7 @@ export function MeasureBoard({ entries, linkedKey, canEdit, frozen, showOverdue,
                         <p className="text-xs text-[#6b6460]">{item.diagramName} · {item.componentLabel}</p>
                       </div>
                       <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-[#6b6460]">
-                        <span>{item.plan.owner || t.unassigned}</span>
+                        <MeasureAssignee plan={item.plan} dateFormat={dateFormat} />
                         {item.plan.dueDate && <MeasureDeadline dueDate={item.plan.dueDate} attention={attention}
                           archivedOverdue={archivedOverdue} dateFormat={dateFormat} />}
                       </div>

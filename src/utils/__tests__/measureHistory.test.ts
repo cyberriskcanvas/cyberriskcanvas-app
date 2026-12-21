@@ -34,6 +34,18 @@ describe('measure planning history', () => {
     });
   });
 
+  it('records deputy account and coverage changes independently of the assignee', () => {
+    const previousDeputy = { userId: 'first', name: 'Kim', startsOn: '2027-01-19', endsOn: '2027-01-20' };
+    const deputy = { ...previousDeputy, userId: 'second', endsOn: '2027-01-23' };
+    const record = { previousOwner: 'Alex', owner: 'Alex', previousStatus: 'open', status: 'open', previousDeputy, deputy };
+    expect(readMeasurePlanHistory(record).changes).toEqual([
+      { field: 'deputy', previous: previousDeputy, current: deputy, accountChanged: true },
+    ]);
+    expect(readMeasurePlanHistory({ ...record, deputy: null }).changes).toEqual([
+      { field: 'deputy', previous: previousDeputy, current: null, accountChanged: false },
+    ]);
+  });
+
   it('shows legacy stored values without inferring prior values or unrecorded assignees', () => {
     const legacy = { dueDate: null, ownerUserId: null, status: 'mitigated' };
     expect(readMeasurePlanHistory(legacy)).toEqual({

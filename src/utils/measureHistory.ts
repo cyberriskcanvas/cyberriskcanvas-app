@@ -1,9 +1,11 @@
-import { isDateKey, measurePlanStatus, measureStatuses, type MeasurePlanning, type MeasurePlanningState } from './measurePlanning';
+import type { MeasureDeputy } from '@/types';
+import { isDateKey, measurePlanStatus, measureStatuses, readMeasureDeputy, sameMeasureDeputy, type MeasurePlanning, type MeasurePlanningState } from './measurePlanning';
 
 type PlanStatus = MeasurePlanning['status'];
-type Change<T extends string> = { previous?: T | null; current: T | null };
+type Change<T> = { previous?: T | null; current: T | null };
 export type MeasureHistoryChange =
   | ({ field: 'owner'; accountChanged?: boolean } & Change<string>)
+  | ({ field: 'deputy'; accountChanged?: boolean } & Change<MeasureDeputy>)
   | ({ field: 'dueDate' } & Change<string>)
   | ({ field: 'status' } & Change<PlanStatus>);
 
@@ -20,6 +22,7 @@ export function measurePlanSnapshot(plan: MeasurePlanningState): MeasurePlanning
   return {
     owner: plan.owner,
     ownerUserId: plan.ownerUserId,
+    ...(plan.deputy && { deputy: plan.deputy }),
     dueDate: plan.dueDate,
     status: measurePlanStatus(plan),
   };
@@ -30,6 +33,10 @@ export function compareMeasurePlans(previous: MeasurePlanning, current: MeasureP
   const accountChanged = previous.ownerUserId !== current.ownerUserId;
   if (previous.owner !== current.owner || accountChanged) {
     changes.push({ field: 'owner', previous: previous.owner || null, current: current.owner || null, accountChanged });
+  }
+  if (!sameMeasureDeputy(previous.deputy, current.deputy)) {
+    changes.push({ field: 'deputy', previous: previous.deputy ?? null, current: current.deputy ?? null,
+      accountChanged: !!previous.deputy && !!current.deputy && previous.deputy.userId !== current.deputy.userId });
   }
   if (previous.dueDate !== current.dueDate) changes.push({ field: 'dueDate', previous: previous.dueDate, current: current.dueDate });
   if (previous.status !== current.status) changes.push({ field: 'status', previous: previous.status, current: current.status });
@@ -48,11 +55,13 @@ export function readMeasurePlanHistory(details: Record<string, unknown>, legacyO
     const changes = compareMeasurePlans({
       owner: details.previousOwner,
       ownerUserId: typeof details.previousOwnerUserId === 'string' ? details.previousOwnerUserId : null,
+      deputy: readMeasureDeputy(details.previousDeputy),
       dueDate: isDateKey(details.previousDueDate) ? details.previousDueDate : null,
       status: previousStatus,
     }, {
       owner: details.owner,
       ownerUserId: typeof details.ownerUserId === 'string' ? details.ownerUserId : null,
+      deputy: readMeasureDeputy(details.deputy),
       dueDate: currentDate,
       status: currentStatus,
     });

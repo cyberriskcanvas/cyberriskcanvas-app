@@ -48,6 +48,26 @@ describe('measure worklists', () => {
     expect(measureWorkItems(entries, []).map(({ measureId }) => measureId)).toEqual(['measure', 'measure']);
   });
 
+  it('includes deputies on both boundary days with unfinished implementation or verification', () => {
+    const deputy = { userId: 'cover', name: 'Alex', startsOn: '2027-03-10', endsOn: '2027-03-12' };
+    const diagrams = [diagram('first', [
+      { ...measure, title: 'Awaiting CI', deputy, securityTestIds: ['sast'] },
+      { ...measure, title: 'Verified', deputy, securityTestIds: ['review'] },
+      { ...measure, title: 'Accepted', deputy, riskAccepted: true },
+      { ...measure, title: 'Open', deputy, status: 'open' },
+    ])];
+    function pending(userId: string, day?: string) {
+      const entries = collectMeasureEntries(diagrams, userId, day);
+      return measureWorkItems(entries, []).filter((item) => isMyPendingMeasure(item, userId, day)).map(({ title }) => title);
+    }
+    expect(pending('cover', '2027-03-09')).toEqual([]);
+    expect(pending('cover', '2027-03-10')).toEqual(['Awaiting CI', 'Open']);
+    expect(pending('cover', '2027-03-12')).toEqual(['Awaiting CI', 'Open']);
+    expect(pending('cover', '2027-03-13')).toEqual([]);
+    expect(pending('cover')).toEqual([]);
+    expect(pending('alex')).toEqual(['Awaiting CI', 'Open']);
+  });
+
   it('keeps implementation and outstanding verification work and uses only linked CI tests', () => {
     const entries = collectMeasureEntries([diagram('first', [
       { ...measure, title: 'Pipeline', securityTestIds: ['sast'] },

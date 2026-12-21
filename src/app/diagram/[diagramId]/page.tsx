@@ -58,7 +58,7 @@ export default async function DiagramEditorPage({ params, searchParams }: Props)
       initialRequirements={readSecurityRequirements(activeVersion?.securityRequirements)}
       initialComponentId={initialComponentId}
       initialConnectionId={initialConnectionId}
-      initialComponentTab={search.view === 'measures' ? 'measures' : 'overview'}
+      initialComponentTab={search.view === 'measures' || search.view === 'iec62443' ? search.view : 'overview'}
       initialMeasureId={initialMeasureId}
       initialProjectTab={initialProjectTab}
       riskAssessmentTarget={initialProjectTab === 'assessment'

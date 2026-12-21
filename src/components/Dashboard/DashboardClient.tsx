@@ -26,6 +26,7 @@ import { SummaryCards } from '@/components/Dashboard/SummaryCards';
 import { RiskHeatmap } from '@/components/Dashboard/RiskHeatmap';
 import { ThreatsBreakdown } from '@/components/Dashboard/ThreatsBreakdown';
 import { ComplianceOverview } from '@/components/Dashboard/ComplianceOverview';
+import { IecZoneGaps } from '@/components/Dashboard/IecZoneGaps';
 import { ProductMeasuresPanel } from '@/components/Dashboard/ProductMeasuresPanel';
 import { TraceabilityMatrix } from '@/components/Dashboard/TraceabilityMatrix';
 import { TraceabilityGaps } from '@/components/Dashboard/TraceabilityGaps';
@@ -341,6 +342,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
           <div className="grid gap-6 xl:grid-cols-2">
             {iec62443 && <ComplianceOverview compliance={summary.compliance} />}
             <CRAReadinessPanel summary={summary} isLocked={lockState.isLocked} />
+            {iec62443 && <div className="xl:col-span-2"><IecZoneGaps key={diagramId} diagramId={diagramId} nodes={nodes} ciLatest={ciLatest} /></div>}
             {iec62443 && <div className="xl:col-span-2"><MultiStandardMatrix summary={summary} /></div>}
           </div>
         )}

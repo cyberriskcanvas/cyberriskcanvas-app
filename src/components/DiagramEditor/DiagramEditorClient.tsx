@@ -69,7 +69,7 @@ interface Props {
   initialRequirements: ProductSecurityRequirement[];
   initialComponentId: string | null;
   initialConnectionId: string | null;
-  initialComponentTab: 'overview' | 'measures';
+  initialComponentTab: 'overview' | 'measures' | 'iec62443';
   initialMeasureId: string | null;
   initialProjectTab: 'assessment' | 'operations' | null;
   riskAssessmentTarget: RiskAssessmentTarget | null;

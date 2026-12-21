@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Measure } from '@/types';
 import {
-  addCalendarDays, applyMeasurePlanning, matchingWorkFilters, measureCanvasHref, measurePlanningRevision,
+  addCalendarDays, applyMeasurePlanning, matchingWorkFilters, measureCanvasHref, measurePlanningRevision, measurePlanStatus,
   measureTargetKey, measureWorklistHref, parseMeasurePlanning, preserveMeasurePlanning, readMeasurePlanning,
   readMeasureTarget, type MeasureWorkItem,
 } from '../measurePlanning';
@@ -14,6 +14,11 @@ const workItem = (overrides: Partial<Measure> = {}): MeasureWorkItem => ({
 });
 
 describe('measure planning', () => {
+  it('displays older accepted measures in the accepted status even with an open stored status', () => {
+    expect(measurePlanStatus(workItem({ status: 'open', riskAccepted: true }).plan)).toBe('risk-accepted');
+    expect(measurePlanStatus(workItem({ status: 'risk-accepted' }).plan)).toBe('risk-accepted');
+    expect(measurePlanStatus(workItem({ status: 'mitigated' }).plan)).toBe('mitigated');
+  });
   it('accepts calendar dates and rejects impossible dates', () => {
     const base = { owner: '', ownerUserId: null, status: 'open' };
     expect(parseMeasurePlanning({ ...base, dueDate: '2028-02-29' })).toMatchObject({ dueDate: '2028-02-29' });

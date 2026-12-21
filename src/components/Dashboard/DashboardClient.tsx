@@ -98,6 +98,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
     searchParams.get('measureDiagram') ?? diagramId, searchParams.get('component'), searchParams.get('measure'),
   );
   const measureVersionId = searchParams.get('version') ?? '';
+  const measureBoard = searchParams.get('measureView') === 'board';
 
   const setTab = useCallback((id: TabId) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -109,6 +110,13 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
     const params = new URLSearchParams(searchParams.toString());
     if (id) params.set('version', id);
     else params.delete('version');
+    router.replace(`?${params.toString()}`, { scroll: false });
+  };
+
+  const setMeasureView = (board: boolean) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (board) params.set('measureView', 'board');
+    else params.delete('measureView');
     router.replace(`?${params.toString()}`, { scroll: false });
   };
 
@@ -344,7 +352,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
         {validTab === 'measures' && (
           <ProductMeasuresPanel key={JSON.stringify([projectId, measureFilter, measureTarget && measureTargetKey(measureTarget)])}
             projectId={projectId} projectName={diagramName} initialFilter={measureFilter} target={measureTarget}
-            versionId={measureVersionId} onVersionChange={setMeasureVersion} />
+            versionId={measureVersionId} onVersionChange={setMeasureVersion} board={measureBoard} onViewChange={setMeasureView} />
         )}
 
         {validTab === 'compare' && <VersionComparisonPanel key={projectId}

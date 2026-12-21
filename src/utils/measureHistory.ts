@@ -1,4 +1,4 @@
-import { isDateKey, measureStatuses, type MeasurePlanning, type MeasurePlanningState } from './measurePlanning';
+import { isDateKey, measurePlanStatus, measureStatuses, type MeasurePlanning, type MeasurePlanningState } from './measurePlanning';
 
 type PlanStatus = MeasurePlanning['status'];
 type Change<T extends string> = { previous?: T | null; current: T | null };
@@ -21,7 +21,7 @@ export function measurePlanSnapshot(plan: MeasurePlanningState): MeasurePlanning
     owner: plan.owner,
     ownerUserId: plan.ownerUserId,
     dueDate: plan.dueDate,
-    status: plan.riskAccepted ? 'risk-accepted' : plan.status,
+    status: measurePlanStatus(plan),
   };
 }
 

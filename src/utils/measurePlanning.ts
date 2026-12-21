@@ -32,6 +32,10 @@ export type PersonalMeasure = Omit<MeasureWorkItem, 'plan' | 'verificationTests'
 };
 export type MeasureTarget = Pick<MeasureWorkItem, 'diagramId' | 'componentId' | 'measureId'>;
 
+export function measurePlanStatus(plan: Pick<MeasurePlanningState, 'riskAccepted' | 'status'>) {
+  return plan.riskAccepted ? 'risk-accepted' : plan.status;
+}
+
 function isStatus(value: unknown): value is Measure['status'] {
   return measureStatuses.some((status) => value === status);
 }

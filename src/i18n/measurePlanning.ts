@@ -34,6 +34,12 @@ const en = {
   linkedMissing: 'The linked measure is no longer available here.',
   linkedFiltered: 'The linked measure is outside the current filters.',
   evidenceRemoveFailed: 'The evidence file could not be removed. Try again.',
+  views: { label: 'Measure view', list: 'List', board: 'Kanban' },
+  board: {
+    empty: 'No matching measures',
+    move: 'Move to…',
+    moveLabel: (title: string) => `Move ${title} to another status`,
+  },
   archive: {
     version: 'Product version',
     working: (number?: number) => number === undefined ? 'Working version' : `Working version (v${number})`,
@@ -146,6 +152,12 @@ const de: typeof en = {
   linkedMissing: 'Die verlinkte Maßnahme ist hier nicht mehr verfügbar.',
   linkedFiltered: 'Die verlinkte Maßnahme liegt außerhalb der aktuellen Filter.',
   evidenceRemoveFailed: 'Die Nachweisdatei konnte nicht entfernt werden. Versuche es erneut.',
+  views: { label: 'Maßnahmenansicht', list: 'Liste', board: 'Kanban' },
+  board: {
+    empty: 'Keine passenden Maßnahmen',
+    move: 'Verschieben nach …',
+    moveLabel: (title) => `Status ändern für ${title}`,
+  },
   archive: {
     version: 'Produktversion',
     working: (number) => number === undefined ? 'Arbeitsversion' : `Arbeitsversion (v${number})`,

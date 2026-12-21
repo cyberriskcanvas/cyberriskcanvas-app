@@ -2,12 +2,12 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, History, ListChecks, Paperclip, Pencil, RefreshCw, Search } from 'lucide-react';
+import { ArrowUpRight, History, Pencil, RefreshCw, Search } from 'lucide-react';
 import { getProductMeasureWorklist, saveMeasurePlanning } from '@/actions/measurePlanning';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useVerificationT } from '@/i18n/verification';
 import {
-  addCalendarDays, localDateKey, matchingWorkFilters, measureCanvasHref, measureStatuses, measureTargetKey, measureWorkFilters,
+  addCalendarDays, localDateKey, matchingWorkFilters, measureCanvasHref, measurePlanningRevision, measurePlanStatus, measureStatuses, measureTargetKey, measureWorkFilters,
   type MeasurePlanning, type MeasurePlanningState, type MeasureTarget, type MeasureWorkFilter, type MeasureWorkItem,
 } from '@/utils/measurePlanning';
 import { cn } from '@/utils/cn';
@@ -20,6 +20,9 @@ import { MeasureHistoryDialog } from './MeasureHistoryDialog';
 import { MeasureReleaseBundleButton } from './MeasureReleaseBundleButton';
 import { MeasureReleasePdfButton } from './MeasureReleasePdfButton';
 import { MeasureVerificationDialog } from './MeasureVerificationDialog';
+import { MeasureVerificationSummary } from './MeasureVerificationSummary';
+import { MeasurePlanDialog } from './MeasurePlanDialog';
+import { MeasureBoard } from './MeasureBoard';
 
 type WorklistResult = Awaited<ReturnType<typeof getProductMeasureWorklist>>;
 type ProductMeasure = NonNullable<WorklistResult['list']>['items'][number];
@@ -37,13 +40,15 @@ function updatePlan(item: ProductMeasure, plan: MeasurePlanningState): ProductMe
   return { ...item, plan, verification };
 }
 
-export function ProductMeasuresPanel({ projectId, projectName, initialFilter, target, versionId, onVersionChange }: {
+export function ProductMeasuresPanel({ projectId, projectName, initialFilter, target, versionId, onVersionChange, board, onViewChange }: {
   projectId: string;
   projectName: string;
   initialFilter: MeasureWorkFilter;
   target: MeasureTarget | null;
   versionId: string;
   onVersionChange: (id: string) => void;
+  board: boolean;
+  onViewChange: (board: boolean) => void;
 }) {
   const { t, language } = useMeasurePlanningT();
   const vt = useVerificationT();
@@ -56,12 +61,15 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
   const [filter, setFilter] = useState(initialFilter);
   const [status, setStatus] = useState<MeasurePlanning['status'] | ''>('');
   const [editing, setEditing] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savePending = useRef(false);
   const [historyItem, setHistoryItem] = useState<MeasureWorkItem | null>(null);
   const [verificationItem, setVerificationItem] = useState<ProductMeasure | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const [page, setPage] = useState<number | null>(null);
   const linkedRow = useRef<HTMLTableRowElement>(null);
   const didFocus = useRef(false);
+  const busy = editing !== null || saving;
 
   useEffect(() => {
     let ignore = false;
@@ -103,7 +111,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
   const currentFilter = filters.includes(filter) ? filter : 'all';
   const search = query.trim().toLocaleLowerCase();
   const filtered = entries.filter(({ item, filters }) => filters.includes(currentFilter) &&
-    (!status || (item.plan.riskAccepted ? 'risk-accepted' : item.plan.status) === status) &&
+    (!status || measurePlanStatus(item.plan) === status) &&
     [item.title, item.diagramName, item.componentLabel, item.plan.owner].some((value) => value.toLocaleLowerCase().includes(search)));
   const linkedKey = target ? rowKey(target) : null;
   const linkedIndex = linkedKey ? filtered.findIndex(({ item }) => rowKey(item) === linkedKey) : -1;
@@ -111,6 +119,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
   const shownPage = Math.min(page ?? initialPage, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
   const start = shownPage * pageSize;
   const rows = filtered.slice(start, start + pageSize);
+  const boardEditingItem = board && editing ? worklist?.items.find((item) => rowKey(item) === editing) : undefined;
   const release = worklist && frozen && !worklist.snapshotsMissing && worklist.version.id === versionId ? {
     projectName, number: worklist.version.number, label: worklist.version.label,
     frozenAt: worklist.version.frozenAt, diagramNamesMissing: worklist.diagramNamesMissing,
@@ -129,10 +138,17 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
     didFocus.current = true;
     linkedRow.current.focus({ preventScroll: true });
     linkedRow.current.scrollIntoView({ block: 'nearest' });
-  }, [loading, linkedIndex, shownPage]);
+  }, [board, loading, linkedIndex, shownPage]);
+
+  function edit(item: MeasureWorkItem) {
+    setEditing(rowKey(item));
+    setFeedback(null);
+  }
 
   async function save(item: MeasureWorkItem, expected: string, planning: MeasurePlanning) {
-    if (!worklist?.canEdit) return;
+    if (!worklist?.canEdit || savePending.current) return false;
+    savePending.current = true;
+    setSaving(true);
     setFeedback(null);
     try {
       const result = await saveMeasurePlanning({
@@ -146,8 +162,13 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
       }
       if (result.status !== 'invalid') setEditing(null);
       setFeedback({ text: t[result.status], error: result.status !== 'saved' });
+      return 'plan' in result;
     } catch {
       setFeedback({ text: t.failed, error: true });
+      return false;
+    } finally {
+      savePending.current = false;
+      setSaving(false);
     }
   }
 
@@ -170,7 +191,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
                   setLoading(true);
                   onVersionChange(event.target.value);
                 }}
-                disabled={loading || editing !== null}
+                disabled={loading || busy}
                 className="max-w-56 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm text-[#1a1917]">
                 <option value="">{t.archive.working(versions.find(({ status }) => status === 'active')?.number)}</option>
                 {versions.filter(({ status }) => status === 'frozen').map(({ id, number, label }) => (
@@ -183,7 +204,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
           {worklist && <MeasureCsvButton
             className={buttonClass}
             count={filtered.length}
-            disabled={loading || editing !== null}
+            disabled={loading || busy}
             product={{ name: projectName, versionNumber: worklist.version.number, frozen }}
             getRows={() => filtered.map(({ item }) => measureExportRow(item, projectName, worklist.version.number))}
           />}
@@ -192,7 +213,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
             <MeasureReleaseBundleButton className={buttonClass} disabled={loading} release={release}
               projectId={projectId} versionId={versionId} getRows={getReleaseRows} />
           </Fragment>}
-          <button type="button" onClick={() => setRefresh((value) => value + 1)} disabled={loading || editing !== null} className={buttonClass}>
+          <button type="button" onClick={() => setRefresh((value) => value + 1)} disabled={loading || busy} className={buttonClass}>
             <RefreshCw size={14} /> {t.reload}
           </button>
         </div>
@@ -200,7 +221,8 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
       {loading && <p role="status" className="text-sm text-[#6b6460]">{t.loading}</p>}
       {loadError && <p role="alert" className="text-sm text-red-700">{t.loadFailed}</p>}
       {!loading && !loadError && !worklist && <p className="text-sm text-[#6b6460]">{versionId ? t.archive.unavailable : t.inactive}</p>}
-      {feedback && <p role={feedback.error ? 'alert' : 'status'} className={cn('text-sm', feedback.error ? 'text-red-700' : 'text-green-800')}>{feedback.text}</p>}
+      {saving && !editing && <p role="status" className="text-sm text-[#6b6460]">{t.saving}</p>}
+      {feedback && !boardEditingItem && <p role={feedback.error ? 'alert' : 'status'} className={cn('text-sm', feedback.error ? 'text-red-700' : 'text-green-800')}>{feedback.text}</p>}
       {!loading && worklist && <>
         {frozen && !worklist.snapshotsMissing && <p className="text-sm text-[#6b6460]">{t.archive.scope}</p>}
         {worklist.snapshotsMissing && <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">{t.archive.missingSnapshots}</p>}
@@ -218,7 +240,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
         </div>}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
           {filters.map((value) => (
-            <button key={value} type="button" aria-pressed={currentFilter === value} disabled={editing !== null}
+            <button key={value} type="button" aria-pressed={currentFilter === value} disabled={busy}
               onClick={() => { setFilter(value); setPage(0); }}
               className={cn('rounded-lg border px-3 py-2 text-left disabled:opacity-70', currentFilter === value
                 ? 'border-[#1e293b] bg-[#1e293b] text-white' : 'border-[#e5e1d8] bg-white hover:bg-[#f4f1ec]')}>
@@ -230,17 +252,36 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
         <div className="flex flex-wrap gap-2">
           <label className="flex w-full items-center gap-2 rounded-md border border-[#ded9cf] bg-white px-3 py-1.5 sm:w-64">
             <Search size={16} className="shrink-0 text-[#6b6460]" />
-            <input type="search" aria-label={t.search} placeholder={t.search} value={query} disabled={editing !== null}
+            <input type="search" aria-label={t.search} placeholder={t.search} value={query} disabled={busy}
               onChange={(event) => { setQuery(event.target.value); setPage(0); }}
               className="min-w-0 flex-1 text-sm" />
           </label>
-          <select aria-label={t.filterStatus} value={status} disabled={editing !== null}
+          <select aria-label={t.filterStatus} value={status} disabled={busy}
             onChange={(event) => { setStatus(event.target.value as typeof status); setPage(0); }}
             className="rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm">
             <option value="">{t.anyStatus}</option>
             {measureStatuses.map((value) => <option key={value} value={value}>{t.statuses[value]}</option>)}
           </select>
+          <div role="group" aria-label={t.views.label} className="ml-auto flex items-center rounded-md border border-[#ded9cf] bg-white p-0.5">
+            {[false, true].map((value) => (
+              <button key={String(value)} type="button" aria-pressed={board === value} disabled={busy}
+                onClick={() => { if (board !== value) onViewChange(value); }}
+                className={cn('rounded px-2.5 py-1 text-sm font-medium disabled:opacity-60', board === value
+                  ? 'bg-[#1e293b] text-white' : 'text-[#6b6460] hover:bg-[#f4f1ec]')}>
+                {value ? t.views.board : t.views.list}
+              </button>
+            ))}
+          </div>
         </div>
+        {board && (filtered.length ? (
+          <MeasureBoard entries={filtered} linkedKey={linkedKey} canEdit={worklist.canEdit} frozen={frozen}
+            showOverdue={!frozen || !!frozenDate} disabled={busy} dateFormat={dateFormat}
+            onMove={(item, next) => save(item, measurePlanningRevision(item.plan), { ...item.plan, status: next })}
+            onEdit={edit} onHistory={setHistoryItem} onVerification={setVerificationItem} />
+        ) : !worklist.snapshotsMissing && <p className="rounded-lg border border-[#e5e1d8] bg-white p-6 text-center text-sm text-[#6b6460]">
+          {entries.length ? t.noMatches : t.noMeasures}
+        </p>)}
+        {!board && <>
         <div className="overflow-x-auto rounded-lg border border-[#e5e1d8] bg-white">
           <table className="w-full text-left text-sm">
             <thead className="bg-[#f4f1ec] text-xs text-[#6b6460]">
@@ -253,7 +294,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
               {rows.map(({ item, filters }) => {
                 const key = rowKey(item);
                 const linked = key === linkedKey;
-                const planStatus = item.plan.riskAccepted ? 'risk-accepted' : item.plan.status;
+                const planStatus = measurePlanStatus(item.plan);
                 const overdue = (!frozen || !!frozenDate) && filters.includes('overdue');
                 return (
                   <Fragment key={key}>
@@ -271,26 +312,16 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
                         <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', statusClass[planStatus])}>{t.statuses[planStatus]}</span>
                       </td>
                       <td className="px-3 py-2.5 text-xs">
-                        {item.verificationTests.length > 0 || item.evidenceFiles.length > 0 ? (
-                          <button type="button" aria-label={vt.details.open(item.title)}
-                            onClick={() => setVerificationItem(item)}
-                            className="flex flex-col gap-1 text-left font-medium text-indigo-700 hover:underline">
-                            <span className="flex items-start gap-1">
-                              <ListChecks size={14} className="shrink-0" />
-                              {vt.statuses[item.verification]}
-                            </span>
-                            {item.evidenceFiles.length > 0 && <span className="flex items-center gap-1"><Paperclip size={13} /> {vt.details.fileCount(item.evidenceFiles.length)}</span>}
-                          </button>
-                        ) : vt.statuses[item.verification]}
+                        <MeasureVerificationSummary item={item} onOpen={() => setVerificationItem(item)} />
                       </td>
                       {!frozen && <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs">
                         <div className="flex justify-end gap-2">
-                          {worklist.canEdit && <button type="button" disabled={editing !== null}
-                            onClick={() => { setEditing(key); setFeedback(null); }}
+                          {worklist.canEdit && <button type="button" disabled={busy}
+                            onClick={() => edit(item)}
                             className="inline-flex items-center gap-1 font-medium text-indigo-700 hover:underline disabled:opacity-50">
                             <Pencil size={14} /> {t.edit}
                           </button>}
-                          <button type="button" disabled={editing !== null} onClick={() => setHistoryItem(item)}
+                          <button type="button" disabled={busy} onClick={() => setHistoryItem(item)}
                             className="inline-flex items-center gap-1 font-medium text-indigo-700 hover:underline disabled:opacity-50">
                             <History size={14} /> {t.history.open}
                           </button>
@@ -304,7 +335,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
                     {editing === key && (
                       <tr className="bg-[#faf9f7]"><td colSpan={7}>
                         <MeasurePlanForm plan={item.plan} assignees={worklist.assignees}
-                          onSave={(expected, planning) => save(item, expected, planning)} onCancel={() => setEditing(null)} />
+                          onSave={async (expected, planning) => { await save(item, expected, planning); }} onCancel={() => setEditing(null)} />
                       </td></tr>
                     )}
                   </Fragment>
@@ -315,11 +346,17 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
           </table>
         </div>
         {filtered.length > pageSize && <nav className="flex items-center justify-between gap-2 text-sm">
-          <button type="button" disabled={shownPage === 0 || editing !== null} onClick={() => setPage(shownPage - 1)} className={buttonClass}>{t.back}</button>
+          <button type="button" disabled={shownPage === 0 || busy} onClick={() => setPage(shownPage - 1)} className={buttonClass}>{t.back}</button>
           <span>{t.page(start + 1, start + rows.length, filtered.length)}</span>
-          <button type="button" disabled={start + rows.length >= filtered.length || editing !== null} onClick={() => setPage(shownPage + 1)} className={buttonClass}>{t.next}</button>
+          <button type="button" disabled={start + rows.length >= filtered.length || busy} onClick={() => setPage(shownPage + 1)} className={buttonClass}>{t.next}</button>
         </nav>}
+        </>}
       </>}
+      {!loading && worklist && boardEditingItem && (
+        <MeasurePlanDialog key={rowKey(boardEditingItem)} item={boardEditingItem} assignees={worklist.assignees} saving={saving}
+          error={feedback?.error ? feedback.text : undefined} onClose={() => setEditing(null)}
+          onSave={async (expected, planning) => { await save(boardEditingItem, expected, planning); }} />
+      )}
       {historyItem && <MeasureHistoryDialog key={rowKey(historyItem)} item={historyItem} onClose={() => setHistoryItem(null)} />}
       {!loading && worklist && verificationItem && (
         <MeasureVerificationDialog item={verificationItem} projectId={projectId}

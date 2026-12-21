@@ -1,5 +1,5 @@
 import type { Lang } from '@/store/languageStore';
-import type { MeasureWorkItem, PersonalMeasure } from './measurePlanning';
+import { measurePlanStatus, type MeasureWorkItem, type PersonalMeasure } from './measurePlanning';
 
 export type MeasureExportRow = Pick<PersonalMeasure, 'projectName' | 'versionNumber' | 'diagramName' | 'componentLabel' |
   'title' | 'owner' | 'dueDate' | 'status' | 'verification'>;
@@ -8,7 +8,7 @@ export function measureExportRow(item: MeasureWorkItem, projectName: string, ver
   const { diagramName, componentLabel, title, plan, verification } = item;
   return {
     projectName, versionNumber, diagramName, componentLabel, title, verification,
-    owner: plan.owner, dueDate: plan.dueDate, status: plan.riskAccepted ? 'risk-accepted' : plan.status,
+    owner: plan.owner, dueDate: plan.dueDate, status: measurePlanStatus(plan),
   };
 }
 

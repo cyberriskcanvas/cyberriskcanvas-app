@@ -10,6 +10,8 @@
 4. **Triage vulnerabilities.** Import a CycloneDX or SPDX SBOM in **Operations**. Link package versions to the architecture to see their deployment locations. Review OSV findings alongside severity, EPSS, CISA KEV and VEX status.
 5. **Freeze a release.** Save the architecture and associated SBOM under an immutable version and continue in a new working version. Compare versions and download the released measure appendix or evidence bundle. New releases retain linked CI results and referenced evidence files.
 
+In **Reports & exports → Measures**, switch between **List** and **Kanban**. Both views use the same search, filters and version selection. In the working version, use a card’s **Move to…** menu to update its status or open **Actions** to edit the plan. Status changes appear in the planning history. Release boards are read-only.
+
 ### Compliance and reporting
 
 | Scope | Product support |

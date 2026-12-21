@@ -27,6 +27,8 @@ In **Reports & exports → Measures**, switch between **List** and **Kanban**. B
 
 Reports include PDF, CSV and OSCAL exports. The organisation settings contain the publisher profile, SDL checklist, and security.txt and coordinated vulnerability disclosure policy builder.
 
+For IEC 62443 products, open a connection that crosses a zone boundary and expand **IEC 62443 · Conduit assessment**. Select a target Security Level and link an endpoint test or document why a requirement does not apply. Under **Reports & exports → Compliance**, the Conduits section shows the coverage of the included IEC 62443-3-3 catalogue and flags assessments for review after changes to the connection.
+
 ## Self-hosting
 
 Start with the [Docker Compose quick start](../README.md#quick-start). [`.env.example`](../.env.example) lists configuration values. The [Compose file](../docker-compose.yml) shows which ones are passed into the app container.

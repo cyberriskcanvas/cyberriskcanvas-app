@@ -1,4 +1,5 @@
 import type { Node, Edge, Viewport } from '@xyflow/react';
+import type { SLLevel } from '@/data/iec62443';
 
 // ─── Component Catalogue ─────────────────────────────────────────────────────
 
@@ -237,11 +238,19 @@ export type SoftwareNode = Node<SoftwareNodeData, 'software'>;
 export type BoundaryNode = Node<BoundaryNodeData, 'boundary'>;
 export type NoteNode = Node<NoteNodeData, 'note'>;
 
+export type IecConduitControl = { requirementId: string } & (
+  { kind: 'test'; componentId: string; testId: string } |
+  { kind: 'excluded'; reason: string }
+);
+export type IecConduitDraft = { target: SLLevel | null; controls: IecConduitControl[] };
+export type IecConduitAssessment = IecConduitDraft & { basis: string; revision: number };
+
 export interface EdgeData {
   protocol?: string;
   port?: number;
   encrypted?: boolean;
   description?: string;
+  iecConduit?: IecConduitAssessment;
   [key: string]: unknown;
 }
 

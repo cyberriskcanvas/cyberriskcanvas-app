@@ -4,7 +4,8 @@ import { requireSession } from '@/lib/auth';
 import { bufferDiagram, discardDiagramBuffer, readBufferedDiagramPatches, withDiagramWriteLock } from '@/lib/redis';
 import { assertDiagramAccess, assertDiagramWriteAccess, assertProjectWriteAccess } from '@/lib/access';
 import { prisma } from '@/lib/db';
-import type { DiagramNode } from '@/types';
+import type { DiagramEdge, DiagramNode } from '@/types';
+import { preserveIecConduits } from '@/utils/iecConduits';
 import { preserveTraceabilityState } from '@/utils/measureVerification';
 import { preserveRiskEdits } from '@/utils/riskAssessment';
 import { preserveThreatReviews } from '@/utils/threatSuggestionReview';
@@ -49,16 +50,19 @@ export async function saveDiagram(
   if (data.viewport !== undefined) patch.viewport = data.viewport;
   if (data.name !== undefined) patch.name = data.name;
 
-  if (canvasAutosave && Array.isArray(data.nodes)) {
-    const incoming = data.nodes as DiagramNode[];
+  if (canvasAutosave && (Array.isArray(data.nodes) || Array.isArray(data.edges))) {
     await withDiagramWriteLock(id, async (tx) => {
       const pending = (await readBufferedDiagramPatches([id])).get(id);
-      const saved = await tx.diagram.findUniqueOrThrow({ where: { id }, select: { nodes: true } });
+      const saved = await tx.diagram.findUniqueOrThrow({ where: { id }, select: { nodes: true, edges: true } });
       const current = pending?.nodes ?? saved.nodes;
-      if (Array.isArray(current)) {
+      if (Array.isArray(data.nodes) && Array.isArray(current)) {
         const savedNodes = current as unknown as DiagramNode[];
-        const reviewed = preserveThreatReviews(incoming, savedNodes);
+        const reviewed = preserveThreatReviews(data.nodes as DiagramNode[], savedNodes);
         patch.nodes = preserveTraceabilityState(preserveRiskEdits(reviewed, savedNodes), savedNodes);
+      }
+      const currentEdges = pending?.edges ?? saved.edges;
+      if (Array.isArray(data.edges) && Array.isArray(currentEdges)) {
+        patch.edges = preserveIecConduits(data.edges as DiagramEdge[], currentEdges as DiagramEdge[], true);
       }
       await bufferDiagram(id, patch, session.user.id, tx, { strict: true });
     });

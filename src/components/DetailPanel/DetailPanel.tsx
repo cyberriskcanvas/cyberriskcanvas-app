@@ -10,6 +10,7 @@ import { IEC62443Tab } from './tabs/IEC62443Tab';
 import { NodeTodo } from './NodeTodo';
 import { SecurityTestsTab } from './tabs/SecurityTestsTab';
 import { EdgeOverviewTab } from './tabs/EdgeOverviewTab';
+import { IecConduitEditor } from './tabs/IecConduitEditor';
 import { cn } from '@/utils/cn';
 import type { NodeData, Risk, SecurityTest } from '@/types';
 import { useTourStore } from '@/store/tourStore';
@@ -134,6 +135,7 @@ export function DetailPanel({ editableVersionId }: { editableVersionId: string |
         </div>
         <div className="flex-1 overflow-y-auto">
           <EdgeOverviewTab edgeId={selectedEdgeId} edge={edge} />
+          {iec62443 && <IecConduitEditor key={edge.id} edge={edge} nodes={nodes} versionId={editableVersionId} />}
         </div>
       </div>
     );

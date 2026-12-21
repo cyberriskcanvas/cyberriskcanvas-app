@@ -3,16 +3,17 @@ import { useSession } from 'next-auth/react';
 import { useReactFlow } from '@xyflow/react';
 import { connectSocket, getSocket } from '@/services/socket';
 import { useDiagramStore } from '@/store/diagramStore';
-import type { CollabUser, DiagramNode, DiagramEdge, Measure, Risk, SecurityTest } from '@/types';
+import type { CollabUser, DiagramNode, DiagramEdge, IecConduitAssessment, Measure, Risk, SecurityTest } from '@/types';
 import type { MeasurePlanningState } from '@/utils/measurePlanning';
 import { preserveRiskEdits } from '@/utils/riskAssessment';
 import { preserveThreatReviews, type ThreatReviewChange } from '@/utils/threatSuggestionReview';
+import { preserveIecConduits } from '@/utils/iecConduits';
 
 const CURSOR_THROTTLE_MS = 50;
 
 export function useCollaboration(diagramId: string | null) {
   const { data: session } = useSession();
-  const { addCollaborator, removeCollaborator, setCollaborators, updateCursor, setNodes, setEdges, replaceRisk, applyThreatReview, setMeasureLinks, setMeasurePlan, updateNodeData } =
+  const { addCollaborator, removeCollaborator, setCollaborators, updateCursor, setNodes, setEdges, replaceRisk, applyThreatReview, setMeasureLinks, setMeasurePlan, updateNodeData, updateEdgeData } =
     useDiagramStore();
   const { screenToFlowPosition } = useReactFlow();
   const lastCursorEmit = useRef(0);
@@ -48,7 +49,15 @@ export function useCollaboration(diagramId: string | null) {
     });
 
     socket.on('edges-changed', ({ edges }: { edges: DiagramEdge[] }) => {
-      setEdges(edges);
+      const current = useDiagramStore.getState();
+      if (current.diagramId === diagramId) setEdges(preserveIecConduits(edges, current.edges));
+    });
+
+    socket.on('iec-conduit-saved', ({ edgeId, assessment }: { edgeId: string; assessment: IecConduitAssessment }) => {
+      const current = useDiagramStore.getState();
+      if (current.diagramId !== diagramId) return;
+      const edge = current.edges.find(({ id }) => id === edgeId);
+      if (edge && (edge.data?.iecConduit?.revision ?? 0) < assessment.revision) updateEdgeData(edgeId, { iecConduit: assessment });
     });
 
     socket.on('risk-saved', ({ componentId, risk, measure }: { componentId: string; risk: Risk; measure?: Measure }) => {
@@ -87,6 +96,7 @@ export function useCollaboration(diagramId: string | null) {
       socket.off('cursor-update');
       socket.off('nodes-changed');
       socket.off('edges-changed');
+      socket.off('iec-conduit-saved');
       socket.off('risk-saved');
       socket.off('threat-reviewed');
       socket.off('measure-links-saved');
@@ -95,7 +105,7 @@ export function useCollaboration(diagramId: string | null) {
       socket.off('measure-plan-saved');
     };
   }, [diagramId, session?.user?.id, addCollaborator, removeCollaborator, setCollaborators, updateCursor,
-    setNodes, setEdges, replaceRisk, applyThreatReview, setMeasureLinks, setMeasurePlan, updateNodeData]);
+    setNodes, setEdges, replaceRisk, applyThreatReview, setMeasureLinks, setMeasurePlan, updateNodeData, updateEdgeData]);
 
   const emitCursor = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {

@@ -9,11 +9,11 @@ import DiagramEditorClient from '@/components/DiagramEditor/DiagramEditorClient'
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
 import { readMeasureTarget } from '@/utils/measurePlanning';
 import { readRiskAssessmentTarget } from '@/utils/riskAssessment';
-import type { DiagramNode } from '@/types';
+import type { DiagramEdge, DiagramNode } from '@/types';
 
 interface Props {
   params: Promise<{ diagramId: string }>;
-  searchParams: Promise<Partial<Record<'component' | 'tab' | 'view' | 'measure' | 'risk' | 'version', string | string[]>>>;
+  searchParams: Promise<Partial<Record<'component' | 'connection' | 'tab' | 'view' | 'measure' | 'risk' | 'version', string | string[]>>>;
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -34,9 +34,12 @@ export default async function DiagramEditorPage({ params, searchParams }: Props)
   const diagram = await getDiagram(diagramId);
   const search = await searchParams;
   const nodes = diagram.nodes as DiagramNode[];
+  const edges = Array.isArray(diagram.edges) ? diagram.edges as unknown as DiagramEdge[] : [];
   const initialProjectTab = search.tab === 'assessment' || search.tab === 'operations' ? search.tab : null;
   const initialComponentId = initialProjectTab !== 'assessment' && typeof search.component === 'string' &&
     nodes.some((node) => node.id === search.component && node.type !== 'note') ? search.component : null;
+  const initialConnectionId = !initialProjectTab && !initialComponentId && typeof search.connection === 'string' &&
+    edges.some((edge) => edge?.id === search.connection) ? search.connection : null;
   const initialMeasureId = search.view === 'measures'
     ? readMeasureTarget(diagramId, initialComponentId, search.measure)?.measureId ?? null : null;
   const [activeVersion, projectNotes, iec62443, operatingProfile, canEdit] = await Promise.all([
@@ -54,6 +57,7 @@ export default async function DiagramEditorPage({ params, searchParams }: Props)
       canEdit={canEdit}
       initialRequirements={readSecurityRequirements(activeVersion?.securityRequirements)}
       initialComponentId={initialComponentId}
+      initialConnectionId={initialConnectionId}
       initialComponentTab={search.view === 'measures' ? 'measures' : 'overview'}
       initialMeasureId={initialMeasureId}
       initialProjectTab={initialProjectTab}
@@ -65,7 +69,7 @@ export default async function DiagramEditorPage({ params, searchParams }: Props)
         diagramName: diagram.name,
         projectId: diagram.projectId,
         nodes,
-        edges: diagram.edges as unknown[],
+        edges,
         viewport: diagram.viewport as { x: number; y: number; zoom: number },
         initialNotes: projectNotes.notes,
         notesUpdatedByName: projectNotes.notesUpdatedByName,

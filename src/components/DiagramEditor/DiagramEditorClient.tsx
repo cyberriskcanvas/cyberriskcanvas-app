@@ -68,6 +68,7 @@ interface Props {
   canEdit: boolean;
   initialRequirements: ProductSecurityRequirement[];
   initialComponentId: string | null;
+  initialConnectionId: string | null;
   initialComponentTab: 'overview' | 'measures';
   initialMeasureId: string | null;
   initialProjectTab: 'assessment' | 'operations' | null;
@@ -78,13 +79,13 @@ type ProjectTab = 'tasks' | 'design' | 'assessment' | 'operations' | 'documents'
 
 export default function DiagramEditorClient({
   diagram, user, activeVersion, iec62443, operatingProfile, canEdit, initialRequirements,
-  initialComponentId, initialComponentTab, initialMeasureId, initialProjectTab, riskAssessmentTarget,
+  initialComponentId, initialConnectionId, initialComponentTab, initialMeasureId, initialProjectTab, riskAssessmentTarget,
 }: Props) {
   const t = useT();
   const journeyT = useJourneyT();
   const riskAssessmentT = useRiskAssessmentT();
-  const [activeTab, setActiveTab] = useState<ProjectTab>(initialComponentId ? 'design' : initialProjectTab ?? 'tasks');
-  const [skipAutoTour, setSkipAutoTour] = useState(!!initialComponentId);
+  const [activeTab, setActiveTab] = useState<ProjectTab>(initialComponentId || initialConnectionId ? 'design' : initialProjectTab ?? 'tasks');
+  const [skipAutoTour, setSkipAutoTour] = useState(!!(initialComponentId || initialConnectionId));
   const [showTemplates, setShowTemplates] = useState(false);
   const [showAI, setShowAI] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
@@ -118,15 +119,17 @@ export default function DiagramEditorClient({
   }, [diagram.id]);
 
   useEffect(() => {
-    if (initialComponentId) {
-      useDiagramStore.getState().openNodeTab(initialComponentId, initialComponentTab, initialMeasureId);
+    if (initialComponentId || initialConnectionId) {
+      const store = useDiagramStore.getState();
+      if (initialComponentId) store.openNodeTab(initialComponentId, initialComponentTab, initialMeasureId);
+      else store.selectEdge(initialConnectionId);
       setSkipAutoTour(true);
       setActiveTab('design');
     } else {
       useDiagramStore.setState({ focusedMeasureId: null });
       if (initialProjectTab) setActiveTab(initialProjectTab);
     }
-  }, [diagram.id, initialComponentId, initialComponentTab, initialMeasureId, initialProjectTab]);
+  }, [diagram.id, initialComponentId, initialConnectionId, initialComponentTab, initialMeasureId, initialProjectTab]);
 
   // The IEC option and operating profile only come from the server when a project is opened:
   // a freeze or a new version must not undo a change made in the product data

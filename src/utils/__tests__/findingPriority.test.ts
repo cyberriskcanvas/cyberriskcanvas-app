@@ -5,7 +5,7 @@ import type { SbomArchitectureComponent } from '../sbomArchitecture';
 const finding = { severity: 'MEDIUM', cvssScore: 5.2, status: 'open' };
 const site = (exposure: SbomArchitectureComponent['exposure'], rating: number | null): SbomArchitectureComponent => ({
   exposure, diagramId: 'diagram', diagramName: 'Product', componentId: 'node', name: 'Controller', zone: null,
-  assets: [{ id: 'a', name: 'Process data', protectionNeed: rating }], keys: [], verifiedMeasures: 0,
+  assets: [{ id: 'a', name: 'Process data', protectionNeed: rating }], keys: [], verifiedMeasures: 0, dataFlows: [],
 });
 
 describe('remediation priority', () => {

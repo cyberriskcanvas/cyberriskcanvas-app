@@ -1,4 +1,4 @@
-import type { DiagramNode, NodeData } from '@/types';
+import type { DiagramEdge, DiagramNode, NodeData } from '@/types';
 import type { CiLatest } from '@/lib/ciTestStatus';
 import { getMeasureVerification } from './measureVerification';
 import { zonesOf } from './modelCheck';
@@ -13,6 +13,41 @@ export interface SbomArchitectureComponent {
   keys: string[];
   assets: { id: string; name: string; protectionNeed: number | null }[];
   verifiedMeasures: number;
+  dataFlows: SbomDataFlow[];
+}
+
+type SbomDataFlow = {
+  id: string;
+  diagramId: string;
+  diagramName: string;
+  sourceName: string;
+  targetName: string;
+  label: string | null;
+  description: string | null;
+};
+
+function indexDiagramDataFlows(diagram: { id: string; name: string; edges?: unknown }, labels: ReadonlyMap<string, string>) {
+  const index = new Map<string, SbomDataFlow[]>();
+  if (!Array.isArray(diagram.edges)) return index;
+  const seen = new Set<string>();
+  for (const edge of diagram.edges as DiagramEdge[]) {
+    if (!edge || typeof edge.id !== 'string' || !edge.id || seen.has(edge.id)) continue;
+    const sourceName = labels.get(edge.source);
+    const targetName = labels.get(edge.target);
+    if (!sourceName || !targetName) continue;
+    seen.add(edge.id);
+    const flow = {
+      id: edge.id, diagramId: diagram.id, diagramName: diagram.name, sourceName, targetName,
+      label: typeof edge.label === 'string' ? edge.label.trim() || null : null,
+      description: typeof edge.data?.description === 'string' ? edge.data.description.trim() || null : null,
+    };
+    for (const componentId of new Set([edge.source, edge.target])) {
+      const entries = index.get(componentId) ?? [];
+      entries.push(flow);
+      index.set(componentId, entries);
+    }
+  }
+  return index;
 }
 
 function isInventoryKey(value: unknown): value is string {
@@ -66,7 +101,7 @@ export function canLinkSbomPackage(nodeType: DiagramNode['type']): boolean {
 }
 
 export function describeSbomArchitecture(
-  diagrams: { id: string; name: string; nodes: unknown }[],
+  diagrams: { id: string; name: string; nodes: unknown; edges?: unknown }[],
   ciLatest: CiLatest[] | null = null,
 ): SbomArchitectureComponent[] {
   return diagrams.flatMap((diagram) => {
@@ -74,7 +109,9 @@ export function describeSbomArchitecture(
     const nodes = (diagram.nodes as DiagramNode[]).filter((node) => node && node.data && typeof node.id === 'string');
     const zones = zonesOf(nodes);
     const labels = new Map(nodes.map((node) => [node.id, node.data.label]));
-    return nodes.filter((node) => canLinkSbomPackage(node.type)).map((node) => ({
+    const components = nodes.filter((node) => canLinkSbomPackage(node.type));
+    const flows = indexDiagramDataFlows(diagram, new Map(components.map((node) => [node.id, node.data.label || node.id])));
+    return components.map((node) => ({
       diagramId: diagram.id, diagramName: diagram.name, componentId: node.id, name: node.data.label || node.id,
       zone: labels.get(zones.get(node.id) ?? '') ?? null, exposure: node.data.exposure,
       keys: sbomComponentKeys(node.data.sbomComponentKeys),
@@ -85,8 +122,18 @@ export function describeSbomArchitecture(
       }),
       verifiedMeasures: (node.data.measures ?? []).filter((measure) =>
         getMeasureVerification(measure, node.data.securityTests ?? [], ciLatest).status === 'verified').length,
+      dataFlows: flows.get(node.id) ?? [],
     }));
   }).sort((a, b) => a.diagramName.localeCompare(b.diagramName) || a.name.localeCompare(b.name) || a.componentId.localeCompare(b.componentId));
+}
+
+export const sbomDataFlowKey = ({ diagramId, id }: Pick<SbomDataFlow, 'diagramId' | 'id'>) => JSON.stringify([diagramId, id]);
+
+export function collectSbomDataFlows(locations: readonly SbomArchitectureComponent[] | undefined) {
+  if (!locations?.length) return [];
+  const flows = new Map(locations.flatMap(({ dataFlows }) => dataFlows.map((flow) => [sbomDataFlowKey(flow), flow] as const)));
+  return [...flows.values()].sort((a, b) => a.diagramName.localeCompare(b.diagramName) || a.sourceName.localeCompare(b.sourceName) ||
+    a.targetName.localeCompare(b.targetName) || (a.label ?? '').localeCompare(b.label ?? '') || a.id.localeCompare(b.id));
 }
 
 export function indexSbomLocations(components: SbomArchitectureComponent[]) {

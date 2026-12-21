@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { DiagramNode, SecurityTest } from '@/types';
+import type { DiagramEdge, DiagramNode, SecurityTest } from '@/types';
 import {
-  describeSbomArchitecture, indexSbomLocations, parseSbomDeploymentKey, sbomComponentKeys,
+  collectSbomDataFlows, describeSbomArchitecture, indexSbomLocations, parseSbomDeploymentKey, sbomComponentKeys,
   sbomDeploymentKey, setSbomComponentKey,
 } from '../sbomArchitecture';
 
@@ -75,5 +75,27 @@ describe('SBOM architecture links', () => {
       verifiedMeasures: 1,
     });
     expect(describeSbomArchitecture(diagrams)[0].verifiedMeasures).toBe(0);
+  });
+
+  it('collects only direct flows for the package version and deduplicates edges within their diagram', () => {
+    const node = (id: string, label: string, keys: string[] = []): DiagramNode => ({
+      id, type: 'software', position: { x: 0, y: 0 }, data: { label, sbomComponentKeys: keys },
+    });
+    const edge = (id: string, source: string, target: string, label?: string): DiagramEdge => ({ id, source, target, label });
+    const diagrams = [
+      { id: 'a', name: 'Plant', nodes: [node('in', 'Intake', [first]), node('out', 'Export', [first]), node('other', 'Storage', [second]), node('far', 'Archive'), node('end', 'Reports')], edges: [
+        { ...edge('same', 'in', 'out', 'Record transfer'), data: { description: ' Send reviewed records ' } },
+        edge('back', 'other', 'in'), edge('self', 'in', 'in'), edge('next', 'other', 'far'), edge('far', 'far', 'end'),
+        edge('dangling', 'in', 'deleted'), edge('same', 'in', 'out', 'Duplicate imported record'),
+      ] },
+      { id: 'b', name: 'Remote', nodes: [node('in', 'Remote intake', [first]), node('out', 'Remote export')], edges: [edge('same', 'in', 'out', 'Remote transfer')] },
+      { id: 'legacy', name: 'Legacy', nodes: [node('in', 'Legacy intake', [first])], edges: null },
+    ];
+    const locations = indexSbomLocations(describeSbomArchitecture(diagrams));
+    const flows = collectSbomDataFlows(locations.get(first));
+    expect(flows.map(({ diagramId, id }) => [diagramId, id])).toEqual([['a', 'same'], ['a', 'self'], ['a', 'back'], ['b', 'same']]);
+    expect(flows[0]).toMatchObject({ label: 'Record transfer', sourceName: 'Intake', targetName: 'Export', description: 'Send reviewed records' });
+    expect(collectSbomDataFlows(locations.get(second)).map(({ id }) => id)).toEqual(['next', 'back']);
+    expect(collectSbomDataFlows(locations.get('demo@none'))).toEqual([]);
   });
 });

@@ -84,6 +84,8 @@ The gate can require scan sources, fail on findings or untriaged vulnerabilities
 
 The product's **SBOM & vulnerabilities** tab sorts findings by remediation priority. Expand the priority on a finding to see the decision. An unresolved CISA KEV finding is urgent. High or critical severity, an internet-facing deployment with high asset protection needs, or elevated EPSS with additional context can raise priority. The component details show confirmed assets and verified measures for review alongside the finding's current disposition.
 
+In a finding's **Architecture** column, expand the directly connected data flows to review their modelled direction and purpose. The list follows the deployment links for the package version. Links in the working version open the connection details in the canvas. Released versions show the connections from their archived diagrams.
+
 In **Documents → CRA release dossier**, select a frozen product version. The ZIP contains the Annex VII documentation overview, archived architecture, risk and verification records, release basis and any recorded SBOM inventory in `dossier.pdf` and `dossier.json`. It also includes the generated Annex II and declaration drafts when the release captured their source data. Original PDFs linked to Annex VII and files linked to measures, requirements or risk decisions stay with that release. The coverage table identifies missing material and drafts, including gaps in older releases.
 
 Your instance serves the interactive OpenAPI documentation at `/api/api-docs` and the specification at `/api/openapi.json`. For supported product endpoints, create a bearer token in **Settings → API Keys**.

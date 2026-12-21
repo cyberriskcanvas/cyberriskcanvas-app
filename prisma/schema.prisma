@@ -130,6 +130,7 @@ model Project {
   diagrams         Diagram[]
   documents        ProjectDocument[]
   measureEvidence  MeasureEvidence[]
+  measureComments  MeasureComment[]
 
   // Explicit versioning - replaces parentId / branches / lockedAt
   versions ProjectVersion[]
@@ -207,6 +208,7 @@ model ProjectVersion {
   // Diagram snapshots taken at freeze. NoAction (checked at end of statement): a frozen version row cannot be
   // deleted on its own while snapshots point at it, but deleting the whole project still cascades.
   diagramSnapshots DiagramVersion[]
+  measureComments  MeasureComment[]
 
   @@unique([projectId, number])
   @@index([projectId])
@@ -229,6 +231,7 @@ model Diagram {
   versions        DiagramVersion[]
   sbomComponents  SbomComponent[]
   measureEvidence MeasureEvidence[]
+  measureComments MeasureComment[]
 
   @@index([projectId])
   @@index([projectId, deletedAt])
@@ -254,6 +257,40 @@ model DiagramVersion {
   @@index([diagramId])
   @@index([projectVersionId])
   @@map("diagram_versions")
+}
+
+model MeasureComment {
+  id           String         @id
+  projectId    String
+  project      Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versionId    String
+  version      ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  diagramId    String
+  diagram      Diagram        @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  componentId  String
+  measureId    String
+  authorUserId String
+  authorName   String
+  body         String
+  createdAt    DateTime       @default(now())
+  mentions     MeasureCommentMention[]
+
+  @@index([versionId, diagramId, componentId, measureId, createdAt, id])
+  @@index([projectId])
+  @@index([diagramId])
+  @@map("measure_comments")
+}
+
+model MeasureCommentMention {
+  commentId   String
+  comment     MeasureComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  userId      String
+  displayName String
+  readAt      DateTime?
+
+  @@id([commentId, userId])
+  @@index([userId, readAt])
+  @@map("measure_comment_mentions")
 }
 
 // ─── Project Documents ────────────────────────────────────────────────────────

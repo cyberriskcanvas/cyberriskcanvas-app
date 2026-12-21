@@ -45,6 +45,7 @@ import { SecurityTxtModal } from '@/components/Compliance/SecurityTxtModal';
 import { useProjectStore } from '@/store/projectStore';
 import type { DiagramNode, DiagramEdge } from '@/types';
 import { measureTargetKey, measureWorkFilters, readMeasureTarget } from '@/utils/measurePlanning';
+import { isMeasureCommentId } from '@/utils/measureDiscussion';
 import { collectTraceabilityReport } from '@/utils/traceabilityGaps';
 
 const TABS = ['overview', 'risks', 'compliance', 'sdl_checklist', 'measures', 'compare'] as const;
@@ -99,6 +100,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
   );
   const measureVersionId = searchParams.get('version') ?? '';
   const measureBoard = searchParams.get('measureView') === 'board';
+  const discussion = searchParams.get('discussion');
 
   const setTab = useCallback((id: TabId) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -110,6 +112,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
     const params = new URLSearchParams(searchParams.toString());
     if (id) params.set('version', id);
     else params.delete('version');
+    params.delete('discussion');
     router.replace(`?${params.toString()}`, { scroll: false });
   };
 
@@ -352,7 +355,8 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
         {validTab === 'measures' && (
           <ProductMeasuresPanel key={JSON.stringify([projectId, measureFilter, measureTarget && measureTargetKey(measureTarget)])}
             projectId={projectId} projectName={diagramName} initialFilter={measureFilter} target={measureTarget}
-            versionId={measureVersionId} onVersionChange={setMeasureVersion} board={measureBoard} onViewChange={setMeasureView} />
+            versionId={measureVersionId} onVersionChange={setMeasureVersion} board={measureBoard} onViewChange={setMeasureView}
+            requestedComment={isMeasureCommentId(discussion) ? discussion : undefined} />
         )}
 
         {validTab === 'compare' && <VersionComparisonPanel key={projectId}

@@ -132,12 +132,13 @@ export function measureCanvasHref({ diagramId, componentId, measureId }: Measure
 }
 
 export function measureWorklistHref({ diagramId, componentId, measureId }: MeasureTarget, {
-  filter, versionId, dashboardDiagramId = diagramId,
-}: { filter?: MeasureWorkFilter; versionId?: string; dashboardDiagramId?: string } = {}) {
+  filter, versionId, dashboardDiagramId = diagramId, commentId,
+}: { filter?: MeasureWorkFilter; versionId?: string; dashboardDiagramId?: string; commentId?: string } = {}) {
   const query = new URLSearchParams({ tab: 'measures', component: componentId, measure: measureId });
   if (filter) query.set('filter', filter);
   if (versionId) query.set('version', versionId);
   if (dashboardDiagramId !== diagramId) query.set('measureDiagram', diagramId);
+  if (commentId) query.set('discussion', commentId);
   return `/diagram/${encodeURIComponent(dashboardDiagramId)}/dashboard?${query}`;
 }
 

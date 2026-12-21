@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
+import { useMeasureDiscussionT } from '@/i18n/measureDiscussion';
 import { cn } from '@/utils/cn';
 import type { MeasureEvidenceFile } from '@/utils/measureEvidence';
 import { measureCanvasHref, measurePlanStatus, measureStatuses, measureTargetKey, type MeasureWorkFilter, type MeasureWorkItem } from '@/utils/measurePlanning';
@@ -16,7 +17,7 @@ const movableStatuses = measureStatuses.filter((status) => status !== 'risk-acce
 const columnColor = { open: 'border-l-red-500', 'in-progress': 'border-l-amber-500', mitigated: 'border-l-green-600', 'risk-accepted': 'border-l-orange-600' };
 const actionClass = 'text-left font-medium text-indigo-700 hover:underline disabled:opacity-50';
 
-export function MeasureBoard({ entries, linkedKey, canEdit, frozen, showOverdue, disabled, dateFormat, onMove, onEdit, onHistory, onVerification }: {
+export function MeasureBoard({ entries, linkedKey, canEdit, frozen, showOverdue, disabled, dateFormat, onMove, onEdit, onHistory, onVerification, onDiscussion }: {
   entries: { item: BoardItem; filters: MeasureWorkFilter[]; attention: MeasureAttention | null }[];
   linkedKey: string | null;
   canEdit: boolean;
@@ -28,8 +29,10 @@ export function MeasureBoard({ entries, linkedKey, canEdit, frozen, showOverdue,
   onEdit: (item: BoardItem) => void;
   onHistory: (item: BoardItem) => void;
   onVerification: (item: BoardItem) => void;
+  onDiscussion: (item: BoardItem) => void;
 }) {
   const { t } = useMeasurePlanningT();
+  const { t: discussionT } = useMeasureDiscussionT();
   const id = useId();
   const cards = useRef(new Map<string, HTMLLIElement>());
   const [movedCard, setMovedCard] = useState<{ key: string } | null>(null);
@@ -73,7 +76,7 @@ export function MeasureBoard({ entries, linkedKey, canEdit, frozen, showOverdue,
                           archivedOverdue={archivedOverdue} dateFormat={dateFormat} />}
                       </div>
                       <div className="text-xs"><MeasureVerificationSummary item={item} onOpen={() => onVerification(item)} /></div>
-                      {!frozen && <div className="space-y-2 border-t border-[#eeeae4] pt-2 text-xs">
+                      <div className="space-y-2 border-t border-[#eeeae4] pt-2 text-xs">
                         {canEdit && status !== 'risk-accepted' && (
                           <select aria-label={t.board.moveLabel(item.title)} value="" disabled={disabled}
                             className="w-full rounded-md border border-[#ded9cf] bg-white px-1.5 py-1.5 disabled:opacity-60"
@@ -87,15 +90,18 @@ export function MeasureBoard({ entries, linkedKey, canEdit, frozen, showOverdue,
                             ))}
                           </select>
                         )}
-                        <details>
+                        {frozen ? (
+                          <button type="button" onClick={() => onDiscussion(item)} className={actionClass}>{discussionT.title}</button>
+                        ) : <details>
                           <summary className="cursor-pointer font-medium text-[#3d3a36]">{t.actions}</summary>
                           <div className="mt-2 grid justify-items-start gap-2">
                             {canEdit && <button type="button" disabled={disabled} onClick={() => onEdit(item)} className={actionClass}>{t.edit}</button>}
+                            <button type="button" disabled={disabled} onClick={() => onDiscussion(item)} className={actionClass}>{discussionT.title}</button>
                             <button type="button" disabled={disabled} onClick={() => onHistory(item)} className={actionClass}>{t.history.open}</button>
                             <Link prefetch={false} href={measureCanvasHref(item)} className={actionClass}>{t.openCanvas}</Link>
                           </div>
-                        </details>
-                      </div>}
+                        </details>}
+                      </div>
                     </li>
                   );
                 })}

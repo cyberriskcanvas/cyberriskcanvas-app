@@ -1,4 +1,5 @@
 import { useLanguageStore } from '@/store/languageStore';
+import { measureEscalationDays, measureReminderDays } from '@/utils/measureDeadlines';
 
 const en = {
   title: 'Measure worklist',
@@ -39,6 +40,15 @@ const en = {
     empty: 'No matching measures',
     move: 'Move to…',
     moveLabel: (title: string) => `Move ${title} to another status`,
+  },
+  deadlines: {
+    unassignedDue: 'Due today without an assignee',
+    unassignedOverdue: 'Overdue without an assignee',
+    longOverdue: `At least ${measureEscalationDays} days overdue`,
+    overdue: 'Overdue', dueToday: 'Due today', dueSoon: `Due within ${measureReminderDays} days`,
+    escalations: 'Escalations',
+    escalationCount: (count: number) => count === 1 ? '1 measure needs escalation' : `${count} measures need escalation`,
+    reminderCount: (count: number) => count === 1 ? '1 upcoming or overdue measure' : `${count} upcoming or overdue measures`,
   },
   archive: {
     version: 'Product version',
@@ -157,6 +167,15 @@ const de: typeof en = {
     empty: 'Keine passenden Maßnahmen',
     move: 'Verschieben nach …',
     moveLabel: (title) => `Status ändern für ${title}`,
+  },
+  deadlines: {
+    unassignedDue: 'Heute fällig ohne Verantwortliche',
+    unassignedOverdue: 'Überfällig ohne Verantwortliche',
+    longOverdue: `Mindestens ${measureEscalationDays} Tage überfällig`,
+    overdue: 'Überfällig', dueToday: 'Heute fällig', dueSoon: `Binnen ${measureReminderDays} Tagen fällig`,
+    escalations: 'Eskalationen',
+    escalationCount: (count) => count === 1 ? '1 Maßnahme zur Eskalation' : `${count} Maßnahmen zur Eskalation`,
+    reminderCount: (count) => count === 1 ? '1 bald fällige oder überfällige Maßnahme' : `${count} bald fällige oder überfällige Maßnahmen`,
   },
   archive: {
     version: 'Produktversion',

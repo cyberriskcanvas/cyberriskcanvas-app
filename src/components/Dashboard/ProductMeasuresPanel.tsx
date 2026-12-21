@@ -4,10 +4,11 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, History, Pencil, RefreshCw, Search } from 'lucide-react';
 import { getProductMeasureWorklist, saveMeasurePlanning } from '@/actions/measurePlanning';
+import { useLocalDay } from '@/hooks/useLocalDay';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useVerificationT } from '@/i18n/verification';
 import {
-  addCalendarDays, localDateKey, matchingWorkFilters, measureCanvasHref, measurePlanningRevision, measurePlanStatus, measureStatuses, measureTargetKey, measureWorkFilters,
+  matchingWorkFilters, measureCanvasHref, measurePlanningRevision, measurePlanStatus, measureStatuses, measureTargetKey, measureWorkFilters,
   type MeasurePlanning, type MeasurePlanningState, type MeasureTarget, type MeasureWorkFilter, type MeasureWorkItem,
 } from '@/utils/measurePlanning';
 import { cn } from '@/utils/cn';
@@ -23,10 +24,13 @@ import { MeasureVerificationDialog } from './MeasureVerificationDialog';
 import { MeasureVerificationSummary } from './MeasureVerificationSummary';
 import { MeasurePlanDialog } from './MeasurePlanDialog';
 import { MeasureBoard } from './MeasureBoard';
+import { MeasureDeadline } from './MeasureDeadline';
+import { isMeasureEscalated, measureDeadlineAttention, measureDeadlineWindow } from '@/utils/measureDeadlines';
 
 type WorklistResult = Awaited<ReturnType<typeof getProductMeasureWorklist>>;
 type ProductMeasure = NonNullable<WorklistResult['list']>['items'][number];
 const pageSize = 25;
+const standardFilters = measureWorkFilters.filter((value) => value !== 'escalated');
 const buttonClass = 'inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm hover:bg-[#f4f1ec] disabled:opacity-50';
 const statusClass: Record<MeasurePlanning['status'], string> = {
   open: 'bg-red-50 text-red-700', 'in-progress': 'bg-amber-50 text-amber-800',
@@ -51,6 +55,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
   onViewChange: (board: boolean) => void;
 }) {
   const { t, language } = useMeasurePlanningT();
+  const currentDay = useLocalDay();
   const vt = useVerificationT();
   const [versions, setVersions] = useState<WorklistResult['versions']>([]);
   const [worklist, setWorklist] = useState<WorklistResult['list']>(null);
@@ -95,20 +100,26 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
 
   const frozen = worklist?.version.status === 'frozen';
   const frozenDate = worklist?.version.frozenAt;
-  const today = frozen && frozenDate ? frozenDate.toISOString().slice(0, 10) : localDateKey(new Date());
-  const upcoming = addCalendarDays(today, 7);
+  const today = frozen && frozenDate ? frozenDate.toISOString().slice(0, 10) : currentDay;
+  const deadlineWindow = useMemo(() => measureDeadlineWindow(today), [today]);
   const dateFormat = new Intl.DateTimeFormat(language === 'de' ? 'de-DE' : 'en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
-  const counts = { all: 0, mine: 0, overdue: 0, dueSoon: 0, verification: 0, unassigned: 0 };
-  const entries = useMemo(() => (worklist?.items ?? []).map((item) => ({
-    item, filters: matchingWorkFilters(item, worklist?.userId ?? '', today, upcoming),
-  })).sort((a, b) => Number(b.filters.includes('overdue')) - Number(a.filters.includes('overdue')) ||
+  const counts = { all: 0, mine: 0, overdue: 0, dueSoon: 0, verification: 0, unassigned: 0, escalated: 0 };
+  const entries = useMemo(() => (worklist?.items ?? []).map((item) => {
+    const filters = matchingWorkFilters(item, worklist?.userId ?? '', deadlineWindow.today, deadlineWindow.upcoming);
+    const attention = frozen ? null : measureDeadlineAttention(
+      { status: measurePlanStatus(item.plan), dueDate: item.plan.dueDate }, deadlineWindow, filters.includes('unassigned'),
+    );
+    if (isMeasureEscalated(attention)) filters.push('escalated');
+    return { item, filters, attention };
+  }).sort((a, b) => Number(b.filters.includes('escalated')) - Number(a.filters.includes('escalated')) ||
+    Number(b.filters.includes('overdue')) - Number(a.filters.includes('overdue')) ||
     (a.item.plan.dueDate ?? '9999-12-31').localeCompare(b.item.plan.dueDate ?? '9999-12-31') ||
-    a.item.title.localeCompare(b.item.title)), [worklist, today, upcoming]);
+    a.item.title.localeCompare(b.item.title)), [worklist, frozen, deadlineWindow]);
   entries.forEach((entry) => entry.filters.forEach((key) => { counts[key] += 1; }));
   const resolved = entries.filter(({ item }) => item.plan.riskAccepted || item.plan.status === 'mitigated').length;
-  const filters = frozen ? measureWorkFilters.filter((value) =>
-    value !== 'mine' && (frozenDate || (value !== 'overdue' && value !== 'dueSoon'))) : measureWorkFilters;
-  const currentFilter = filters.includes(filter) ? filter : 'all';
+  const filters = frozen ? standardFilters.filter((value) =>
+    value !== 'mine' && (frozenDate || (value !== 'overdue' && value !== 'dueSoon'))) : standardFilters;
+  const currentFilter = filter === 'escalated' ? (frozen ? 'all' : filter) : filters.includes(filter) ? filter : 'all';
   const search = query.trim().toLocaleLowerCase();
   const filtered = entries.filter(({ item, filters }) => filters.includes(currentFilter) &&
     (!status || measurePlanStatus(item.plan) === status) &&
@@ -238,6 +249,16 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
             <div className="h-full bg-green-600" style={{ width: `${resolved / entries.length * 100}%` }} />
           </div>
         </div>}
+        {!frozen && (counts.escalated > 0 || currentFilter === 'escalated') && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+            <p>{t.deadlines.escalationCount(counts.escalated)}</p>
+            <button type="button" aria-pressed={currentFilter === 'escalated'} disabled={busy}
+              onClick={() => { setFilter(currentFilter === 'escalated' ? 'all' : 'escalated'); setPage(0); }}
+              className={cn(buttonClass, currentFilter === 'escalated' && 'border-amber-700 font-semibold')}>
+              {t.deadlines.escalations}
+            </button>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
           {filters.map((value) => (
             <button key={value} type="button" aria-pressed={currentFilter === value} disabled={busy}
@@ -291,11 +312,11 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eeeae4]">
-              {rows.map(({ item, filters }) => {
+              {rows.map(({ item, filters, attention }) => {
                 const key = rowKey(item);
                 const linked = key === linkedKey;
                 const planStatus = measurePlanStatus(item.plan);
-                const overdue = (!frozen || !!frozenDate) && filters.includes('overdue');
+                const archivedOverdue = !!(frozen && frozenDate && filters.includes('overdue'));
                 return (
                   <Fragment key={key}>
                     <tr ref={linked ? linkedRow : undefined} tabIndex={linked ? -1 : undefined}
@@ -304,9 +325,8 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
                       <th scope="row" className="px-3 py-2.5 font-medium">{item.title}</th>
                       <td className="px-3 py-2.5">{item.componentLabel}<span className="block text-xs text-[#6b6460]">{item.diagramName}</span></td>
                       <td className="px-3 py-2.5">{item.plan.owner || t.unassigned}</td>
-                      <td className={cn('whitespace-nowrap px-3 py-2.5', overdue && 'text-red-700')}>
-                        {item.plan.dueDate ? <time dateTime={item.plan.dueDate}>{dateFormat.format(new Date(item.plan.dueDate))}</time> : '—'}
-                        {overdue && <span className="block text-xs font-medium">{frozen ? t.archive.overdue : t.filters.overdue}</span>}
+                      <td className="min-w-32 px-3 py-2.5">
+                        <MeasureDeadline dueDate={item.plan.dueDate} attention={attention} archivedOverdue={archivedOverdue} dateFormat={dateFormat} />
                       </td>
                       <td className="px-3 py-2.5">
                         <span className={cn('rounded px-1.5 py-0.5 text-xs font-medium', statusClass[planStatus])}>{t.statuses[planStatus]}</span>

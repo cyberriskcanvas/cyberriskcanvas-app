@@ -2,7 +2,7 @@ import type { Measure } from '@/types';
 import type { VerificationStatus, VerificationTest } from './measureVerification';
 
 export const measureStatuses = ['open', 'in-progress', 'mitigated', 'risk-accepted'] as const;
-export const measureWorkFilters = ['all', 'mine', 'overdue', 'dueSoon', 'verification', 'unassigned'] as const;
+export const measureWorkFilters = ['all', 'mine', 'overdue', 'dueSoon', 'verification', 'unassigned', 'escalated'] as const;
 export type MeasureWorkFilter = (typeof measureWorkFilters)[number];
 
 export type MeasurePlanning = {

@@ -12,6 +12,8 @@
 
 In **Reports & exports → Measures**, switch between **List** and **Kanban**. Both views use the same search, filters and version selection. In the working version, use a card’s **Move to…** menu to update its status or open **Actions** to edit the plan. Status changes appear in the planning history. Release boards are read-only.
 
+**My measures** on the product dashboard highlights your implementation deadlines up to seven days ahead, on the due date and after it passes. In a product's working version, **Escalations** shows open or in-progress measures at least seven calendar days overdue and due measures without an assignee. Use the filtered list or board to assign, reschedule or implement them. Measures awaiting verification stay under **To verify**.
+
 ### Compliance and reporting
 
 | Scope | Product support |

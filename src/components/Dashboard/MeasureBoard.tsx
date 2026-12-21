@@ -7,6 +7,8 @@ import { cn } from '@/utils/cn';
 import type { MeasureEvidenceFile } from '@/utils/measureEvidence';
 import { measureCanvasHref, measurePlanStatus, measureStatuses, measureTargetKey, type MeasureWorkFilter, type MeasureWorkItem } from '@/utils/measurePlanning';
 import { MeasureVerificationSummary } from './MeasureVerificationSummary';
+import { MeasureDeadline } from './MeasureDeadline';
+import type { MeasureAttention } from '@/utils/measureDeadlines';
 
 type BoardItem = MeasureWorkItem & { evidenceFiles: MeasureEvidenceFile[] };
 type MovableStatus = Exclude<BoardItem['plan']['status'], 'risk-accepted'>;
@@ -15,7 +17,7 @@ const columnColor = { open: 'border-l-red-500', 'in-progress': 'border-l-amber-5
 const actionClass = 'text-left font-medium text-indigo-700 hover:underline disabled:opacity-50';
 
 export function MeasureBoard({ entries, linkedKey, canEdit, frozen, showOverdue, disabled, dateFormat, onMove, onEdit, onHistory, onVerification }: {
-  entries: { item: BoardItem; filters: MeasureWorkFilter[] }[];
+  entries: { item: BoardItem; filters: MeasureWorkFilter[]; attention: MeasureAttention | null }[];
   linkedKey: string | null;
   canEdit: boolean;
   frozen: boolean;
@@ -53,10 +55,10 @@ export function MeasureBoard({ entries, linkedKey, canEdit, frozen, showOverdue,
             </header>
             {column.length === 0 ? <p className="px-2 pt-2.5 pb-1 text-xs text-[#6b6460]">{t.board.empty}</p> : (
               <ul className="mt-2 space-y-2">
-                {column.map(({ item, filters }) => {
+                {column.map(({ item, filters, attention }) => {
                   const key = measureTargetKey(item);
                   const linked = key === linkedKey;
-                  const overdue = showOverdue && filters.includes('overdue');
+                  const archivedOverdue = frozen && showOverdue && filters.includes('overdue');
                   return (
                     <li key={key} tabIndex={-1} aria-current={linked ? true : undefined}
                       ref={(node) => { if (node) cards.current.set(key, node); else cards.current.delete(key); }}
@@ -67,10 +69,8 @@ export function MeasureBoard({ entries, linkedKey, canEdit, frozen, showOverdue,
                       </div>
                       <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-[#6b6460]">
                         <span>{item.plan.owner || t.unassigned}</span>
-                        {item.plan.dueDate && <span className={cn(overdue && 'font-medium text-red-700')}>
-                          <time dateTime={item.plan.dueDate}>{dateFormat.format(new Date(item.plan.dueDate))}</time>
-                          {overdue && <span> · {frozen ? t.archive.overdue : t.filters.overdue}</span>}
-                        </span>}
+                        {item.plan.dueDate && <MeasureDeadline dueDate={item.plan.dueDate} attention={attention}
+                          archivedOverdue={archivedOverdue} dateFormat={dateFormat} />}
                       </div>
                       <div className="text-xs"><MeasureVerificationSummary item={item} onOpen={() => onVerification(item)} /></div>
                       {!frozen && <div className="space-y-2 border-t border-[#eeeae4] pt-2 text-xs">

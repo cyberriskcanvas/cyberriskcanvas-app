@@ -5,6 +5,8 @@ import { assertProjectAccess } from '@/lib/access';
 import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeComponentEdit';
 import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
+import { readCiTestRuns } from '@/lib/ciTestRuns';
+import { readFrozenCiTestRuns } from '@/lib/ciTestStatus';
 import { readFrozenDiagramSnapshots, readReleaseDiagrams } from '@/lib/releaseDiagrams';
 import { canLinkSbomPackage, describeSbomArchitecture, parseSbomDeploymentKey, sbomDeploymentKey, setSbomComponentKey } from '@/utils/sbomArchitecture';
 
@@ -16,19 +18,14 @@ export async function getSbomArchitecture(projectId: string, versionId: string) 
   await assertProjectAccess(projectId, session.user.id);
   const version = await prisma.projectVersion.findFirst({
     where: { projectId, id: versionId, status: { in: ['active', 'frozen'] } },
-    select: { id: true, status: true },
+    select: { id: true, status: true, frozenCiTestRuns: true },
   });
   if (!version) return null;
 
-  const diagrams = version.status === 'active'
-    ? await readReleaseDiagrams(projectId)
-    : await readFrozenDiagramSnapshots(projectId, [versionId]);
-  // The version may have been frozen while the live diagram state was being read.
-  if (version.status === 'active' && !await prisma.projectVersion.findFirst({
-    where: { id: versionId, projectId, status: 'active' }, select: { id: true },
-  })) return null;
-
-  const components = describeSbomArchitecture(diagrams);
+  const [diagrams, ciLatest] = version.status === 'active' ? await Promise.all([
+    readReleaseDiagrams(projectId), readCiTestRuns(projectId, versionId),
+  ]) : [await readFrozenDiagramSnapshots(projectId, [versionId]), readFrozenCiTestRuns(version.frozenCiTestRuns)];
+  const components = describeSbomArchitecture(diagrams, ciLatest);
   const linkedKeys = [...new Set(components.flatMap((component) => component.keys))];
   const inventoryKeys = [...new Set(linkedKeys.flatMap((key) => parseSbomDeploymentKey(key)?.key ?? []))];
   const present = linkedKeys.length ? await prisma.projectSbomComponent.findMany({
@@ -36,6 +33,10 @@ export async function getSbomArchitecture(projectId: string, versionId: string) 
     select: { key: true, version: true }, distinct: ['key', 'version'],
   }) : [];
   const currentKeys = new Set(present.map(({ key, version }) => sbomDeploymentKey(key, version)));
+  // The version may have been frozen while the live context was being read.
+  if (version.status === 'active' && !await prisma.projectVersion.findFirst({
+    where: { id: versionId, projectId, status: 'active' }, select: { id: true },
+  })) return null;
   return {
     versionId, editable: version.status === 'active',
     snapshotAvailable: version.status === 'active' || diagrams.length > 0,

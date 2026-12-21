@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DiagramNode } from '@/types';
+import type { DiagramNode, SecurityTest } from '@/types';
 import {
   describeSbomArchitecture, indexSbomLocations, parseSbomDeploymentKey, sbomComponentKeys,
   sbomDeploymentKey, setSbomComponentKey,
@@ -46,5 +46,34 @@ describe('SBOM architecture links', () => {
     expect(index.get(first)?.map(({ name }) => name)).toEqual(['Gateway', 'Console']);
     expect(index.get(second)?.map(({ name }) => name)).toEqual(['Console']);
     expect(index.get('pkg:npm/demo@3.0.0')).toBeUndefined();
+  });
+
+  it('summarises confirmed asset ratings and measures verified by the selected CI results', () => {
+    const test: SecurityTest = {
+      id: 't', title: 'Control check', targetComponent: 'gateway', precondition: '', testSteps: [], expectedResult: '',
+      status: 'passed', source: 'manual', ciSource: 'sast',
+    };
+    const node: DiagramNode = {
+      id: 'gateway', type: 'hardware', position: { x: 0, y: 0 }, data: {
+        label: 'Gateway',
+        assets: [
+          { id: 'a', name: 'Data', category: 'data', confidentiality: 2, availability: 5 },
+          { id: 'b', name: 'Unrated', category: 'data' },
+          { id: 'c', name: 'Draft', category: 'data', confidentiality: 5, draft: true },
+        ],
+        measures: [
+          { id: 'm', title: 'Control', status: 'mitigated', securityTestIds: ['t'] },
+          { id: 'incomplete', title: 'Pending', status: 'mitigated', securityTestIds: ['t', 'deleted'] },
+          { id: 'accepted', title: 'Risk accepted', status: 'risk-accepted', securityTestIds: ['t'] },
+        ],
+        securityTests: [test],
+      },
+    };
+    const diagrams = [{ id: 'plant', name: 'Plant', nodes: [node] }];
+    expect(describeSbomArchitecture(diagrams, [{ source: 'sast', result: 'ok' }])[0]).toMatchObject({
+      assets: [{ id: 'a', name: 'Data', protectionNeed: 5 }, { id: 'b', name: 'Unrated', protectionNeed: null }],
+      verifiedMeasures: 1,
+    });
+    expect(describeSbomArchitecture(diagrams)[0].verifiedMeasures).toBe(0);
   });
 });

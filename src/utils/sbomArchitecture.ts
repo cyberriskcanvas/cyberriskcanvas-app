@@ -1,4 +1,6 @@
 import type { DiagramNode, NodeData } from '@/types';
+import type { CiLatest } from '@/lib/ciTestStatus';
+import { getMeasureVerification } from './measureVerification';
 import { zonesOf } from './modelCheck';
 
 export interface SbomArchitectureComponent {
@@ -9,6 +11,8 @@ export interface SbomArchitectureComponent {
   zone: string | null;
   exposure: NodeData['exposure'];
   keys: string[];
+  assets: { id: string; name: string; protectionNeed: number | null }[];
+  verifiedMeasures: number;
 }
 
 function isInventoryKey(value: unknown): value is string {
@@ -63,6 +67,7 @@ export function canLinkSbomPackage(nodeType: DiagramNode['type']): boolean {
 
 export function describeSbomArchitecture(
   diagrams: { id: string; name: string; nodes: unknown }[],
+  ciLatest: CiLatest[] | null = null,
 ): SbomArchitectureComponent[] {
   return diagrams.flatMap((diagram) => {
     if (!Array.isArray(diagram.nodes)) return [];
@@ -73,6 +78,13 @@ export function describeSbomArchitecture(
       diagramId: diagram.id, diagramName: diagram.name, componentId: node.id, name: node.data.label || node.id,
       zone: labels.get(zones.get(node.id) ?? '') ?? null, exposure: node.data.exposure,
       keys: sbomComponentKeys(node.data.sbomComponentKeys),
+      assets: (node.data.assets ?? []).filter(({ draft }) => !draft).map(({ id, name, confidentiality, integrity, availability }) => {
+        const ratings = [confidentiality, integrity, availability].filter((rating): rating is 1 | 2 | 3 | 4 | 5 =>
+          typeof rating === 'number' && Number.isInteger(rating) && rating >= 1 && rating <= 5);
+        return { id, name: name || id, protectionNeed: ratings.length ? Math.max(...ratings) : null };
+      }),
+      verifiedMeasures: (node.data.measures ?? []).filter((measure) =>
+        getMeasureVerification(measure, node.data.securityTests ?? [], ciLatest).status === 'verified').length,
     }));
   }).sort((a, b) => a.diagramName.localeCompare(b.diagramName) || a.name.localeCompare(b.name) || a.componentId.localeCompare(b.componentId));
 }

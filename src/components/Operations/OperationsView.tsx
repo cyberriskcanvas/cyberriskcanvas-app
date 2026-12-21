@@ -85,8 +85,9 @@ export function OperationsView({ projectId, versionId, canEdit }: Props) {
     return () => { ignore = true; };
   }, [projectId, shownVersion, sbom]);
 
-  const locations = useMemo(() => architecture?.snapshotAvailable ? indexSbomLocations(architecture.components) : undefined, [architecture]);
-  const liveLocations = !frozen && architecture?.editable === true;
+  const selectedArchitecture = architecture?.versionId === shownVersion?.id ? architecture : null;
+  const locations = useMemo(() => selectedArchitecture?.snapshotAvailable ? indexSbomLocations(selectedArchitecture.components) : undefined, [selectedArchitecture]);
+  const liveLocations = !frozen && selectedArchitecture?.editable === true;
   const editLinks = liveLocations && canEdit ? setEditingLinks : undefined;
   const missingKeys = architecture?.missingKeys.filter((key) => locations?.has(key)) ?? [];
 

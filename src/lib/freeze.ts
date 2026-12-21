@@ -5,6 +5,7 @@ import { readCiTestRuns } from './ciTestRuns';
 import { withProjectReleaseLock } from './releaseLock';
 import { readReleaseEvidence } from './releasedEvidence';
 import { collectMeasureEntries, hasLinkedCiTests } from '@/utils/measureWorklist';
+import { measureTargetKey } from '@/utils/measurePlanning';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
 import { collectRequirementTests } from '@/utils/requirementVerification';
 import { riskAssessmentMethod } from '@/utils/riskAssessment';
@@ -93,6 +94,15 @@ export async function freezeActiveVersion(opts: {
     const next = await tx.projectVersion.create({
       data: { projectId, number: active.number + 1, label: '', status: 'active', securityRequirements: frozen.securityRequirements as object },
     });
+    if (entries.length) {
+      const releasedMeasures = new Set(entries.map(({ location, measure }) => measureTargetKey({ ...location, measureId: measure.id })));
+      const links = await tx.measureJiraLink.findMany({
+        where: { projectId, versionId: active.id },
+        select: { projectId: true, diagramId: true, componentId: true, measureId: true, jiraOrigin: true, issueKey: true, issueStatus: true, syncedAt: true },
+      });
+      const carriedLinks = links.filter((link) => releasedMeasures.has(measureTargetKey(link)));
+      if (carriedLinks.length) await tx.measureJiraLink.createMany({ data: carriedLinks.map((link) => ({ ...link, versionId: next.id })) });
+    }
     return { frozenVersionId: active.id, frozenNumber: active.number, nextVersion: next };
   });
 }

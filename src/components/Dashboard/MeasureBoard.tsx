@@ -4,22 +4,24 @@ import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useMeasureDiscussionT } from '@/i18n/measureDiscussion';
+import { useMeasureJiraT } from '@/i18n/measureJira';
 import { cn } from '@/utils/cn';
 import type { MeasureEvidenceFile } from '@/utils/measureEvidence';
 import type { MeasureReviewStatus } from '@/utils/measureReview';
+import type { MeasureJiraLink } from '@/utils/measureJira';
 import { measureCanvasHref, measurePlanStatus, measureStatuses, measureTargetKey, type MeasureWorkFilter, type MeasureWorkItem } from '@/utils/measurePlanning';
 import { MeasureVerificationSummary } from './MeasureVerificationSummary';
 import { MeasureDeadline } from './MeasureDeadline';
 import { MeasureAssignee } from './MeasureAssignee';
 import type { MeasureAttention } from '@/utils/measureDeadlines';
 
-type BoardItem = MeasureWorkItem & { evidenceFiles: MeasureEvidenceFile[]; reviewStatus: MeasureReviewStatus };
+type BoardItem = MeasureWorkItem & { evidenceFiles: MeasureEvidenceFile[]; reviewStatus: MeasureReviewStatus; jira: MeasureJiraLink | null };
 type MovableStatus = Exclude<BoardItem['plan']['status'], 'risk-accepted'>;
 const movableStatuses = measureStatuses.filter((status) => status !== 'risk-accepted');
 const columnColor = { open: 'border-l-red-500', 'in-progress': 'border-l-amber-500', mitigated: 'border-l-green-600', 'risk-accepted': 'border-l-orange-600' };
 const actionClass = 'text-left font-medium text-indigo-700 hover:underline disabled:opacity-50';
 
-export function MeasureBoard({ entries, linkedKey, canEdit, frozen, showOverdue, disabled, dateFormat, onMove, onEdit, onHistory, onVerification, onDiscussion }: {
+export function MeasureBoard({ entries, linkedKey, canEdit, frozen, showOverdue, disabled, dateFormat, onMove, onEdit, onHistory, onVerification, onDiscussion, canSyncJira, onJira }: {
   entries: { item: BoardItem; filters: MeasureWorkFilter[]; attention: MeasureAttention | null }[];
   linkedKey: string | null;
   canEdit: boolean;
@@ -32,9 +34,12 @@ export function MeasureBoard({ entries, linkedKey, canEdit, frozen, showOverdue,
   onHistory: (item: BoardItem) => void;
   onVerification: (item: BoardItem) => void;
   onDiscussion: (item: BoardItem) => void;
+  canSyncJira: boolean;
+  onJira: (item: BoardItem) => void;
 }) {
   const { t } = useMeasurePlanningT();
   const { t: discussionT } = useMeasureDiscussionT();
+  const { t: jiraT } = useMeasureJiraT();
   const id = useId();
   const cards = useRef(new Map<string, HTMLLIElement>());
   const [movedCard, setMovedCard] = useState<{ key: string } | null>(null);
@@ -78,6 +83,10 @@ export function MeasureBoard({ entries, linkedKey, canEdit, frozen, showOverdue,
                           archivedOverdue={archivedOverdue} dateFormat={dateFormat} />}
                       </div>
                       <div className="text-xs"><MeasureVerificationSummary item={item} onOpen={() => onVerification(item)} /></div>
+                      {item.jira && <button type="button" onClick={() => onJira(item)} disabled={disabled}
+                        className={cn('max-w-full break-words text-xs', actionClass)}>
+                        {item.jira.issueKey} · {item.jira.issueStatus}
+                      </button>}
                       <div className="space-y-2 border-t border-[#eeeae4] pt-2 text-xs">
                         {canEdit && status !== 'risk-accepted' && (
                           <select aria-label={t.board.moveLabel(item.title)} value="" disabled={disabled}
@@ -98,6 +107,7 @@ export function MeasureBoard({ entries, linkedKey, canEdit, frozen, showOverdue,
                           <summary className="cursor-pointer font-medium text-[#3d3a36]">{t.actions}</summary>
                           <div className="mt-2 grid justify-items-start gap-2">
                             {canEdit && <button type="button" disabled={disabled} onClick={() => onEdit(item)} className={actionClass}>{t.edit}</button>}
+                            {canSyncJira && !item.jira && <button type="button" disabled={disabled} onClick={() => onJira(item)} className={actionClass}>{jiraT.title}</button>}
                             <button type="button" disabled={disabled} onClick={() => onDiscussion(item)} className={actionClass}>{discussionT.title}</button>
                             <button type="button" disabled={disabled} onClick={() => onHistory(item)} className={actionClass}>{t.history.open}</button>
                             <Link prefetch={false} href={measureCanvasHref(item)} className={actionClass}>{t.openCanvas}</Link>

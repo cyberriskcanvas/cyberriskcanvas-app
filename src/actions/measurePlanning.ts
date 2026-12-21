@@ -7,6 +7,7 @@ import { requireSession } from '@/lib/auth';
 import { readCiTestRuns } from '@/lib/ciTestRuns';
 import { readFrozenCiTestRuns } from '@/lib/ciTestStatus';
 import { prisma } from '@/lib/db';
+import { jiraConfig, jiraLinkSelect, presentJiraLink } from '@/lib/measureJira';
 import { measureReviewBasis, measureReviewOrder } from '@/lib/measureReviews';
 import { readFrozenDiagramSnapshots, readMeasureDiagrams } from '@/lib/releaseDiagrams';
 import { readReleaseBasis, readReleaseGate } from '@/lib/releaseCompliance';
@@ -104,7 +105,7 @@ export async function getProductMeasureWorklist(projectId: string, versionId?: s
   ]);
   const entries = collectMeasureEntries(diagrams);
   const ids = [...new Set(entries.flatMap(({ measure }) => (measure.evidenceFiles ?? []).map(({ id }) => id)))];
-  const [ci, files, reviews] = await Promise.all([
+  const [ci, files, reviews, jiraLinks] = await Promise.all([
     frozen ? readFrozenCiTestRuns(archived?.frozenCiTestRuns)
       : hasLinkedCiTests(entries) ? readCiTestRuns(projectId, selected.id) : [],
     ids.length ? prisma.measureEvidence.findMany({
@@ -116,22 +117,29 @@ export async function getProductMeasureWorklist(projectId: string, versionId?: s
       distinct: ['diagramId', 'componentId', 'measureId'], orderBy: measureReviewOrder,
       select: { diagramId: true, componentId: true, measureId: true, basis: true, decision: true },
     }),
+    prisma.measureJiraLink.findMany({
+      where: { versionId: selected.id, projectId }, select: { diagramId: true, componentId: true, measureId: true, ...jiraLinkSelect },
+    }),
   ]);
   const records = new Map(files.map((file) => [file.id, file]));
   const reviewsByMeasure = new Map(reviews.map((review) => [measureTargetKey(review), review]));
+  const jiraByMeasure = new Map(jiraLinks.map((link) => [measureTargetKey(link), link]));
   if (!frozen && !await prisma.projectVersion.findFirst({ where: { id: selected.id, status: 'active' }, select: { id: true } })) {
     return { versions, list: null };
   }
   return {
     versions,
     list: {
-      version: selected, canEdit, assignees, userId: session.user.id,
+      version: selected, canEdit, assignees, userId: session.user.id, canSyncJira: canEdit && !!jiraConfig(projectId),
       items: measureWorkItems(entries, ci).map((item, index) => {
         const { measure, tests } = entries[index];
         const evidenceFiles = measureEvidenceFiles(measure, item.diagramId, records, frozen);
         const review = reviewsByMeasure.get(measureTargetKey(item));
         const basis = review && measureReviewBasis(measure, tests, item.verification, item.verificationTests, evidenceFiles).basis;
-        return { ...item, evidenceFiles, reviewStatus: basis ? measureReviewStatus(review, basis) : 'none' as const };
+        return {
+          ...item, evidenceFiles, reviewStatus: basis ? measureReviewStatus(review, basis) : 'none' as const,
+          jira: presentJiraLink(jiraByMeasure.get(measureTargetKey(item))),
+        };
       }),
       snapshotsMissing: frozen && diagrams.length === 0,
       diagramNamesMissing: frozen && diagrams.some((diagram) => 'nameRecorded' in diagram && !diagram.nameRecorded),

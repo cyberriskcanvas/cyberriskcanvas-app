@@ -20,6 +20,9 @@ import { measureVerificationStatus } from '@/utils/measureVerification';
 import { MeasurePlanForm } from './MeasurePlanForm';
 import { MeasureCsvButton } from './MeasureCsvButton';
 import { MeasureHistoryDialog } from './MeasureHistoryDialog';
+import { MeasureJiraDialog } from './MeasureJiraDialog';
+import type { MeasureJiraLink } from '@/utils/measureJira';
+import { useMeasureJiraT } from '@/i18n/measureJira';
 import { MeasureDiscussionDialog } from './MeasureDiscussionDialog';
 import { MeasureReleaseBundleButton } from './MeasureReleaseBundleButton';
 import { MeasureReleasePdfButton } from './MeasureReleasePdfButton';
@@ -65,6 +68,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
   const currentDay = useLocalDay();
   const vt = useVerificationT();
   const { t: discussionT } = useMeasureDiscussionT();
+  const { t: jiraT } = useMeasureJiraT();
   const [versions, setVersions] = useState<WorklistResult['versions']>([]);
   const [worklist, setWorklist] = useState<WorklistResult['list']>(null);
   const [loading, setLoading] = useState(true);
@@ -77,6 +81,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
   const [saving, setSaving] = useState(false);
   const savePending = useRef(false);
   const [historyItem, setHistoryItem] = useState<MeasureWorkItem | null>(null);
+  const [jiraItem, setJiraItem] = useState<ProductMeasure | null>(null);
   const [discussion, setDiscussion] = useState<{ item: MeasureWorkItem; focusId?: string } | null>(null);
   const [verificationItem, setVerificationItem] = useState<ProductMeasure | null>(null);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
@@ -94,6 +99,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
     setEditing(null);
     setPage(null);
     setHistoryItem(null);
+    setJiraItem(null);
     setDiscussion(null);
     setVerificationItem(null);
     getProductMeasureWorklist(projectId, versionId || undefined).then((result) => {
@@ -183,6 +189,12 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
   function edit(item: MeasureWorkItem) {
     setEditing(rowKey(item));
     setFeedback(null);
+  }
+
+  function updateJiraLink(item: ProductMeasure, jira: MeasureJiraLink | null) {
+    setWorklist((current) => current && current.version.id === worklist?.version.id ? ({
+      ...current, items: current.items.map((row) => rowKey(row) === rowKey(item) ? { ...row, jira } : row),
+    }) : current);
   }
 
   async function save(item: MeasureWorkItem, expected: string, planning: MeasurePlanning) {
@@ -325,6 +337,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
         </div>
         {board && (filtered.length ? (
           <MeasureBoard entries={filtered} linkedKey={linkedKey} canEdit={worklist.canEdit} frozen={frozen}
+            canSyncJira={worklist.canSyncJira} onJira={setJiraItem}
             showOverdue={!frozen || !!frozenDate} disabled={busy} dateFormat={dateFormat}
             onMove={(item, next) => save(item, measurePlanningRevision(item.plan), { ...item.plan, status: next })}
             onEdit={edit} onHistory={setHistoryItem} onVerification={setVerificationItem}
@@ -353,7 +366,12 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
                       aria-current={linked ? true : undefined}
                       className={cn('hover:bg-[#faf9f7]', linked && 'bg-indigo-50 hover:bg-indigo-50')}>
                       <th scope="row" className="px-3 py-2.5 font-medium">{item.title}</th>
-                      <td className="px-3 py-2.5">{item.componentLabel}<span className="block text-xs text-[#6b6460]">{item.diagramName}</span></td>
+                      <td className="px-3 py-2.5">{item.componentLabel}<span className="block text-xs text-[#6b6460]">{item.diagramName}</span>
+                        {item.jira && <button type="button" disabled={busy} onClick={() => setJiraItem(item)}
+                          className="mt-1 block break-words text-left text-xs font-medium text-indigo-700 hover:underline disabled:opacity-50">
+                          {item.jira.issueKey} · {item.jira.issueStatus}
+                        </button>}
+                      </td>
                       <td className="px-3 py-2.5"><MeasureAssignee plan={item.plan} dateFormat={dateFormat} /></td>
                       <td className="min-w-32 px-3 py-2.5">
                         <MeasureDeadline dueDate={item.plan.dueDate} attention={attention} archivedOverdue={archivedOverdue} dateFormat={dateFormat} />
@@ -366,6 +384,8 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-right text-xs">
                         <div className="flex flex-wrap justify-end gap-2">
+                          {worklist.canSyncJira && !item.jira && <button type="button" disabled={busy} onClick={() => setJiraItem(item)}
+                            className="font-medium text-indigo-700 hover:underline disabled:opacity-50">{jiraT.title}</button>}
                           {worklist.canEdit && <button type="button" disabled={busy}
                             onClick={() => edit(item)}
                             className="inline-flex items-center gap-1 font-medium text-indigo-700 hover:underline disabled:opacity-50">
@@ -414,6 +434,13 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
           onSave={async (expected, planning) => { await save(boardEditingItem, expected, planning); }} />
       )}
       {historyItem && <MeasureHistoryDialog key={rowKey(historyItem)} item={historyItem} onClose={() => setHistoryItem(null)} />}
+      {!loading && worklist && jiraItem && (
+        <MeasureJiraDialog item={jiraItem}
+          target={{ projectId, versionId: worklist.version.id, diagramId: jiraItem.diagramId, componentId: jiraItem.componentId, measureId: jiraItem.measureId }}
+          versionLabel={frozen ? t.archive.release(worklist.version.number, worklist.version.label) : t.archive.working(worklist.version.number)}
+          canSync={worklist.canSyncJira} canEdit={worklist.canEdit}
+          onChange={(link) => updateJiraLink(jiraItem, link)} onClose={() => setJiraItem(null)} />
+      )}
       {!loading && worklist && discussion && (
         <MeasureDiscussionDialog key={JSON.stringify([worklist.version.id, rowKey(discussion.item), discussion.focusId])}
           item={discussion.item} projectId={projectId} versionId={worklist.version.id} focusId={discussion.focusId}

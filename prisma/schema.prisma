@@ -132,6 +132,7 @@ model Project {
   measureEvidence  MeasureEvidence[]
   measureComments  MeasureComment[]
   measureReviews   MeasureReview[]
+  measureJiraLinks MeasureJiraLink[]
 
   // Explicit versioning - replaces parentId / branches / lockedAt
   versions ProjectVersion[]
@@ -211,6 +212,7 @@ model ProjectVersion {
   diagramSnapshots DiagramVersion[]
   measureComments  MeasureComment[]
   measureReviews   MeasureReview[]
+  measureJiraLinks MeasureJiraLink[]
 
   @@unique([projectId, number])
   @@index([projectId])
@@ -230,11 +232,12 @@ model Diagram {
   // Soft delete: a hard delete would cascade to diagram_versions and take freeze snapshots with it.
   deletedAt DateTime?
 
-  versions        DiagramVersion[]
-  sbomComponents  SbomComponent[]
-  measureEvidence MeasureEvidence[]
-  measureComments MeasureComment[]
-  measureReviews  MeasureReview[]
+  versions         DiagramVersion[]
+  sbomComponents   SbomComponent[]
+  measureEvidence  MeasureEvidence[]
+  measureComments  MeasureComment[]
+  measureReviews   MeasureReview[]
+  measureJiraLinks MeasureJiraLink[]
 
   @@index([projectId])
   @@index([projectId, deletedAt])
@@ -321,6 +324,27 @@ model MeasureReview {
   @@index([projectId])
   @@index([diagramId])
   @@map("measure_reviews")
+}
+
+model MeasureJiraLink {
+  projectId    String
+  project      Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versionId    String
+  version      ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  diagramId    String
+  diagram      Diagram        @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  componentId  String
+  measureId    String
+  jiraOrigin   String
+  issueKey     String
+  issueStatus  String
+  syncedAt     DateTime       @default(now())
+  revision     String         @default(cuid())
+
+  @@id([versionId, diagramId, componentId, measureId])
+  @@index([projectId])
+  @@index([diagramId])
+  @@map("measure_jira_links")
 }
 
 // ─── Project Documents ────────────────────────────────────────────────────────

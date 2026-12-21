@@ -49,6 +49,12 @@ The built-in job rescans SBOMs for working versions and releases in their suppor
 
 Vulnerability matching sends package URLs to [OSV.dev](https://osv.dev/). When configured with `ANTHROPIC_API_KEY`, AI suggestions send the selected component or diagram context to Anthropic.
 
+### Jira Cloud work items
+
+Set `JIRA_CLOUD_URL` to your Jira Cloud site, for example `https://your-company.atlassian.net`. Set `JIRA_EMAIL` and `JIRA_API_TOKEN` to a Jira account and its API token for site-based basic authentication. Give that account browsing access only to the Jira projects needed for this integration. Set `JIRA_PROJECT_MAP` to a JSON object mapping CyberRisk Canvas product IDs to Jira project keys, for example `{"canvas-product-id":"ENG"}`. The `projects` table contains each product's `id` and `name`.
+
+Restart the app after configuring these server variables. Product team members can open **Jira** on a measure in the list or Kanban view, enter an existing issue key, and refresh its status on demand. The request to Jira contains the issue key and asks for the Jira project and status. Canvas stores the key, last status, and time of the successful refresh. The next working version carries the link forward, and the released version retains its recorded status.
+
 Configure webhooks in the admin area or set `SMTP_URL` and the mail settings for new findings, actively exploited vulnerabilities, and reporting or support deadline reminders. The app tracks Art. 14 reporting cases. Use the relevant reporting platform to submit them.
 
 For an external scan schedule, configure `CVE_SCAN_SECRET` in the app environment and send a bearer-authenticated `POST` to `/api/internal/cve-scan`. The optional Compose `cve-scan` profile calls this endpoint on a timer. The profile and app service must use the same secret.

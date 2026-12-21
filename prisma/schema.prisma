@@ -131,6 +131,7 @@ model Project {
   documents        ProjectDocument[]
   measureEvidence  MeasureEvidence[]
   measureComments  MeasureComment[]
+  measureReviews   MeasureReview[]
 
   // Explicit versioning - replaces parentId / branches / lockedAt
   versions ProjectVersion[]
@@ -209,6 +210,7 @@ model ProjectVersion {
   // deleted on its own while snapshots point at it, but deleting the whole project still cascades.
   diagramSnapshots DiagramVersion[]
   measureComments  MeasureComment[]
+  measureReviews   MeasureReview[]
 
   @@unique([projectId, number])
   @@index([projectId])
@@ -232,6 +234,7 @@ model Diagram {
   sbomComponents  SbomComponent[]
   measureEvidence MeasureEvidence[]
   measureComments MeasureComment[]
+  measureReviews  MeasureReview[]
 
   @@index([projectId])
   @@index([projectId, deletedAt])
@@ -291,6 +294,33 @@ model MeasureCommentMention {
   @@id([commentId, userId])
   @@index([userId, readAt])
   @@map("measure_comment_mentions")
+}
+
+model MeasureReview {
+  id            String         @id @default(cuid())
+  projectId     String
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versionId     String
+  version       ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  diagramId     String
+  diagram       Diagram        @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  componentId   String
+  measureId     String
+  attempt       Int
+  basis         String
+  requesterId   String
+  requesterName String
+  requestedAt   DateTime       @default(now())
+  decision      String?
+  reviewerName  String?
+  reviewerId    String?
+  decidedAt     DateTime?
+  note          String?
+
+  @@unique([versionId, diagramId, componentId, measureId, attempt])
+  @@index([projectId])
+  @@index([diagramId])
+  @@map("measure_reviews")
 }
 
 // ─── Project Documents ────────────────────────────────────────────────────────

@@ -7,12 +7,14 @@ import { requireSession } from '@/lib/auth';
 import { readCiTestRuns } from '@/lib/ciTestRuns';
 import { readFrozenCiTestRuns } from '@/lib/ciTestStatus';
 import { prisma } from '@/lib/db';
+import { measureReviewBasis, measureReviewOrder } from '@/lib/measureReviews';
 import { readFrozenDiagramSnapshots, readMeasureDiagrams } from '@/lib/releaseDiagrams';
 import { readReleaseBasis, readReleaseGate } from '@/lib/releaseCompliance';
 import { collectMeasureEntries, hasLinkedCiTests, measureWorkItems } from '@/utils/measureWorklist';
 import { measureEvidenceFiles } from '@/utils/measureEvidence';
 import { compareMeasurePlans, measurePlanSnapshot, readMeasurePlanHistory, type MeasureHistoryCursor, type MeasureHistoryPage } from '@/utils/measureHistory';
-import { applyMeasurePlanning, isDateKey, isMyPendingMeasure, localDateKey, measurePlanningRevision, parseMeasurePlanning, readMeasurePlanning, sameMeasureDeputy, type MeasurePlanningState, type PersonalMeasure } from '@/utils/measurePlanning';
+import { applyMeasurePlanning, isDateKey, isMyPendingMeasure, localDateKey, measurePlanningRevision, measureTargetKey, parseMeasurePlanning, readMeasurePlanning, sameMeasureDeputy, type MeasurePlanningState, type PersonalMeasure } from '@/utils/measurePlanning';
+import { measureReviewStatus } from '@/utils/measureReview';
 import type { Prisma } from '@/generated/prisma/client';
 import { visibleProjectIds } from './projects';
 
@@ -102,15 +104,21 @@ export async function getProductMeasureWorklist(projectId: string, versionId?: s
   ]);
   const entries = collectMeasureEntries(diagrams);
   const ids = [...new Set(entries.flatMap(({ measure }) => (measure.evidenceFiles ?? []).map(({ id }) => id)))];
-  const [ci, files] = await Promise.all([
+  const [ci, files, reviews] = await Promise.all([
     frozen ? readFrozenCiTestRuns(archived?.frozenCiTestRuns)
       : hasLinkedCiTests(entries) ? readCiTestRuns(projectId, selected.id) : [],
     ids.length ? prisma.measureEvidence.findMany({
       where: { id: { in: ids }, projectId },
       select: { id: true, name: true, size: true, diagramId: true, measureId: true, removedAt: true },
     }) : [],
+    prisma.measureReview.findMany({
+      where: { versionId: selected.id, projectId },
+      distinct: ['diagramId', 'componentId', 'measureId'], orderBy: measureReviewOrder,
+      select: { diagramId: true, componentId: true, measureId: true, basis: true, decision: true },
+    }),
   ]);
   const records = new Map(files.map((file) => [file.id, file]));
+  const reviewsByMeasure = new Map(reviews.map((review) => [measureTargetKey(review), review]));
   if (!frozen && !await prisma.projectVersion.findFirst({ where: { id: selected.id, status: 'active' }, select: { id: true } })) {
     return { versions, list: null };
   }
@@ -118,9 +126,13 @@ export async function getProductMeasureWorklist(projectId: string, versionId?: s
     versions,
     list: {
       version: selected, canEdit, assignees, userId: session.user.id,
-      items: measureWorkItems(entries, ci).map((item, index) => ({
-        ...item, evidenceFiles: measureEvidenceFiles(entries[index].measure, item.diagramId, records, frozen),
-      })),
+      items: measureWorkItems(entries, ci).map((item, index) => {
+        const { measure, tests } = entries[index];
+        const evidenceFiles = measureEvidenceFiles(measure, item.diagramId, records, frozen);
+        const review = reviewsByMeasure.get(measureTargetKey(item));
+        const basis = review && measureReviewBasis(measure, tests, item.verification, item.verificationTests, evidenceFiles).basis;
+        return { ...item, evidenceFiles, reviewStatus: basis ? measureReviewStatus(review, basis) : 'none' as const };
+      }),
       snapshotsMissing: frozen && diagrams.length === 0,
       diagramNamesMissing: frozen && diagrams.some((diagram) => 'nameRecorded' in diagram && !diagram.nameRecorded),
     },

@@ -6,13 +6,14 @@ import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useMeasureDiscussionT } from '@/i18n/measureDiscussion';
 import { cn } from '@/utils/cn';
 import type { MeasureEvidenceFile } from '@/utils/measureEvidence';
+import type { MeasureReviewStatus } from '@/utils/measureReview';
 import { measureCanvasHref, measurePlanStatus, measureStatuses, measureTargetKey, type MeasureWorkFilter, type MeasureWorkItem } from '@/utils/measurePlanning';
 import { MeasureVerificationSummary } from './MeasureVerificationSummary';
 import { MeasureDeadline } from './MeasureDeadline';
 import { MeasureAssignee } from './MeasureAssignee';
 import type { MeasureAttention } from '@/utils/measureDeadlines';
 
-type BoardItem = MeasureWorkItem & { evidenceFiles: MeasureEvidenceFile[] };
+type BoardItem = MeasureWorkItem & { evidenceFiles: MeasureEvidenceFile[]; reviewStatus: MeasureReviewStatus };
 type MovableStatus = Exclude<BoardItem['plan']['status'], 'risk-accepted'>;
 const movableStatuses = measureStatuses.filter((status) => status !== 'risk-accepted');
 const columnColor = { open: 'border-l-red-500', 'in-progress': 'border-l-amber-500', mitigated: 'border-l-green-600', 'risk-accepted': 'border-l-orange-600' };

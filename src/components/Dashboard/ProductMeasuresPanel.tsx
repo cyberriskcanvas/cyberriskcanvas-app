@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, History, MessageSquare, Pencil, RefreshCw, Search } from 'lucide-react';
 import { getProductMeasureWorklist, saveMeasurePlanning } from '@/actions/measurePlanning';
@@ -15,6 +15,7 @@ import {
 import { cn } from '@/utils/cn';
 import { measureExportRow } from '@/utils/measureExport';
 import type { MeasureReleaseBundleRow } from '@/utils/measureReleaseBundle';
+import type { MeasureReviewStatus, MeasureReviewTarget } from '@/utils/measureReview';
 import { measureVerificationStatus } from '@/utils/measureVerification';
 import { MeasurePlanForm } from './MeasurePlanForm';
 import { MeasureCsvButton } from './MeasureCsvButton';
@@ -44,7 +45,9 @@ const rowKey = measureTargetKey;
 function updatePlan(item: ProductMeasure, plan: MeasurePlanningState): ProductMeasure {
   const verification = plan.riskAccepted ? 'not-applicable'
     : measureVerificationStatus(item.verificationTests, plan.status === 'mitigated');
-  return { ...item, plan, verification };
+  const reviewChanged = item.reviewStatus !== 'none' && (item.plan.status !== plan.status || item.plan.riskAccepted !== plan.riskAccepted ||
+    item.plan.ownerUserId !== plan.ownerUserId || item.plan.owner !== plan.owner || item.plan.deputy?.userId !== plan.deputy?.userId);
+  return { ...item, plan, verification, reviewStatus: reviewChanged ? 'stale' : item.reviewStatus };
 }
 
 export function ProductMeasuresPanel({ projectId, projectName, initialFilter, target, versionId, onVersionChange, board, onViewChange, requestedComment }: {
@@ -111,9 +114,10 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
   const today = frozen && frozenDate ? frozenDate.toISOString().slice(0, 10) : currentDay;
   const deadlineWindow = useMemo(() => measureDeadlineWindow(today), [today]);
   const dateFormat = new Intl.DateTimeFormat(language === 'de' ? 'de-DE' : 'en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
-  const counts = { all: 0, mine: 0, overdue: 0, dueSoon: 0, verification: 0, unassigned: 0, escalated: 0 };
+  const counts = { all: 0, mine: 0, overdue: 0, dueSoon: 0, verification: 0, unassigned: 0, review: 0, escalated: 0 };
   const entries = useMemo(() => (worklist?.items ?? []).map((item) => {
     const filters = matchingWorkFilters(item, worklist?.userId ?? '', deadlineWindow.today, deadlineWindow.upcoming, worklist?.canEdit);
+    if (!frozen && item.reviewStatus === 'pending') filters.push('review');
     const attention = frozen ? null : measureDeadlineAttention(
       { status: measurePlanStatus(item.plan), dueDate: item.plan.dueDate }, deadlineWindow, filters.includes('unassigned'),
     );
@@ -125,8 +129,10 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
     a.item.title.localeCompare(b.item.title)), [worklist, frozen, deadlineWindow]);
   entries.forEach((entry) => entry.filters.forEach((key) => { counts[key] += 1; }));
   const resolved = entries.filter(({ item }) => item.plan.riskAccepted || item.plan.status === 'mitigated').length;
-  const filters = frozen ? standardFilters.filter((value) =>
-    value !== 'mine' && (frozenDate || (value !== 'overdue' && value !== 'dueSoon'))) : standardFilters;
+  const filters = standardFilters.filter((value) => {
+    if (value === 'review') return !frozen && (counts.review > 0 || filter === value);
+    return !frozen || (value !== 'mine' && (frozenDate || (value !== 'overdue' && value !== 'dueSoon')));
+  });
   const currentFilter = filter === 'escalated' ? (frozen ? 'all' : filter) : filters.includes(filter) ? filter : 'all';
   const search = query.trim().toLocaleLowerCase();
   const filtered = entries.filter(({ item, filters }) => filters.includes(currentFilter) &&
@@ -134,6 +140,11 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
     [item.title, item.diagramName, item.componentLabel, item.plan.owner, item.plan.deputy?.name ?? '']
       .some((value) => value.toLocaleLowerCase().includes(search)));
   const linkedKey = target ? rowKey(target) : null;
+  const updateReviewStatus = useCallback((scope: MeasureReviewTarget, reviewStatus: MeasureReviewStatus) => {
+    setWorklist((current) => current?.version.id === scope.versionId ? ({
+      ...current, items: current.items.map((row) => rowKey(row) === rowKey(scope) ? { ...row, reviewStatus } : row),
+    }) : current);
+  }, []);
   useEffect(() => {
     if (!requestedComment) { openedMention.current = undefined; return; }
     if (openedMention.current === requestedComment || loading || worklist?.version.id !== versionId) return;
@@ -411,7 +422,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
       )}
       {!loading && worklist && verificationItem && (
         <MeasureVerificationDialog item={verificationItem} projectId={projectId}
-          versionId={frozen ? worklist.version.id : undefined} onClose={() => setVerificationItem(null)}
+          versionId={worklist.version.id} frozen={frozen} onReviewStatus={updateReviewStatus} onClose={() => setVerificationItem(null)}
           versionLabel={frozen ? t.archive.release(worklist.version.number, worklist.version.label) : t.archive.working(worklist.version.number)} />
       )}
     </section>

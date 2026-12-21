@@ -28,11 +28,11 @@ export function collectMeasureEntries(diagrams: MeasureDiagram[], assigneeId?: s
   });
 }
 
-function hasLinkedCiTest({ measure, tests }: MeasureEntry) {
+function hasLinkedCiTest({ measure, tests }: Pick<MeasureEntry, 'measure' | 'tests'>) {
   return tests.some((test) => test.ciSource && measure.securityTestIds?.includes(test.id));
 }
 
-export function hasLinkedCiTests(entries: MeasureEntry[]) {
+export function hasLinkedCiTests(entries: Pick<MeasureEntry, 'measure' | 'tests'>[]) {
   return entries.some(hasLinkedCiTest);
 }
 

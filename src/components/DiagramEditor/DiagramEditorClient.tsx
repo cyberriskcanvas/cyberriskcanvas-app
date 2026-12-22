@@ -87,6 +87,7 @@ export default function DiagramEditorClient({
   const [activeTab, setActiveTab] = useState<ProjectTab>(initialComponentId || initialConnectionId ? 'design' : initialProjectTab ?? 'tasks');
   const [skipAutoTour, setSkipAutoTour] = useState(!!(initialComponentId || initialConnectionId));
   const [showTemplates, setShowTemplates] = useState(false);
+  const [showComponentLibrary, setShowComponentLibrary] = useState(false);
   const [showAI, setShowAI] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
   const [showAttackPaths, setShowAttackPaths] = useState(false);
@@ -277,7 +278,7 @@ export default function DiagramEditorClient({
         {/* ── Design & TARA tab content ─────────────────────────────────────── */}
         {activeTab === 'design' && (
           <div className="flex flex-1 overflow-hidden">
-            <ComponentSidebar />
+            <ComponentSidebar onOpenLibrary={editableVersionId ? () => setShowComponentLibrary(true) : undefined} />
             <main data-tour="canvas" className="relative flex-1 overflow-hidden bg-[#eeeae4]">
               <ZoomChip />
               <DiagramCanvas
@@ -286,6 +287,11 @@ export default function DiagramEditorClient({
                 userName={user.name}
                 userColor={user.color}
                 highlightedPath={highlightedPath}
+                library={showComponentLibrary && editableVersionId ? {
+                  projectId: diagram.projectId,
+                  versionId: editableVersionId,
+                  onClose: () => setShowComponentLibrary(false),
+                } : undefined}
               />
             </main>
             {/* Tour anchor divs – always in DOM so joyride can find targets for detail-panel steps */}

@@ -208,6 +208,7 @@ export interface NodeData extends Record<string, unknown> {
   securityTests?: SecurityTest[];
   /** Exact package identities from the SBOM inventory, including version. */
   sbomComponentKeys?: string[];
+  componentLibrary?: { entryId: string; version: number; name: string };
   // Security facts for the architecture check (src/utils/modelCheck.ts); unset = not stated yet
   exposure?: 'internet' | 'local-network' | 'physical' | 'none';
   authentication?: 'none' | 'password' | 'mfa' | 'certificate';

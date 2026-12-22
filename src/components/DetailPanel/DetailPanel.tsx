@@ -14,6 +14,8 @@ import { IecConduitEditor } from './tabs/IecConduitEditor';
 import { cn } from '@/utils/cn';
 import type { NodeData, Risk, SecurityTest } from '@/types';
 import { useTourStore } from '@/store/tourStore';
+import { useComponentLibraryT } from '@/i18n/componentLibrary';
+import { libraryVersion } from '@/utils/componentLibrary';
 
 interface Tab {
   id: string;
@@ -30,6 +32,7 @@ const MAX_WIDTH = 640;
 const DEFAULT_WIDTH = 380;
 
 export function DetailPanel({ editableVersionId }: { editableVersionId: string | null }) {
+  const library = useComponentLibraryT();
   const { selectedNodeId, selectedEdgeId, nodes, edges, closeDetailPanel } = useDiagramStore();
   const activeVersion = useProjectStore((s) => s.activeVersion);
   const iec62443 = useProjectStore((s) => s.iec62443);
@@ -196,6 +199,9 @@ export function DetailPanel({ editableVersionId }: { editableVersionId: string |
             )}
           </div>
           <h2 className="mt-0.5 truncate text-sm font-semibold text-[#1a1917]">{String(data.label)}</h2>
+          {typeof data.componentLibrary?.name === 'string' && libraryVersion(data.componentLibrary.version) && (
+            <p className="mt-0.5 break-words text-xs text-[#6b6460]">{library.pinned(data.componentLibrary.name, data.componentLibrary.version)}</p>
+          )}
         </div>
         <button
           onClick={closeDetailPanel}

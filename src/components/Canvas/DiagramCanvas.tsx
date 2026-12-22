@@ -29,6 +29,8 @@ import { saveCanvasDiagram } from '@/services/saveCanvasDiagram';
 import type { DiagramNode, DiagramEdge, DragData, HardwareNodeData, SoftwareNodeData, BoundaryNodeData, NoteNodeData } from '@/types';
 import type { AttackPath } from '@/utils/attackPaths';
 import { detectEdgeProtocol } from '@/utils/detectEdgeProtocol';
+import { ComponentLibraryDialog } from '@/components/Sidebar/ComponentLibraryDialog';
+import { newNodeFromLibrary, type ComponentLibrarySelection } from '@/utils/componentLibrary';
 
 const nodeTypes: NodeTypes = {
   hardware: HardwareNode,
@@ -49,6 +51,7 @@ interface DiagramCanvasProps {
   userName?: string;
   userColor?: string;
   highlightedPath?: AttackPath | null;
+  library?: { projectId: string; versionId: string; onClose: () => void };
 }
 
 // Returns the smallest boundary node whose bounding box contains the given point
@@ -84,16 +87,16 @@ function pathEdgeStyle(score: number): React.CSSProperties {
   return { stroke: '#22c55e', strokeWidth: 2.5 };
 }
 
-export function DiagramCanvas({ diagramId, highlightedPath }: DiagramCanvasProps) {
+export function DiagramCanvas({ diagramId, highlightedPath, library }: DiagramCanvasProps) {
   const { t: pt } = usePanelsT();
   const {
     nodes, edges, viewport,
     onNodesChange, onEdgesChange,
     setEdges, setViewport,
-    addNode, selectNode, selectEdge, reparentNode,
+    addNode, selectNode, selectEdge, reparentNode, openNodeTab,
   } = useDiagramStore();
 
-  const { getIntersectingNodes, getNode } = useReactFlow<DiagramNode, DiagramEdge>();
+  const { getIntersectingNodes, getNode, screenToFlowPosition } = useReactFlow<DiagramNode, DiagramEdge>();
   const { emitCursor, broadcastNodes, broadcastEdges } = useCollaboration(diagramId);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rfWrapper = useRef<HTMLDivElement>(null);
@@ -143,7 +146,7 @@ export function DiagramCanvas({ diagramId, highlightedPath }: DiagramCanvasProps
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const id = selectedNodeId;
-      if (!id) return;
+      if (!id || library) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === ']' && e.shiftKey) { e.preventDefault(); bringToFront(id); }
       else if (e.key === '[' && e.shiftKey) { e.preventDefault(); sendToBack(id); }
@@ -152,13 +155,13 @@ export function DiagramCanvas({ diagramId, highlightedPath }: DiagramCanvasProps
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [selectedNodeId, bringForward, sendBackward, bringToFront, sendToBack]);
+  }, [selectedNodeId, bringForward, sendBackward, bringToFront, sendToBack, library]);
 
   // Data is pre-loaded by the Server Component (DiagramEditorClient) via store.
   // No fetch needed here - the canvas reads from the Zustand store.
 
   // Auto-save with debounce
-  const scheduleSave = useCallback(() => {
+  const scheduleSave = useCallback((delay = 1500) => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
       if (useDiagramStore.getState().diagramId !== diagramId) return;
@@ -169,7 +172,7 @@ export function DiagramCanvas({ diagramId, highlightedPath }: DiagramCanvasProps
           setSaveError(msg);
           console.error('[autosave]', err);
         });
-    }, 1500);
+    }, delay);
   }, [diagramId]);
 
   const handleNodesChange: OnNodesChange<DiagramNode> = useCallback(
@@ -351,6 +354,17 @@ export function DiagramCanvas({ diagramId, highlightedPath }: DiagramCanvasProps
     [addNode, broadcastNodes, scheduleSave, viewport],
   );
 
+  function insertLibraryComponent(selection: ComponentLibrarySelection) {
+    const bounds = rfWrapper.current?.getBoundingClientRect();
+    if (!bounds) return;
+    const position = screenToFlowPosition({ x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 });
+    const node = newNodeFromLibrary(selection, position, () => crypto.randomUUID());
+    addNode(node);
+    openNodeTab(node.id, 'overview');
+    broadcastNodes(useDiagramStore.getState().nodes);
+    scheduleSave(0);
+  }
+
   return (
     <div ref={rfWrapper} className="relative h-full w-full" onMouseMove={emitCursor}>
       {saveError && (
@@ -407,6 +421,9 @@ export function DiagramCanvas({ diagramId, highlightedPath }: DiagramCanvasProps
         <CursorOverlay />
       </ReactFlow>
 
+      {library && (
+        <ComponentLibraryDialog key={library.versionId} {...library} diagramId={diagramId} onInsert={insertLibraryComponent} />
+      )}
       {contextMenu && (
         <ContextMenu
           nodeId={contextMenu.nodeId}

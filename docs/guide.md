@@ -12,6 +12,8 @@
 
 In **Reports & exports → Measures**, switch between **List** and **Kanban**. Both views use the same search, filters and version selection. In the working version, use a card’s **Move to…** menu to update its status or open **Actions** to edit the plan. Status changes appear in the planning history. Release boards are read-only.
 
+Use **Component library** in the Canvas sidebar to reuse hardware and software across products in the same team. Projects without a team share a personal library for their owner. Select a Canvas component and open **Publish selected component** to create an entry or publish a new version of an existing one. To reuse it, choose an entry and version and select **Insert component**. The copy shows the library version in its detail panel. It starts with reusable assets, draft threats, open measures, and untested security test definitions. The product keeps its own risk assessments, assignments, and test evidence.
+
 **My measures** on the product dashboard highlights your implementation deadlines up to seven days ahead, on the due date and after it passes. In a product's working version, **Escalations** shows open or in-progress measures at least seven calendar days overdue and due measures without an assignee. Use the filtered list or board to assign, reschedule or implement them. Measures awaiting verification stay under **To verify**.
 
 ### Compliance and reporting

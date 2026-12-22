@@ -20,6 +20,7 @@ model Team {
   members       TeamMember[]
   projects      Project[]
   threatLibrary TeamThreatLibraryEntry[]
+  componentLibrary ComponentLibraryEntry[]
 
   @@map("teams")
 }
@@ -64,8 +65,37 @@ model User {
   feedbackVotes FeedbackVote[]
   memberships   TeamMember[]
   apiKeys       ApiKey[]
+  componentLibrary ComponentLibraryEntry[]
 
   @@map("users")
+}
+
+model ComponentLibraryEntry {
+  id            String                    @id @default(cuid())
+  teamId        String?
+  team          Team?                     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  ownerId       String?
+  owner         User?                     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name          String
+  nodeType      String
+  updatedAt     DateTime                  @updatedAt
+  versions      ComponentLibraryVersion[]
+
+  @@index([teamId, updatedAt])
+  @@index([ownerId, updatedAt])
+  @@map("component_library_entries")
+}
+
+model ComponentLibraryVersion {
+  entryId     String
+  entry       ComponentLibraryEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  number      Int
+  snapshot    Json
+  createdBy   String
+  createdAt   DateTime              @default(now())
+
+  @@id([entryId, number])
+  @@map("component_library_versions")
 }
 
 // Legacy product key rows retained for database compatibility.

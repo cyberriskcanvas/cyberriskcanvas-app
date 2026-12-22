@@ -1,5 +1,6 @@
 import type { Prisma } from '@/generated/prisma/client';
 import { prisma } from './db';
+import { freezeIecSecurityLevels } from './iecSecurityLevels';
 import { readReleaseDiagrams, type ReleaseDiagrams } from './releaseDiagrams';
 import { readCiTestRuns } from './ciTestRuns';
 import { withProjectReleaseLock } from './releaseLock';
@@ -103,6 +104,7 @@ export async function freezeActiveVersion(opts: {
       const carriedLinks = links.filter((link) => releasedMeasures.has(measureTargetKey(link)));
       if (carriedLinks.length) await tx.measureJiraLink.createMany({ data: carriedLinks.map((link) => ({ ...link, versionId: next.id })) });
     }
+    await freezeIecSecurityLevels(tx, projectId, active.id, next.id, snapshots, frozenCiTestRuns);
     return { frozenVersionId: active.id, frozenNumber: active.number, nextVersion: next };
   });
 }

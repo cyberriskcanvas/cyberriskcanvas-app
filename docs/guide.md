@@ -29,6 +29,8 @@ Reports include PDF, CSV and OSCAL exports. The organisation settings contain th
 
 For IEC 62443 products, open a connection that crosses a zone boundary and expand **IEC 62443 · Conduit assessment**. Select a target Security Level and link an endpoint test or document why a requirement does not apply. Under **Reports & exports → Compliance**, the Conduits section shows the coverage of the included IEC 62443-3-3 catalogue and flags assessments for review after changes to the connection.
 
+Expand **IEC 62443 · Security levels by FR** to document an SL-T and an assessed SL-A separately for each zone or conduit and Foundational Requirement. An SL-A entry requires an evidence URL and rationale. These are expert assessments recorded alongside the catalogue checks. Updates to the relevant architecture or tests flag the saved level for review. Select a released product version to see the assessment and its review status at release.
+
 ## Self-hosting
 
 Start with the [Docker Compose quick start](../README.md#quick-start). [`.env.example`](../.env.example) lists configuration values. The [Compose file](../docker-compose.yml) shows which ones are passed into the app container.

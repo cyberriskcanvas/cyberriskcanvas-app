@@ -28,6 +28,7 @@ import { ThreatsBreakdown } from '@/components/Dashboard/ThreatsBreakdown';
 import { ComplianceOverview } from '@/components/Dashboard/ComplianceOverview';
 import { IecZoneGaps } from '@/components/Dashboard/IecZoneGaps';
 import { IecConduitGaps } from '@/components/Dashboard/IecConduitGaps';
+import { IecSecurityLevels } from '@/components/Dashboard/IecSecurityLevels';
 import { ProductMeasuresPanel } from '@/components/Dashboard/ProductMeasuresPanel';
 import { TraceabilityMatrix } from '@/components/Dashboard/TraceabilityMatrix';
 import { TraceabilityGaps } from '@/components/Dashboard/TraceabilityGaps';
@@ -340,12 +341,13 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
         )}
 
         {validTab === 'compliance' && (
-          <div className="grid gap-6 xl:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
             {iec62443 && <ComplianceOverview compliance={summary.compliance} />}
             <CRAReadinessPanel summary={summary} isLocked={lockState.isLocked} />
             {iec62443 && <div className="xl:col-span-2"><IecZoneGaps key={diagramId} diagramId={diagramId} nodes={nodes} ciLatest={ciLatest} /></div>}
             {iec62443 && <div className="xl:col-span-2"><IecConduitGaps key={diagramId} diagramId={diagramId} nodes={nodes}
               edges={initialEdges as DiagramEdge[]} ciLatest={ciLatest} /></div>}
+            {iec62443 && <div className="min-w-0 xl:col-span-2"><IecSecurityLevels key={diagramId} diagramId={diagramId} /></div>}
             {iec62443 && <div className="xl:col-span-2"><MultiStandardMatrix summary={summary} /></div>}
           </div>
         )}

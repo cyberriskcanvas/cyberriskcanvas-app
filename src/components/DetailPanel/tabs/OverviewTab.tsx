@@ -9,6 +9,8 @@ import { useT } from '@/hooks/useT';
 import { useSbomArchitectureT } from '@/i18n/sbomArchitecture';
 import { formatSbomDeploymentKey, sbomComponentKeys } from '@/utils/sbomArchitecture';
 import { ComponentLifecycleEditor } from '../ComponentLifecycleEditor';
+import { ComponentLibraryRequirements } from '../ComponentLibraryRequirements';
+import type { ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 import {
   ASSUMPTION_IDS,
   PROTECTION_PRESET_IDS,
@@ -51,9 +53,11 @@ interface Props {
   data: NodeData;
   nodeType: string;
   editableVersionId: string | null;
+  requirements: ProductSecurityRequirement[];
+  onRequirementsChange: (requirements: ProductSecurityRequirement[]) => void;
 }
 
-export function OverviewTab({ nodeId, data, nodeType, editableVersionId }: Props) {
+export function OverviewTab({ nodeId, data, nodeType, editableVersionId, requirements, onRequirementsChange }: Props) {
   const { updateNodeData } = useDiagramStore();
   const diagramId = useDiagramStore((state) => state.diagramId);
   const iec62443 = useProjectStore((s) => s.iec62443);
@@ -259,6 +263,10 @@ export function OverviewTab({ nodeId, data, nodeType, editableVersionId }: Props
         <>
           {(nodeType === 'hardware' || nodeType === 'software') &&
             <ComponentLifecycleEditor data={data} nodeId={nodeId} versionId={editableVersionId} />}
+          {editableVersionId && data.componentLibrary?.requirementTests && (
+            <ComponentLibraryRequirements pin={data.componentLibrary} nodeId={nodeId} versionId={editableVersionId}
+              requirements={requirements} onChange={onRequirementsChange} />
+          )}
           {iec62443 && <Field label={ov.securityLevel}>
             <select
               value={String(data.securityLevel ?? '')}

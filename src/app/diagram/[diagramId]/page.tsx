@@ -61,6 +61,7 @@ export default async function DiagramEditorPage({ params, searchParams }: Props)
       initialComponentTab={search.view === 'measures' || search.view === 'iec62443' ? search.view : 'overview'}
       initialMeasureId={initialMeasureId}
       initialProjectTab={initialProjectTab}
+      initialAssessmentView={initialProjectTab === 'assessment' && search.view === 'requirements' ? 'requirements' : 'risks'}
       riskAssessmentTarget={initialProjectTab === 'assessment'
         ? readRiskAssessmentTarget(search.component, search.risk, search.version) : null}
       diagram={{

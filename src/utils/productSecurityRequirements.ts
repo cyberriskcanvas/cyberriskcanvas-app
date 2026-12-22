@@ -25,14 +25,29 @@ type OptionalRequirementFields = 'ownerUserId' | 'verificationMethod' | 'impleme
 type RequirementInput = Omit<SecurityRequirementDraft, OptionalRequirementFields> &
   Partial<Pick<SecurityRequirementDraft, OptionalRequirementFields>>;
 
+export type RequirementLibraryComponent = { diagramId: string; componentId: string };
+export type RequirementLibrarySource = { entryId: string; version: number; templateId: string; name: string; components: RequirementLibraryComponent[] };
+
 export interface ProductSecurityRequirement extends SecurityRequirementDraft {
   id: string;
   number: number;
   revision: number;
   owner: string;
+  librarySource?: RequirementLibrarySource;
 }
 
 export const requirementLimits = { title: 180, rationale: 2500, acceptanceCriteria: 2500, references: 500, verificationMethod: 1000 } as const;
+
+function readLibrarySource(value: unknown): RequirementLibrarySource | undefined {
+  const validId = (id: unknown): id is string => typeof id === 'string' && id.length > 0 && id.length <= 200 && !id.includes('\0');
+  if (!value || typeof value !== 'object') return undefined;
+  const { entryId, templateId, version, name, components } = value as Record<string, unknown>;
+  if (!validId(entryId) || !validId(templateId) || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1 ||
+    typeof name !== 'string' || name.length > 120 || !Array.isArray(components)) return undefined;
+  const targets = components.flatMap((item) => item && validId(item.diagramId) && validId(item.componentId)
+    ? [{ diagramId: item.diagramId, componentId: item.componentId }] : []);
+  return { entryId, templateId, version, name, components: targets };
+}
 
 export function parseRequirementDraft(value: unknown): RequirementInput | null {
   if (!value || typeof value !== 'object') return null;
@@ -69,12 +84,14 @@ export function readSecurityRequirements(value: unknown): ProductSecurityRequire
     if (!draft) return [];
     const { id, number, revision, owner } = entry;
     if (typeof id !== 'string' || !Number.isSafeInteger(number) || number < 1 || !Number.isSafeInteger(revision) || revision < 1) return [];
+    const librarySource = readLibrarySource(entry.librarySource);
     return [{
       ...draft, id, number, revision,
       ownerUserId: draft.ownerUserId ?? null,
       owner: draft.ownerUserId && typeof owner === 'string' ? owner : '',
       verificationMethod: draft.verificationMethod ?? '',
       implementationStatus: draft.implementationStatus ?? 'open',
+      ...(librarySource && { librarySource }),
     }];
   });
 }

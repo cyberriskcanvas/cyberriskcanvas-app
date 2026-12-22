@@ -234,6 +234,7 @@ export interface NodeData extends Record<string, unknown> {
     updateRevision?: number;
     updated?: Partial<Record<LibraryCollection, Record<string, LibraryDefinitionUpdate>>>;
     lifecycleVersions?: Partial<Record<keyof ComponentLifecycle, number>>;
+    requirementTests?: Record<string, string>;
     reviewNotices?: LibraryReviewNotice[];
   };
   // Security facts for the architecture check (src/utils/modelCheck.ts); unset = not stated yet

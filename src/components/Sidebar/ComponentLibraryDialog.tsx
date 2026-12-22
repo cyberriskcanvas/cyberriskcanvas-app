@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import { getComponentLibraryLifecycle, getComponentLibraryVersion, listComponentLibrary, publishLibraryComponent } from '@/actions/componentLibrary';
+import { getComponentLibraryOverview, getComponentLibraryVersion, listComponentLibrary, publishLibraryComponent } from '@/actions/componentLibrary';
 import { useComponentLibraryT } from '@/i18n/componentLibrary';
 import { saveCanvasDiagram } from '@/services/saveCanvasDiagram';
 import { useDiagramStore } from '@/store/diagramStore';
@@ -12,22 +12,31 @@ import { libraryRevisionFloor } from '@/utils/componentLibraryRevisions';
 import { ComponentLibraryUsages } from './ComponentLibraryUsages';
 import { ComponentLibraryUpdate } from './ComponentLibraryUpdate';
 import { ComponentLifecycleSummary } from '@/components/DetailPanel/ComponentLifecycleSummary';
-import type { ComponentLifecycle } from '@/types';
 
 const field = 'mt-1 block w-full min-w-0 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm';
 const primary = 'rounded-md bg-indigo-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-800 disabled:opacity-50';
 const emptyEntries: ComponentLibraryEntrySummary[] = [];
 type LibraryError = Exclude<Awaited<ReturnType<typeof publishLibraryComponent>>['status'], 'saved'> | 'failed';
 
-function LibraryVersionLifecycle({ projectId, entryId, version }: { projectId: string; entryId: string; version: number }) {
-  const [lifecycle, setLifecycle] = useState<ComponentLifecycle>({});
+function LibraryVersionDetails({ projectId, entryId, version }: { projectId: string; entryId: string; version: number }) {
+  const t = useComponentLibraryT();
+  const [summary, setSummary] = useState<Awaited<ReturnType<typeof getComponentLibraryOverview>>>(null);
   useEffect(() => {
     let active = true;
-    getComponentLibraryLifecycle(projectId, entryId, version).then((result) => { if (active) setLifecycle(result); }).catch(() => {});
+    getComponentLibraryOverview(projectId, entryId, version).then((result) => { if (active) setSummary(result); }).catch(() => {});
     return () => { active = false; };
   }, [projectId, entryId, version]);
-  return Object.keys(lifecycle).length > 0
-    ? <div className="rounded-md bg-[#faf9f7] p-2.5"><ComponentLifecycleSummary lifecycle={lifecycle} /></div> : null;
+  if (!summary) return null;
+  return <>
+    {Object.keys(summary.lifecycle).length > 0 &&
+      <div className="rounded-md bg-[#faf9f7] p-2.5"><ComponentLifecycleSummary lifecycle={summary.lifecycle} /></div>}
+    {summary.requirements.length > 0 && <details className="rounded-md bg-[#faf9f7] p-2.5 text-sm">
+      <summary className="cursor-pointer font-medium">{t.requirements.title} ({summary.requirements.length})</summary>
+      <ul className="mt-2 max-h-40 list-disc space-y-1 overflow-auto break-words pl-5 text-xs">
+        {summary.requirements.map(({ id, title }) => <li key={id}>{title}</li>)}
+      </ul>
+    </details>}
+  </>;
 }
 
 export function ComponentLibraryDialog({ projectId, diagramId, versionId, onInsert, onClose }: {
@@ -128,7 +137,7 @@ export function ComponentLibraryDialog({ projectId, diagramId, versionId, onInse
               </select>
             </label>
           </div>
-          {number !== undefined && <LibraryVersionLifecycle key={`${projectId}:${selected.id}:${number}`} projectId={projectId} entryId={selected.id} version={number} />}
+          {number !== undefined && <LibraryVersionDetails key={`${projectId}:${selected.id}:${number}`} projectId={projectId} entryId={selected.id} version={number} />}
           <button type="button" className={primary} disabled={!!working} onClick={() => void insert()}>{working === 'inserting' ? t.inserting : t.insert}</button>
           <details open={showUsages} className="border-t border-[#eeeae4] pt-3" onToggle={(event) => setShowUsages(event.currentTarget.open)}>
             <summary className="cursor-pointer text-sm font-medium">{t.usages}</summary>
@@ -149,6 +158,7 @@ export function ComponentLibraryDialog({ projectId, diagramId, versionId, onInse
         {component ? <form className="mt-3 space-y-3" onSubmit={(event) => { event.preventDefault(); void publish(); }}>
           <p className="break-words text-sm font-medium">{component.data.label}</p>
           <p className="text-xs text-[#6b6460]">{t.portable}</p>
+          <p className="text-xs text-[#6b6460]">{t.requirements.publish}</p>
           <fieldset disabled={!!working || !entries || loadError} className="space-y-3">
             <label className="block text-sm font-medium">{t.destination}
               <select className={field} value={publishingTo?.id ?? ''} onChange={(event) => setDestination(event.target.value)}>

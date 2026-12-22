@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { DiagramCanvas } from '@/components/Canvas/DiagramCanvas';
 import { ComponentSidebar } from '@/components/Sidebar/ComponentSidebar';
@@ -72,6 +72,7 @@ interface Props {
   initialComponentTab: 'overview' | 'measures' | 'iec62443';
   initialMeasureId: string | null;
   initialProjectTab: 'assessment' | 'operations' | null;
+  initialAssessmentView: 'requirements' | 'risks';
   riskAssessmentTarget: RiskAssessmentTarget | null;
 }
 
@@ -79,7 +80,7 @@ type ProjectTab = 'tasks' | 'design' | 'assessment' | 'operations' | 'documents'
 
 export default function DiagramEditorClient({
   diagram, user, activeVersion, iec62443, operatingProfile, canEdit, initialRequirements,
-  initialComponentId, initialConnectionId, initialComponentTab, initialMeasureId, initialProjectTab, riskAssessmentTarget,
+  initialComponentId, initialConnectionId, initialComponentTab, initialMeasureId, initialProjectTab, initialAssessmentView, riskAssessmentTarget,
 }: Props) {
   const t = useT();
   const journeyT = useJourneyT();
@@ -98,6 +99,15 @@ export default function DiagramEditorClient({
   // Track current versionId for operations/CSAF tabs - updates after a successful freeze
   const [currentVersionId, setCurrentVersionId] = useState<string | null>(activeVersion?.id ?? null);
   const [requirements, setRequirements] = useState(initialRequirements);
+  const mergeRequirements = useCallback((incoming: ProductSecurityRequirement[]) => {
+    setRequirements((current) => {
+      const byId = new Map(current.map((requirement) => [requirement.id, requirement]));
+      for (const requirement of incoming) {
+        if ((byId.get(requirement.id)?.revision ?? 0) < requirement.revision) byId.set(requirement.id, requirement);
+      }
+      return [...byId.values()].sort((a, b) => a.number - b.number);
+    });
+  }, []);
   const editableVersionId = canEdit && activeVersion?.status !== 'frozen' ? currentVersionId : null;
 
   const { setNodes, setEdges, setViewport, setDiagramId } = useDiagramStore();
@@ -130,7 +140,7 @@ export default function DiagramEditorClient({
       useDiagramStore.setState({ focusedMeasureId: null });
       if (initialProjectTab) setActiveTab(initialProjectTab);
     }
-  }, [diagram.id, initialComponentId, initialConnectionId, initialComponentTab, initialMeasureId, initialProjectTab]);
+  }, [diagram.id, initialComponentId, initialConnectionId, initialComponentTab, initialMeasureId, initialProjectTab, initialAssessmentView]);
 
   // The IEC option and operating profile only come from the server when a project is opened:
   // a freeze or a new version must not undo a change made in the product data
@@ -256,7 +266,7 @@ export default function DiagramEditorClient({
 
         {activeTab === 'assessment' && (
           <RiskAssessmentView
-            key={JSON.stringify([diagram.id, currentVersionId, riskAssessmentTarget])}
+            key={JSON.stringify([diagram.id, currentVersionId, initialAssessmentView, riskAssessmentTarget])}
             diagramId={diagram.id}
             projectId={diagram.projectId}
             userId={user.id}
@@ -266,7 +276,8 @@ export default function DiagramEditorClient({
             editableVersionId={editableVersionId}
             target={riskAssessmentTarget}
             requirements={requirements}
-            onRequirementsChange={setRequirements}
+            onRequirementsChange={mergeRequirements}
+            initialView={initialAssessmentView}
             onOpenComponent={(componentId, tab) => {
               useDiagramStore.getState().openNodeTab(componentId, tab);
               setSkipAutoTour(true);
@@ -300,7 +311,7 @@ export default function DiagramEditorClient({
               <div data-tour="risk-matrix" className="absolute right-full top-[48%] w-1 h-1 pointer-events-none" />
               <div data-tour="measures-tracker" className="absolute right-full top-[65%] w-1 h-1 pointer-events-none" />
             </div>
-            <DetailPanel editableVersionId={editableVersionId} />
+            <DetailPanel editableVersionId={editableVersionId} requirements={requirements} onRequirementsChange={mergeRequirements} />
             {showVersions && (
               <VersionPanel
                 diagramId={diagram.id}

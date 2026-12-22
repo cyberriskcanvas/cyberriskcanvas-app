@@ -18,6 +18,7 @@ import { useComponentLibraryT } from '@/i18n/componentLibrary';
 import { additionsThrough, libraryUsage } from '@/utils/componentLibraryUpdates';
 import { ComponentLibraryReviews } from './ComponentLibraryReviews';
 import { latestLibraryRevision } from '@/utils/componentLibraryRevisions';
+import type { ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 
 interface Tab {
   id: string;
@@ -33,7 +34,10 @@ const MIN_WIDTH = 280;
 const MAX_WIDTH = 640;
 const DEFAULT_WIDTH = 380;
 
-export function DetailPanel({ editableVersionId }: { editableVersionId: string | null }) {
+export function DetailPanel({ editableVersionId, requirements, onRequirementsChange }: {
+  editableVersionId: string | null; requirements: ProductSecurityRequirement[];
+  onRequirementsChange: (requirements: ProductSecurityRequirement[]) => void;
+}) {
   const library = useComponentLibraryT();
   const { selectedNodeId, selectedEdgeId, nodes, edges, closeDetailPanel } = useDiagramStore();
   const activeVersion = useProjectStore((s) => s.activeVersion);
@@ -276,7 +280,8 @@ export function DetailPanel({ editableVersionId }: { editableVersionId: string |
 
       {/* Tab content */}
       <div className="flex-1 overflow-y-auto">
-        {activeTab === 'overview' && <OverviewTab key={selectedNodeId} nodeId={selectedNodeId} data={data} nodeType={nodeType} editableVersionId={editableVersionId} />}
+        {activeTab === 'overview' && <OverviewTab key={selectedNodeId} nodeId={selectedNodeId} data={data} nodeType={nodeType}
+          editableVersionId={editableVersionId} requirements={requirements} onRequirementsChange={onRequirementsChange} />}
         {activeTab === 'assets' && <AssetsTab nodeId={selectedNodeId} data={data} />}
         {activeTab === 'risks' && <RiskFlowTab key={selectedNodeId} nodeId={selectedNodeId} nodeType={nodeType} data={data} readOnly={isLocked} />}
         {activeTab === 'iec62443' && iec62443 && <IEC62443Tab nodeId={selectedNodeId} nodeType={nodeType} data={data} />}

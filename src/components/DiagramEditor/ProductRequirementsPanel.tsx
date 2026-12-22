@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Pencil, Plus } from 'lucide-react';
 import { getRequirementVerification, saveProductSecurityRequirement } from '@/actions/productSecurityRequirements';
 import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
+import { useComponentLibraryT } from '@/i18n/componentLibrary';
 import type { FlatMeasure, FlatRisk } from '@/utils/aggregateDiagram';
 import {
   readRequirementImplementationStatus, requirementCode, requirementImplementationStatuses, requirementLimits,
@@ -39,6 +40,7 @@ export function ProductRequirementsPanel({
   onOpenRisk: (risk: RequirementRiskReference) => void;
 }) {
   const t = useSecurityRequirementsT();
+  const library = useComponentLibraryT();
   const methodId = useId();
   const statusId = useId();
   const [form, setForm] = useState<{ existing: ProductSecurityRequirement | null; draft: SecurityRequirementDraft } | null>(null);
@@ -59,11 +61,12 @@ export function ProductRequirementsPanel({
         if (!active) return;
         setVersions(result.versions);
         setVerification({ id: selectedId, result });
+        if (result.catalogue && !result.catalogue.frozen) onChange(result.catalogue.requirements);
       },
       () => { if (active) setVerification({ id: selectedId, result: null }); },
     );
     return () => { active = false; };
-  }, [projectId, selectedId]);
+  }, [projectId, selectedId, onChange]);
   const result = verification?.id === selectedId ? verification.result : null;
   const catalogue = result?.catalogue;
   const archived = !!archiveId || !!catalogue?.frozen;
@@ -216,6 +219,10 @@ export function ProductRequirementsPanel({
               </div>
             </div>
             <dl className="mt-3 space-y-2 text-sm">
+              {requirement.librarySource && <div>
+                <dt className="sr-only">{library.requirements.title}</dt>
+                <dd className="text-xs text-[#6b6460]">{library.requirements.origin(requirement.librarySource.name, requirement.librarySource.version)}</dd>
+              </div>}
               {requirement.rationale && <div><dt className="font-medium">{t.rationale}</dt><dd className="whitespace-pre-wrap">{requirement.rationale}</dd></div>}
               <div><dt className="font-medium">{t.criteria}</dt><dd className="whitespace-pre-wrap">{requirement.acceptanceCriteria}</dd></div>
               <div><dt className="font-medium">{t.owner}</dt><dd>{requirement.owner || t.unassigned}</dd></div>

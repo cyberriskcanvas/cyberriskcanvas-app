@@ -2,10 +2,11 @@ import { ALL_REQUIREMENTS } from '@/data/iec62443';
 import type { Asset, DiagramNode, HardwareComponentType, Measure, NodeData, SecurityTest, SoftwareComponentType, Threat } from '@/types';
 import { parseSecurityTests } from './securityTestEdits';
 import { readComponentLifecycle } from './componentLifecycle';
+import type { LibraryRequirement } from './componentLibraryRequirements';
 
 export type LibraryNodeType = 'hardware' | 'software';
 export type LibraryComponentSnapshot = { nodeType: LibraryNodeType; data: Pick<NodeData, 'label' | 'componentType' | 'description' | 'version' |
-  'assets' | 'threats' | 'measures' | 'securityTests' | 'componentLifecycle'> };
+  'assets' | 'threats' | 'measures' | 'securityTests' | 'componentLifecycle'>; requirements?: LibraryRequirement[] };
 export type ComponentLibraryEntrySummary = { id: string; name: string; nodeType: LibraryNodeType; latestVersion: number; versions: number[] };
 export type ComponentLibrarySelection = { entryId: string; version: number; name: string; snapshot: LibraryComponentSnapshot };
 
@@ -15,6 +16,7 @@ const assetCategories = new Set(['financial', 'operational', 'privacy', 'safety'
 const strides = new Set(['S', 'T', 'R', 'I', 'D', 'E']);
 const standardIds = new Set(ALL_REQUIREMENTS.map(({ id }) => id));
 export const libraryNameLimit = 120;
+export const librarySnapshotLimit = 500000;
 
 export function libraryRecordId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 200 && !value.includes('\0');
@@ -82,15 +84,18 @@ export function captureLibraryComponent(nodeType: unknown, value: unknown): Libr
   const snapshot = { nodeType, data: { label, componentType, description: cleanText(data.description), version: cleanText(data.version, 200),
     ...(Object.keys(lifecycle).length > 0 && { componentLifecycle: lifecycle }),
     assets, threats, measures, securityTests } } satisfies LibraryComponentSnapshot;
-  return JSON.stringify(snapshot).length <= 500000 ? snapshot : null;
+  return JSON.stringify(snapshot).length <= librarySnapshotLimit ? snapshot : null;
 }
 
 export function newNodeFromLibrary(selection: ComponentLibrarySelection, position: DiagramNode['position'], nextId: () => string): DiagramNode {
-  const { entryId, version, name, snapshot: { nodeType, data } } = selection;
+  const { entryId, version, name, snapshot: { nodeType, data, requirements } } = selection;
   const threats = new Map((data.threats ?? []).map((threat) => [threat.id, { ...threat, id: nextId() }]));
   const tests = new Map((data.securityTests ?? []).map((test) => [test.id, { ...test, id: nextId(), testSteps: [...test.testSteps],
     threatId: test.threatId ? threats.get(test.threatId)?.id : undefined }]));
-  return { id: nextId(), type: nodeType, position, data: { ...data, componentLibrary: { entryId, version, name },
+  const linkedTestIds = new Set(requirements?.flatMap(({ testIds }) => testIds));
+  const requirementTests = Object.fromEntries([...tests].filter(([id]) => linkedTestIds.has(id)).map(([id, test]) => [id, test.id]));
+  return { id: nextId(), type: nodeType, position, data: { ...data,
+    componentLibrary: { entryId, version, name, ...(requirements?.length && { requirementTests }) },
     assets: data.assets?.map((asset) => ({ ...asset, id: nextId() })), threats: [...threats.values()], securityTests: [...tests.values()],
     measures: data.measures?.map((measure) => ({ ...measure, id: nextId(),
       securityTestIds: measure.securityTestIds?.flatMap((id) => {

@@ -6,12 +6,16 @@ import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeCompo
 import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { readBufferedDiagramPatches } from '@/lib/redis';
+import { assertDiagramWriteAccess } from '@/lib/access';
+import { withProjectReleaseLock } from '@/lib/releaseLock';
 import type { Prisma } from '@/generated/prisma/client';
 import type { DiagramNode, LibraryReviewNotice, NodeData } from '@/types';
-import { captureLibraryComponent, libraryName, libraryRecordId, libraryVersion, type ComponentLibraryEntrySummary, type ComponentLibrarySelection } from '@/utils/componentLibrary';
+import { captureLibraryComponent, libraryName, libraryRecordId, librarySnapshotLimit, libraryVersion, type ComponentLibraryEntrySummary, type ComponentLibrarySelection } from '@/utils/componentLibrary';
 import { additionsThrough, compareLibraryUpdate, libraryUpdatePayload, libraryUsage, prepareLibraryAdditions, preserveLibraryUpdates } from '@/utils/componentLibraryUpdates';
 import { applyLibraryRevisions, latestLibraryRevision, libraryRevisionFloor, libraryRevisionImpact, libraryRevisionVersions, planLibraryLifecycle, planLibraryRevisions, type LibraryRevision } from '@/utils/componentLibraryRevisions';
 import { componentLifecycleRevision, lifecyclePatch, parseComponentLifecycle, readComponentLifecycle } from '@/utils/componentLifecycle';
+import { applyLibraryRequirements, captureLibraryRequirements, readLibraryRequirements } from '@/utils/componentLibraryRequirements';
+import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
 
 async function libraryScope(db: Prisma.TransactionClient, projectId: string, userId: string) {
   const project = await db.project.findFirst({
@@ -40,12 +44,13 @@ export async function getComponentLibraryVersion(projectId: string, entryId: str
   return snapshot ? { entryId, version: number, name: record.entry.name, snapshot } : null;
 }
 
-export async function getComponentLibraryLifecycle(projectId: string, entryId: string, number: number) {
+export async function getComponentLibraryOverview(projectId: string, entryId: string, number: number) {
   const record = await findLibraryVersion(projectId, entryId, number);
   const snapshot = record?.snapshot;
-  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return {};
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null;
   const data = snapshot.data;
-  return data && typeof data === 'object' && !Array.isArray(data) ? readComponentLifecycle(data.componentLifecycle) : {};
+  return { lifecycle: data && typeof data === 'object' && !Array.isArray(data) ? readComponentLifecycle(data.componentLifecycle) : {},
+    requirements: readLibraryRequirements(snapshot.requirements) };
 }
 
 async function findLibraryVersion(projectId: string, entryId: string, number: number) {
@@ -60,7 +65,56 @@ async function findLibraryVersion(projectId: string, entryId: string, number: nu
 
 function readLibrarySnapshot(nodeType: string, snapshot: Prisma.JsonValue) {
   if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null;
-  return captureLibraryComponent(nodeType, snapshot.data);
+  const captured = captureLibraryComponent(nodeType, snapshot.data);
+  const requirements = readLibraryRequirements(snapshot.requirements);
+  return captured ? { ...captured, ...(requirements.length > 0 && { requirements }) } : null;
+}
+
+export async function importLibraryRequirements(input: ComponentEditTarget & { entryId: string; version: number; templateIds: string[] }) {
+  if (!input || ![input.diagramId, input.versionId, input.componentId, input.entryId].every(libraryRecordId) ||
+    !libraryVersion(input.version) || !Array.isArray(input.templateIds) || !input.templateIds.length ||
+    input.templateIds.length > 1000 || !input.templateIds.every(libraryRecordId)) return { status: 'invalid' } as const;
+  const { user } = await requireSession();
+  await assertDiagramWriteAccess(input.diagramId, user.id);
+  const diagram = await prisma.diagram.findUnique({ where: { id: input.diagramId, deletedAt: null }, select: { projectId: true } });
+  if (!diagram) return { status: 'unavailable' } as const;
+  const { projectId } = diagram;
+  return withProjectReleaseLock(projectId, async (tx) => {
+    const scope = await libraryScope(tx, projectId, user.id);
+    if (!scope) return { status: 'unavailable' } as const;
+    const active = await tx.projectVersion.findFirst({ where: { id: input.versionId, projectId, status: 'active' },
+      select: { id: true, securityRequirements: true } });
+    if (!active) return { status: 'version-changed' } as const;
+    const [stored] = await tx.$queryRaw<{ nodes: unknown }[]>`
+      SELECT nodes FROM diagrams WHERE id = ${input.diagramId} AND "projectId" = ${projectId} AND "deletedAt" IS NULL FOR UPDATE
+    `;
+    if (!stored) return { status: 'unavailable' } as const;
+    const buffered = (await readBufferedDiagramPatches([input.diagramId])).get(input.diagramId);
+    const nodes = buffered?.nodes ?? stored.nodes;
+    const node = Array.isArray(nodes) ? (nodes as DiagramNode[]).find((candidate) => candidate?.id === input.componentId) : undefined;
+    if (node?.type !== 'hardware' && node?.type !== 'software') return { status: 'unavailable' } as const;
+    const pin = libraryUsage(node.data);
+    if (!pin || pin.entryId !== input.entryId || pin.version !== input.version) return { status: 'unavailable' } as const;
+    const record = await tx.componentLibraryVersion.findFirst({
+      where: { entryId: pin.entryId, number: pin.version, entry: { ...scope, nodeType: node.type } },
+      select: { snapshot: true, entry: { select: { name: true } } },
+    });
+    const snapshot = record && readLibrarySnapshot(node.type, record.snapshot);
+    if (!record || !snapshot) return { status: 'unavailable' } as const;
+    const wanted = new Set(input.templateIds);
+    const templates = (snapshot.requirements ?? []).filter(({ id }) => wanted.has(id));
+    if (templates.length !== wanted.size) return { status: 'invalid' } as const;
+    const testMap = new Map(Object.entries(pin.requirementTests ?? {}));
+    const tests = new Set(node.data.securityTests?.map(({ id }) => id));
+    const applied = applyLibraryRequirements(readSecurityRequirements(active.securityRequirements), templates,
+      { entryId: pin.entryId, version: pin.version, name: record.entry.name },
+      { diagramId: input.diagramId, componentId: input.componentId }, testMap, tests, randomUUID);
+    if (!applied) return { status: 'links-limit' } as const;
+    if (applied.attached) {
+      await tx.projectVersion.update({ where: { id: active.id }, data: { securityRequirements: applied.requirements.map((requirement) => ({ ...requirement })) } });
+    }
+    return { status: 'saved', ...applied } as const;
+  });
 }
 
 type Usage = { project: string; diagramId: string; diagram: string; componentId: string;
@@ -227,12 +281,16 @@ export async function publishLibraryComponent(source: ComponentEditTarget, desti
     : !fresh || !name || typeof fresh.requestId !== 'string' || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(fresh.requestId)) {
     return { status: 'invalid' };
   }
-  return editActiveComponent<PublishResult>(source, async (data, user, _requirements, { tx, projectId, nodeType }) => {
+  return editActiveComponent<PublishResult>(source, async (data, user, catalogue, { tx, projectId, nodeType }) => {
     const scope = await libraryScope(tx, projectId, user.id);
     if (!scope) return { result: { status: 'unavailable' } };
     const captured = captureLibraryComponent(nodeType, data);
     if (!captured) return { result: { status: 'invalid' } };
-    const snapshot = JSON.parse(JSON.stringify(captured)) as Prisma.InputJsonValue;
+    const requirements = captureLibraryRequirements(data, source, readSecurityRequirements(catalogue),
+      new Set(captured.data.measures?.map(({ id }) => id)), new Set(captured.data.securityTests?.map(({ id }) => id)));
+    const serialized = JSON.stringify({ ...captured, ...(requirements.length > 0 && { requirements }) });
+    if (serialized.length > librarySnapshotLimit) return { result: { status: 'invalid' } };
+    const snapshot = JSON.parse(serialized) as Prisma.InputJsonValue;
     if (fresh && name) {
       const { requestId: id } = fresh;
       const record = { id, ...scope, name, nodeType: captured.nodeType };

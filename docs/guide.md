@@ -20,6 +20,8 @@ Under **Changes you can apply**, select existing entries and compare their field
 
 On a hardware or software component, expand **Manufacturer and lifecycle** in **Overview** to record the manufacturer, the dates the supplier publishes for support end and end of life, and a source link. Save the details and publish a library version. The library shows the values for the selected version before insertion and flags milestones that have passed. Existing copies can adopt individual lifecycle fields in the version comparison. Configure the product's own CRA support period in the product information.
 
+A version includes active product requirements linked to the published component through its risks, measures or security tests. After inserting the component, expand **Library requirements** in **Overview** and select the templates to add to the product register. Each new requirement starts open and unassigned with the available copied tests linked for verification. Copies from the same library version share a requirement within the product, and the register shows its source. Use the register to maintain product decisions, risk links and evidence.
+
 **My measures** on the product dashboard highlights your implementation deadlines up to seven days ahead, on the due date and after it passes. In a product's working version, **Escalations** shows open or in-progress measures at least seven calendar days overdue and due measures without an assignee. Use the filtered list or board to assign, reschedule or implement them. Measures awaiting verification stay under **To verify**.
 
 ### Compliance and reporting

@@ -57,7 +57,7 @@ function groupByKey<T>(entries: T[], keyOf: (entry: T) => string) {
 
 export function RiskAssessmentView({
   diagramId, projectId, userId, productName, diagramName, currentVersionId, editableVersionId, target,
-  requirements, onRequirementsChange, onOpenComponent,
+  requirements, onRequirementsChange, onOpenComponent, initialView,
 }: {
   diagramId: string;
   projectId: string;
@@ -70,6 +70,7 @@ export function RiskAssessmentView({
   requirements: ProductSecurityRequirement[];
   onRequirementsChange: (requirements: ProductSecurityRequirement[]) => void;
   onOpenComponent: (componentId: string, tab: TableView | 'security-tests') => void;
+  initialView: 'requirements' | 'risks';
 }) {
   const t = useRiskAssessmentT();
   const vt = useVerificationT();
@@ -81,7 +82,7 @@ export function RiskAssessmentView({
   useCollaboration(diagramId);
   const nodes = useDiagramStore((state) => state.nodes);
   const diagramReady = useDiagramStore((state) => state.diagramId === diagramId);
-  const [view, setView] = useState<View>('risks');
+  const [view, setView] = useState<View>(initialView);
   const [selectedRiskKey, setSelectedRiskKey] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState(defaultAssessmentFilters);

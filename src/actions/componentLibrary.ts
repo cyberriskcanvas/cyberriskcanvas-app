@@ -10,7 +10,8 @@ import type { Prisma } from '@/generated/prisma/client';
 import type { DiagramNode, LibraryReviewNotice, NodeData } from '@/types';
 import { captureLibraryComponent, libraryName, libraryRecordId, libraryVersion, type ComponentLibraryEntrySummary, type ComponentLibrarySelection } from '@/utils/componentLibrary';
 import { additionsThrough, compareLibraryUpdate, libraryUpdatePayload, libraryUsage, prepareLibraryAdditions, preserveLibraryUpdates } from '@/utils/componentLibraryUpdates';
-import { applyLibraryRevisions, latestLibraryRevision, libraryRevisionFloor, libraryRevisionImpact, libraryRevisionVersions, planLibraryRevisions } from '@/utils/componentLibraryRevisions';
+import { applyLibraryRevisions, latestLibraryRevision, libraryRevisionFloor, libraryRevisionImpact, libraryRevisionVersions, planLibraryLifecycle, planLibraryRevisions, type LibraryRevision } from '@/utils/componentLibraryRevisions';
+import { componentLifecycleRevision, lifecyclePatch, parseComponentLifecycle, readComponentLifecycle } from '@/utils/componentLifecycle';
 
 async function libraryScope(db: Prisma.TransactionClient, projectId: string, userId: string) {
   const project = await db.project.findFirst({
@@ -33,16 +34,28 @@ export async function listComponentLibrary(projectId: string): Promise<Component
 }
 
 export async function getComponentLibraryVersion(projectId: string, entryId: string, number: number): Promise<ComponentLibrarySelection | null> {
+  const record = await findLibraryVersion(projectId, entryId, number);
+  if (!record) return null;
+  const snapshot = readLibrarySnapshot(record.entry.nodeType, record.snapshot);
+  return snapshot ? { entryId, version: number, name: record.entry.name, snapshot } : null;
+}
+
+export async function getComponentLibraryLifecycle(projectId: string, entryId: string, number: number) {
+  const record = await findLibraryVersion(projectId, entryId, number);
+  const snapshot = record?.snapshot;
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return {};
+  const data = snapshot.data;
+  return data && typeof data === 'object' && !Array.isArray(data) ? readComponentLifecycle(data.componentLifecycle) : {};
+}
+
+async function findLibraryVersion(projectId: string, entryId: string, number: number) {
   if (![projectId, entryId].every(libraryRecordId) || !libraryVersion(number)) return null;
   const { user } = await requireSession();
   const scope = await libraryScope(prisma, projectId, user.id);
   if (!scope) return null;
-  const record = await prisma.componentLibraryVersion.findFirst({ where: { entryId, number, entry: scope },
+  return prisma.componentLibraryVersion.findFirst({ where: { entryId, number, entry: scope },
     select: { snapshot: true, entry: { select: { name: true, nodeType: true } } },
   });
-  if (!record) return null;
-  const snapshot = readLibrarySnapshot(record.entry.nodeType, record.snapshot);
-  return snapshot ? { entryId, version: number, name: record.entry.name, snapshot } : null;
 }
 
 function readLibrarySnapshot(nodeType: string, snapshot: Prisma.JsonValue) {
@@ -90,7 +103,7 @@ export async function listComponentLibraryUsages(projectId: string, entryId: str
 
 type UpdateResult = {
   status: 'preview'; from: number; to: number; token: string; comparison: ReturnType<typeof compareLibraryUpdate>;
-  revisions: Array<Omit<ReturnType<typeof planLibraryRevisions>[number], 'values'>>;
+  revisions: Array<Omit<LibraryRevision, 'values'>>;
   impact: ReturnType<typeof libraryRevisionImpact>;
 } | { status: 'applied'; version: number; additions: Partial<NodeData>; mode: 'additions' | 'revisions' }
   | { status: 'invalid' | 'unavailable' | 'up-to-date' | 'preview-changed' };
@@ -99,6 +112,28 @@ function broadcastLibraryChange(target: ComponentEditTarget, additions: Partial<
   (globalThis as { io?: Server }).io?.to(target.diagramId).emit('component-library-updated', {
     componentId: target.componentId, additions,
   });
+}
+
+export async function saveComponentLifecycle(input: ComponentEditTarget & { expectedRevision: number; lifecycle: unknown }) {
+  if (!input || ![input.diagramId, input.versionId, input.componentId].every(libraryRecordId) ||
+    !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0 || input.expectedRevision >= Number.MAX_SAFE_INTEGER) {
+    return { status: 'invalid' } as const;
+  }
+  const lifecycle = parseComponentLifecycle(input.lifecycle);
+  if (!lifecycle) return { status: 'invalid' } as const;
+  type Result = { status: 'saved' | 'conflict'; updates: ReturnType<typeof libraryUpdatePayload> } | { status: 'invalid' };
+  const result = await editActiveComponent<Result>(input, (data, _user, _requirements, { nodeType }) => {
+    if (nodeType !== 'hardware' && nodeType !== 'software') return { result: { status: 'invalid' } };
+    const revision = componentLifecycleRevision(data);
+    if (JSON.stringify(readComponentLifecycle(data.componentLifecycle)) === JSON.stringify(lifecycle)) {
+      return { result: { status: 'saved', updates: libraryUpdatePayload(data) } };
+    }
+    if (revision !== input.expectedRevision) return { result: { status: 'conflict', updates: libraryUpdatePayload(data) } };
+    const patch = lifecyclePatch(lifecycle, revision + 1);
+    return { result: { status: 'saved', updates: libraryUpdatePayload({ ...data, ...patch }) }, patch };
+  });
+  if (result.status === 'saved') broadcastLibraryChange(input, result.updates);
+  return result;
 }
 
 export async function reviewLibraryUpdate(input: ComponentEditTarget & { version: number; expected?: string; selected?: string[] }) {
@@ -125,7 +160,9 @@ export async function reviewLibraryUpdate(input: ComponentEditTarget & { version
     const after = snapshots.get(to);
     if (!before || !after) return { result: { status: 'unavailable' } };
     const comparison = compareLibraryUpdate(before, after, data);
-    const revisions = planLibraryRevisions(data, pin, snapshots, to);
+    const lifecycle = planLibraryLifecycle(data, pin, snapshots, to);
+    comparison.metadata.push(...lifecycle.manual);
+    const revisions = [...planLibraryRevisions(data, pin, snapshots, to), ...lifecycle.revisions];
     comparison.differences = comparison.differences.filter((difference) => {
       if (difference.kind !== 'changed') return true;
       const offered = revisions.find(({ collection, sourceId }) => collection === difference.collection && sourceId === difference.id);

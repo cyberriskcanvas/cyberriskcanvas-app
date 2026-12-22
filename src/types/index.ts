@@ -173,6 +173,12 @@ export type LibraryReviewNotice = { kind: 'risk' | 'measure' | 'test'; id: strin
 // applyNodeChanges() which re-creates node objects generically.
 
 export type ComponentScope = 'placed_component' | 'rdps_backend' | 'external_3rd_party';
+export type ComponentLifecycle = {
+  manufacturer?: string;
+  supportEnd?: string;
+  endOfLife?: string;
+  lifecycleSource?: string;
+};
 
 export interface NodeData extends Record<string, unknown> {
   label: string;
@@ -217,6 +223,8 @@ export interface NodeData extends Record<string, unknown> {
   securityTests?: SecurityTest[];
   /** Exact package identities from the SBOM inventory, including version. */
   sbomComponentKeys?: string[];
+  componentLifecycle?: ComponentLifecycle;
+  componentLifecycleRevision?: number;
   componentLibrary?: {
     entryId: string;
     version: number;
@@ -225,6 +233,7 @@ export interface NodeData extends Record<string, unknown> {
     addedIn?: Partial<Record<LibraryCollection, Record<string, number>>>;
     updateRevision?: number;
     updated?: Partial<Record<LibraryCollection, Record<string, LibraryDefinitionUpdate>>>;
+    lifecycleVersions?: Partial<Record<keyof ComponentLifecycle, number>>;
     reviewNotices?: LibraryReviewNotice[];
   };
   // Security facts for the architecture check (src/utils/modelCheck.ts); unset = not stated yet

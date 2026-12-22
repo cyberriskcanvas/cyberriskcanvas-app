@@ -60,11 +60,14 @@ export function ComponentLibraryUpdate({ entry, diagramId, versionId, componentI
 
   function fieldList(fields: LibraryFieldChange[]) {
     return <dl className="my-1 space-y-2 border-l border-[#ded9cf] pl-2 text-xs">
-      {fields.map(({ field, before, after }) => <div key={field}>
+      {fields.map(({ field, before, after, local }) => <div key={field}>
         <dt className="font-medium">{t.fields[field]}</dt>
         <dd className="grid gap-1 sm:grid-cols-2">
           <div className="whitespace-pre-wrap break-words"><span className="text-[#6b6460]">{t.previous} · </span>{before || t.emptyValue}</div>
           <div className="whitespace-pre-wrap break-words"><span className="text-[#6b6460]">{t.next} · </span>{after || t.emptyValue}</div>
+          {local !== undefined && <div className="whitespace-pre-wrap break-words sm:col-span-2">
+            <span className="text-[#6b6460]">{t.productValue} · </span>{local || t.emptyValue}
+          </div>}
         </dd>
       </div>)}
     </dl>;
@@ -113,7 +116,7 @@ export function ComponentLibraryUpdate({ entry, diagramId, versionId, componentI
                   const checked = event.target.checked;
                   setChosen((keys) => checked ? [...keys, key] : keys.filter((value) => value !== key));
                 }} />
-              <span>{t.collection[collection]} · {title}</span>
+              <span>{collection === 'componentLifecycle' ? t.fields[fields[0].field] : `${t.collection[collection]} · ${title}`}</span>
             </label>
             <details className="ml-5 mt-1">
               <summary className="cursor-pointer text-xs">{t.fieldValues}</summary>

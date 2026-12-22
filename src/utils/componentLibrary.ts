@@ -1,10 +1,11 @@
 import { ALL_REQUIREMENTS } from '@/data/iec62443';
 import type { Asset, DiagramNode, HardwareComponentType, Measure, NodeData, SecurityTest, SoftwareComponentType, Threat } from '@/types';
 import { parseSecurityTests } from './securityTestEdits';
+import { readComponentLifecycle } from './componentLifecycle';
 
 export type LibraryNodeType = 'hardware' | 'software';
 export type LibraryComponentSnapshot = { nodeType: LibraryNodeType; data: Pick<NodeData, 'label' | 'componentType' | 'description' | 'version' |
-  'assets' | 'threats' | 'measures' | 'securityTests'> };
+  'assets' | 'threats' | 'measures' | 'securityTests' | 'componentLifecycle'> };
 export type ComponentLibraryEntrySummary = { id: string; name: string; nodeType: LibraryNodeType; latestVersion: number; versions: number[] };
 export type ComponentLibrarySelection = { entryId: string; version: number; name: string; snapshot: LibraryComponentSnapshot };
 
@@ -77,7 +78,9 @@ export function captureLibraryComponent(nodeType: unknown, value: unknown): Libr
     return [{ id: measure.id, title, description: cleanText(measure.description), cweId: cleanText(measure.cweId, 100), status: 'open',
       securityTestIds: links }];
   });
+  const lifecycle = readComponentLifecycle(data.componentLifecycle);
   const snapshot = { nodeType, data: { label, componentType, description: cleanText(data.description), version: cleanText(data.version, 200),
+    ...(Object.keys(lifecycle).length > 0 && { componentLifecycle: lifecycle }),
     assets, threats, measures, securityTests } } satisfies LibraryComponentSnapshot;
   return JSON.stringify(snapshot).length <= 500000 ? snapshot : null;
 }

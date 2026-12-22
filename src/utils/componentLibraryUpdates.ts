@@ -1,5 +1,6 @@
 import type { DiagramNode, LibraryCollection, NodeData } from '@/types';
 import { libraryRecordId, libraryVersion, newNodeFromLibrary, type LibraryComponentSnapshot } from './componentLibrary';
+import { componentLifecycleRevision, type LifecycleField } from './componentLifecycle';
 
 export const libraryCollections = ['assets', 'threats', 'measures', 'securityTests'] as const;
 const metadataFields = ['label', 'componentType', 'description', 'version'] as const;
@@ -7,9 +8,10 @@ const definitionFields = ['name', 'title', 'category', 'description', 'bsiCode',
   'precondition', 'testSteps', 'expectedResult', 'threatId', 'requirementId', 'securityTestIds', 'draft', 'source'] as const;
 type LibraryItem = { id: string; name?: string; title?: string };
 export type LibraryFieldChange = {
-  field: typeof metadataFields[number] | typeof definitionFields[number];
+  field: typeof metadataFields[number] | typeof definitionFields[number] | LifecycleField;
   before: string;
   after: string;
+  local?: string;
 };
 export type LibraryUpdateDifference = {
   collection: LibraryCollection;
@@ -128,12 +130,15 @@ export function prepareLibraryAdditions(after: LibraryComponentSnapshot, current
 }
 
 export function preserveLibraryUpdates(incoming: NodeData, saved: Partial<NodeData>): NodeData {
+  const lifecycleRevision = componentLifecycleRevision(saved);
+  const withLifecycle = lifecycleRevision > componentLifecycleRevision(incoming)
+    ? { ...incoming, componentLifecycle: saved.componentLifecycle, componentLifecycleRevision: lifecycleRevision } : incoming;
   const fresh = libraryUsage(saved);
   const stale = libraryUsage(incoming);
-  if (!fresh || !stale || fresh.entryId !== stale.entryId) return incoming;
+  if (!fresh || !stale || fresh.entryId !== stale.entryId) return withLifecycle;
   const prior = additionsThrough(stale);
   const revision = stale.updateRevision ?? 0;
-  if (additionsThrough(fresh) <= prior && (fresh.updateRevision ?? 0) <= revision) return incoming;
+  if (additionsThrough(fresh) <= prior && (fresh.updateRevision ?? 0) <= revision) return withLifecycle;
   const addedIn = fresh.addedIn;
   const updated = fresh.updated;
   function merge<T extends { id: string }>(collection: LibraryCollection, rows: T[] | undefined, additions: T[] | undefined) {
@@ -150,7 +155,7 @@ export function preserveLibraryUpdates(incoming: NodeData, saved: Partial<NodeDa
     });
     return missing?.length ? [...(patched ?? []), ...missing] : patched;
   }
-  return { ...incoming, componentLibrary: fresh,
+  return { ...withLifecycle, componentLibrary: fresh,
     assets: merge('assets', incoming.assets, saved.assets),
     threats: merge('threats', incoming.threats, saved.threats),
     measures: merge('measures', incoming.measures, saved.measures),
@@ -172,6 +177,7 @@ export function libraryUpdatePayload(patch: Partial<NodeData>) {
   const addedIn = patch.componentLibrary?.addedIn;
   const updated = patch.componentLibrary?.updated;
   return { componentLibrary: patch.componentLibrary,
+    componentLifecycle: patch.componentLifecycle, componentLifecycleRevision: patch.componentLifecycleRevision,
     assets: patch.assets?.filter(({ id }) => addedIn?.assets?.[id] || updated?.assets?.[id]),
     threats: patch.threats?.filter(({ id }) => addedIn?.threats?.[id] || updated?.threats?.[id]),
     measures: patch.measures?.filter(({ id }) => addedIn?.measures?.[id] || updated?.measures?.[id]),

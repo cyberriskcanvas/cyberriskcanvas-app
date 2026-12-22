@@ -8,6 +8,7 @@ import type { NodeData, HardwareComponentType, SoftwareComponentType, BoundaryTy
 import { useT } from '@/hooks/useT';
 import { useSbomArchitectureT } from '@/i18n/sbomArchitecture';
 import { formatSbomDeploymentKey, sbomComponentKeys } from '@/utils/sbomArchitecture';
+import { ComponentLifecycleEditor } from '../ComponentLifecycleEditor';
 import {
   ASSUMPTION_IDS,
   PROTECTION_PRESET_IDS,
@@ -49,9 +50,10 @@ interface Props {
   nodeId: string;
   data: NodeData;
   nodeType: string;
+  editableVersionId: string | null;
 }
 
-export function OverviewTab({ nodeId, data, nodeType }: Props) {
+export function OverviewTab({ nodeId, data, nodeType, editableVersionId }: Props) {
   const { updateNodeData } = useDiagramStore();
   const diagramId = useDiagramStore((state) => state.diagramId);
   const iec62443 = useProjectStore((s) => s.iec62443);
@@ -255,6 +257,8 @@ export function OverviewTab({ nodeId, data, nodeType }: Props) {
 
       {nodeType !== 'boundary' && (
         <>
+          {(nodeType === 'hardware' || nodeType === 'software') &&
+            <ComponentLifecycleEditor data={data} nodeId={nodeId} versionId={editableVersionId} />}
           {iec62443 && <Field label={ov.securityLevel}>
             <select
               value={String(data.securityLevel ?? '')}

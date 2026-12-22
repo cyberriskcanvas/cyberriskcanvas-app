@@ -18,6 +18,8 @@ Expand **Usages in working versions** to find products and diagrams using the se
 
 Under **Changes you can apply**, select existing entries and compare their fields. The update offers fields that still match their earlier library values and keeps the entry IDs used by the product. Review removed entries and changed relationships manually. Definitions for CI-linked tests require manual review. Changes can flag linked risks, measures and tests in the component detail panel. Affected manual tests need a new result before you can confirm their review. Product decisions and evidence remain available for that review.
 
+On a hardware or software component, expand **Manufacturer and lifecycle** in **Overview** to record the manufacturer, the dates the supplier publishes for support end and end of life, and a source link. Save the details and publish a library version. The library shows the values for the selected version before insertion and flags milestones that have passed. Existing copies can adopt individual lifecycle fields in the version comparison. Configure the product's own CRA support period in the product information.
+
 **My measures** on the product dashboard highlights your implementation deadlines up to seven days ahead, on the due date and after it passes. In a product's working version, **Escalations** shows open or in-progress measures at least seven calendar days overdue and due measures without an assignee. Use the filtered list or board to assign, reschedule or implement them. Measures awaiting verification stay under **To verify**.
 
 ### Compliance and reporting

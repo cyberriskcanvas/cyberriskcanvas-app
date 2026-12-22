@@ -7,9 +7,10 @@ import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { readBufferedDiagramPatches } from '@/lib/redis';
 import type { Prisma } from '@/generated/prisma/client';
-import type { DiagramNode, NodeData } from '@/types';
+import type { DiagramNode, LibraryReviewNotice, NodeData } from '@/types';
 import { captureLibraryComponent, libraryName, libraryRecordId, libraryVersion, type ComponentLibraryEntrySummary, type ComponentLibrarySelection } from '@/utils/componentLibrary';
-import { additionsThrough, compareLibraryUpdate, libraryUsage, prepareLibraryAdditions, preserveLibraryAdditions } from '@/utils/componentLibraryUpdates';
+import { additionsThrough, compareLibraryUpdate, libraryUpdatePayload, libraryUsage, prepareLibraryAdditions, preserveLibraryUpdates } from '@/utils/componentLibraryUpdates';
+import { applyLibraryRevisions, latestLibraryRevision, libraryRevisionFloor, libraryRevisionImpact, libraryRevisionVersions, planLibraryRevisions } from '@/utils/componentLibraryRevisions';
 
 async function libraryScope(db: Prisma.TransactionClient, projectId: string, userId: string) {
   const project = await db.project.findFirst({
@@ -50,7 +51,7 @@ function readLibrarySnapshot(nodeType: string, snapshot: Prisma.JsonValue) {
 }
 
 type Usage = { project: string; diagramId: string; diagram: string; componentId: string;
-  component: string; version: number; additionsThrough: number };
+  component: string; version: number; additionsThrough: number; latestRevision: number };
 
 export async function listComponentLibraryUsages(projectId: string, entryId: string): Promise<Usage[]> {
   if (![projectId, entryId].every(libraryRecordId)) return [];
@@ -79,7 +80,7 @@ export async function listComponentLibraryUsages(projectId: string, entryId: str
         const pin = libraryUsage(data);
         if (pin?.entryId !== entryId) continue;
         usages.push({ project: diagram.project.name, diagramId: diagram.id, diagram: diagram.name,
-          componentId: id, component: data.label, version: pin.version, additionsThrough: additionsThrough(pin) });
+          componentId: id, component: data.label, version: pin.version, additionsThrough: additionsThrough(pin), latestRevision: latestLibraryRevision(pin) });
       }
     }
     after = diagrams.length === 100 ? diagrams.at(-1)?.id : undefined;
@@ -89,23 +90,34 @@ export async function listComponentLibraryUsages(projectId: string, entryId: str
 
 type UpdateResult = {
   status: 'preview'; from: number; to: number; token: string; comparison: ReturnType<typeof compareLibraryUpdate>;
-} | { status: 'applied'; version: number; additions: Partial<NodeData> }
+  revisions: Array<Omit<ReturnType<typeof planLibraryRevisions>[number], 'values'>>;
+  impact: ReturnType<typeof libraryRevisionImpact>;
+} | { status: 'applied'; version: number; additions: Partial<NodeData>; mode: 'additions' | 'revisions' }
   | { status: 'invalid' | 'unavailable' | 'up-to-date' | 'preview-changed' };
 
-export async function reviewLibraryUpdate(input: ComponentEditTarget & { version: number; expected?: string }) {
+function broadcastLibraryChange(target: ComponentEditTarget, additions: Partial<NodeData>) {
+  (globalThis as { io?: Server }).io?.to(target.diagramId).emit('component-library-updated', {
+    componentId: target.componentId, additions,
+  });
+}
+
+export async function reviewLibraryUpdate(input: ComponentEditTarget & { version: number; expected?: string; selected?: string[] }) {
   if (!input || ![input.diagramId, input.versionId, input.componentId].every(libraryRecordId) ||
     !libraryVersion(input.version) || (input.expected !== undefined && (typeof input.expected !== 'string' || !/^[a-f0-9]{64}$/.test(input.expected)))) {
     return { status: 'invalid' } as const;
   }
+  if (input.selected !== undefined && (!input.expected || !Array.isArray(input.selected) || !input.selected.length ||
+    input.selected.length > 1000 || input.selected.some((key) => typeof key !== 'string' || key.length > 220))) return { status: 'invalid' } as const;
+  const selected = input.selected ? new Set(input.selected) : null;
   const result = await editActiveComponent<UpdateResult>(input, async (data, user, _requirements, { tx, projectId, nodeType }) => {
     const pin = libraryUsage(data);
     const scope = await libraryScope(tx, projectId, user.id);
     if (!scope || !pin || (nodeType !== 'hardware' && nodeType !== 'software')) return { result: { status: 'unavailable' } };
     const from = additionsThrough(pin);
     const to = input.version;
-    if (to <= from) return { result: { status: 'up-to-date' } };
+    if (to <= pin.version || to < libraryRevisionFloor(pin)) return { result: { status: 'up-to-date' } };
     const rows = await tx.componentLibraryVersion.findMany({
-      where: { entryId: pin.entryId, entry: { ...scope, nodeType }, number: { in: [from, to] } },
+      where: { entryId: pin.entryId, entry: { ...scope, nodeType }, number: { in: [...libraryRevisionVersions(pin), to] } },
       select: { number: true, snapshot: true },
     });
     const snapshots = new Map(rows.map(({ number, snapshot }) => [number, readLibrarySnapshot(nodeType, snapshot)]));
@@ -113,27 +125,53 @@ export async function reviewLibraryUpdate(input: ComponentEditTarget & { version
     const after = snapshots.get(to);
     if (!before || !after) return { result: { status: 'unavailable' } };
     const comparison = compareLibraryUpdate(before, after, data);
-    const token = createHash('sha256').update(JSON.stringify([input.diagramId, input.versionId, input.componentId, pin.entryId, from, to, comparison])).digest('hex');
-    if (input.expected === undefined) return { result: { status: 'preview', from, to, token, comparison } };
-    if (input.expected !== token) return { result: { status: 'preview-changed' } };
-    if (!comparison.differences.some(({ kind }) => kind === 'new')) return { result: { status: 'up-to-date' } };
-    const added = prepareLibraryAdditions(after, data, comparison, pin, to, randomUUID);
-    const patch = preserveLibraryAdditions(data, added);
-    // Include earlier additions so a client that missed a live event can catch up.
-    const addedIn = patch.componentLibrary?.addedIn;
-    const additions = { componentLibrary: patch.componentLibrary,
-      assets: patch.assets?.filter(({ id }) => addedIn?.assets?.[id]),
-      threats: patch.threats?.filter(({ id }) => addedIn?.threats?.[id]),
-      measures: patch.measures?.filter(({ id }) => addedIn?.measures?.[id]),
-      securityTests: patch.securityTests?.filter(({ id }) => addedIn?.securityTests?.[id]),
-    };
-    return { result: { status: 'applied', version: to, additions }, patch };
-  });
-  if (result.status === 'applied') {
-    (globalThis as { io?: Server }).io?.to(input.diagramId).emit('component-library-updated', {
-      componentId: input.componentId, additions: result.additions,
+    const revisions = planLibraryRevisions(data, pin, snapshots, to);
+    comparison.differences = comparison.differences.filter((difference) => {
+      if (difference.kind !== 'changed') return true;
+      const offered = revisions.find(({ collection, sourceId }) => collection === difference.collection && sourceId === difference.id);
+      const adopted = Object.values(pin.updated?.[difference.collection] ?? {})
+        .find(({ sourceId, version }) => sourceId === difference.id && version === to);
+      return !difference.fields?.every(({ field }) => offered?.fields.some((candidate) => candidate.field === field) || adopted?.fields[field]);
     });
-  }
+    const impact = libraryRevisionImpact(data, revisions, to, (pin.updateRevision ?? 0) + 1);
+    const token = createHash('sha256').update(JSON.stringify([input.diagramId, input.versionId, input.componentId,
+      pin.entryId, from, to, pin.updateRevision, comparison, revisions, impact])).digest('hex');
+    if (input.expected === undefined) return { result: { status: 'preview', from, to, token, comparison,
+      revisions: revisions.map(({ key, collection, id, sourceId, title, fields }) => ({ key, collection, id, sourceId, title, fields })), impact } };
+    if (input.expected !== token) return { result: { status: 'preview-changed' } };
+    const chosen = selected ? revisions.filter(({ key }) => selected.has(key)) : [];
+    if (selected ? chosen.length !== selected.size : !comparison.differences.some(({ kind }) => kind === 'new')) {
+      return { result: { status: 'up-to-date' } };
+    }
+    const patch = selected ? applyLibraryRevisions(data, pin, chosen, to)
+      : preserveLibraryUpdates(data, prepareLibraryAdditions(after, data, comparison, pin, to, randomUUID));
+    // Include earlier additions so a client that missed a live event can catch up.
+    const additions = libraryUpdatePayload(patch);
+    return { result: { status: 'applied', version: to, additions, mode: selected ? 'revisions' : 'additions' }, patch };
+  });
+  if (result.status === 'applied') broadcastLibraryChange(input, result.additions);
+  return result;
+}
+
+export async function confirmLibraryReview(input: ComponentEditTarget & Pick<LibraryReviewNotice, 'kind' | 'id' | 'revision'>) {
+  if (!input || ![input.diagramId, input.versionId, input.componentId, input.id].every(libraryRecordId) ||
+    !['risk', 'measure', 'test'].includes(input.kind) || !libraryVersion(input.revision)) return { status: 'invalid' } as const;
+  type Result = { status: 'saved'; updates: Partial<NodeData> } | { status: 'unavailable' | 'preview-changed' };
+  const result = await editActiveComponent<Result>(input, async (data, user, _requirements, { tx, projectId }) => {
+    const pin = libraryUsage(data);
+    if (!pin || !await libraryScope(tx, projectId, user.id)) return { result: { status: 'unavailable' } };
+    const notices = pin.reviewNotices ?? [];
+    const notice = notices.find(({ kind, id }) => kind === input.kind && id === input.id);
+    if (!notice || notice.revision !== input.revision) return { result: { status: 'preview-changed' } };
+    if (notice.reviewedAt) return { result: { status: 'saved', updates: libraryUpdatePayload(data) } };
+    if (notice.kind === 'test' && notice.previousStatus !== undefined &&
+      data.securityTests?.find(({ id }) => id === notice.id)?.status === 'untested') return { result: { status: 'unavailable' } };
+    const reviewed = { ...notice, reviewedAt: new Date().toISOString(), reviewedBy: user.name ?? '' };
+    const componentLibrary = { ...pin, updateRevision: (pin.updateRevision ?? 0) + 1,
+      reviewNotices: notices.map((item) => item === notice ? reviewed : item) };
+    return { result: { status: 'saved', updates: libraryUpdatePayload({ ...data, componentLibrary }) }, patch: { componentLibrary } };
+  });
+  if (result.status === 'saved') broadcastLibraryChange(input, result.updates);
   return result;
 }
 

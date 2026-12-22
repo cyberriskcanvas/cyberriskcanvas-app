@@ -2,10 +2,11 @@
 
 import type { Server } from 'socket.io';
 import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeComponentEdit';
-import type { SecurityTest } from '@/types';
+import type { NodeData, SecurityTest } from '@/types';
 import { parseSecurityTests, securityTestsRevision } from '@/utils/securityTestEdits';
+import { libraryUpdatePayload } from '@/utils/componentLibraryUpdates';
 
-type Result = { status: 'saved' | 'conflict'; tests: SecurityTest[] } |
+type Result = { status: 'saved'; tests: SecurityTest[] } | { status: 'conflict'; tests: SecurityTest[]; library: Partial<NodeData> } |
   { status: 'missing' | 'invalid' | 'version-changed' };
 
 export async function saveSecurityTests(input: ComponentEditTarget & {
@@ -19,7 +20,9 @@ export async function saveSecurityTests(input: ComponentEditTarget & {
   if (!tests) return { status: 'invalid' };
   const result = await editActiveComponent<Result>(input, (data) => {
     const current = data.securityTests ?? [];
-    if (securityTestsRevision(current) !== input.expected) return { result: { status: 'conflict', tests: current } };
+    if (securityTestsRevision(current, data.componentLibrary) !== input.expected) {
+      return { result: { status: 'conflict', tests: current, library: libraryUpdatePayload(data) } };
+    }
     return { result: { status: 'saved', tests }, patch: { securityTests: tests } };
   });
   if (result.status === 'saved') {

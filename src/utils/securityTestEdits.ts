@@ -1,13 +1,13 @@
-import type { SecurityTest } from '@/types';
+import type { NodeData, SecurityTest } from '@/types';
 
 const ciSources: ReadonlySet<unknown> = new Set(['sbom', 'sast', 'secrets', 'vulnscan', 'dast', 'tls', 'ports']);
 const testStatuses: ReadonlySet<unknown> = new Set(['passed', 'failed', 'untested']);
 const validText = (value: unknown, limit: number): value is string => typeof value === 'string' && value.length <= limit;
 
-export function securityTestsRevision(tests: SecurityTest[]): string {
+export function securityTestsRevision(tests: SecurityTest[], library?: NodeData['componentLibrary']): string {
   return JSON.stringify(tests.map((test) => [
     test.id, test.title, test.targetComponent, test.precondition, test.testSteps, test.expectedResult,
-    test.status, test.threatId, test.requirementId, test.source, test.ciSource,
+    test.status, test.threatId, test.requirementId, test.source, test.ciSource, library?.updated?.securityTests?.[test.id]?.fields.status ?? 0,
   ]));
 }
 

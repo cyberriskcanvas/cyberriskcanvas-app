@@ -32,6 +32,16 @@ const en = {
   noDelta: 'There are no differences in reusable data.', noNew: 'There are no new entries to add.',
   updateNote: 'Adds new entries and links within that group. Existing records, their links and their evidence stay in the product.',
   updateConflict: 'The copy or preview has changed. Open the comparison again.',
+  selectRevisions: 'Changes you can apply', fieldValues: 'Compare fields',
+  revisionNote: 'Choose entries to update. The comparison offers fields that still match their earlier library value. Review affected risks and evidence afterwards.',
+  applyRevisions: 'Apply selected changes', revisionsApplied: (version: number) => `Applied selected changes from library v${version}.`,
+  latestRevision: (version: number) => `Selected changes from v${version}`,
+  impactSummary: (risks: number, measures: number, tests: number) => `Review after applying · Risks ${risks} · Measures ${measures} · Tests ${tests}. Affected manual tests need a new run.`,
+  reviewNotices: (count: number) => `Library changes to review (${count})`,
+  affected: { risk: 'Risk', measure: 'Measure', test: 'Test' },
+  reviewEvidence: 'Review the affected assessment or evidence.',
+  rerunTest: 'Run the affected manual test again.',
+  confirmReview: 'Confirm review', reviewFailed: 'The review could not be saved. Check the current notice and try again.',
 };
 
 const de: typeof en = {
@@ -66,6 +76,16 @@ const de: typeof en = {
   noDelta: 'Die wiederverwendbaren Daten sind gleich.', noNew: 'Es gibt keine neuen Einträge zur Übernahme.',
   updateNote: 'Übernimmt neue Einträge und Verknüpfungen innerhalb dieser Gruppe. Bestehende Einträge, ihre Verknüpfungen und Nachweise bleiben im Produkt erhalten.',
   updateConflict: 'Die Kopie oder die Vorschau hat sich geändert. Öffne den Vergleich erneut.',
+  selectRevisions: 'Übernehmbare Änderungen', fieldValues: 'Felder vergleichen',
+  revisionNote: 'Wähle die Einträge zur Übernahme. Der Vergleich bietet Felder an, die noch ihrem früheren Bibliothekswert entsprechen. Prüfe danach betroffene Risiken und Nachweise.',
+  applyRevisions: 'Ausgewählte Änderungen übernehmen', revisionsApplied: (version) => `Ausgewählte Änderungen aus Bibliotheksversion ${version} übernommen.`,
+  latestRevision: (version) => `Ausgewählte Änderungen aus v${version}`,
+  impactSummary: (risks, measures, tests) => `Danach prüfen · Risiken ${risks} · Maßnahmen ${measures} · Tests ${tests}. Betroffene manuelle Tests brauchen einen neuen Lauf.`,
+  reviewNotices: (count) => `Bibliotheksänderungen prüfen (${count})`,
+  affected: { risk: 'Risiko', measure: 'Maßnahme', test: 'Test' },
+  reviewEvidence: 'Prüfe die betroffene Bewertung oder den Nachweis.',
+  rerunTest: 'Führe den betroffenen manuellen Test erneut aus.',
+  confirmReview: 'Prüfung bestätigen', reviewFailed: 'Die Prüfung konnte nicht gespeichert werden. Prüfe den aktuellen Hinweis und versuche es erneut.',
 };
 
 export function useComponentLibraryT() {

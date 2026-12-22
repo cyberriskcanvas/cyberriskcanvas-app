@@ -16,6 +16,8 @@ import type { NodeData, Risk, SecurityTest } from '@/types';
 import { useTourStore } from '@/store/tourStore';
 import { useComponentLibraryT } from '@/i18n/componentLibrary';
 import { additionsThrough, libraryUsage } from '@/utils/componentLibraryUpdates';
+import { ComponentLibraryReviews } from './ComponentLibraryReviews';
+import { latestLibraryRevision } from '@/utils/componentLibraryRevisions';
 
 interface Tab {
   id: string;
@@ -152,6 +154,7 @@ export function DetailPanel({ editableVersionId }: { editableVersionId: string |
 
   const data = node.data as NodeData;
   const libraryPin = libraryUsage(data);
+  const latestRevision = libraryPin ? latestLibraryRevision(libraryPin) : null;
   const nodeType = node.type ?? 'hardware';
   const isBoundary = nodeType === 'boundary';
 
@@ -204,6 +207,7 @@ export function DetailPanel({ editableVersionId }: { editableVersionId: string |
             <p className="mt-0.5 break-words text-xs text-[#6b6460]">
               {library.pinned(libraryPin.name, libraryPin.version)}
               {additionsThrough(libraryPin) > libraryPin.version && ` · ${library.additionsThrough(additionsThrough(libraryPin))}`}
+              {latestRevision !== null && latestRevision > libraryPin.version && ` · ${library.latestRevision(latestRevision)}`}
             </p>
           )}
         </div>
@@ -216,6 +220,7 @@ export function DetailPanel({ editableVersionId }: { editableVersionId: string |
       </div>
 
       {!isBoundary && <NodeTodo nodeId={selectedNodeId} onOpen={(tab) => setActiveTab(tabFor(tab))} />}
+      {libraryPin && <ComponentLibraryReviews key={selectedNodeId} componentId={selectedNodeId} versionId={editableVersionId} data={data} onOpen={setActiveTab} />}
 
       {/* Tab bar */}
       <div className="relative w-full shrink-0 border-b border-[#e5e1d8] bg-[#faf9f7]">

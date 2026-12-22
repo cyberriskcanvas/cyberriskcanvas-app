@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { NodeData } from '@/types';
 import { captureLibraryComponent, type LibraryComponentSnapshot } from '../componentLibrary';
-import { compareLibraryUpdate, prepareLibraryAdditions, preserveLibraryAdditions } from '../componentLibraryUpdates';
+import { compareLibraryUpdate, prepareLibraryAdditions, preserveLibraryUpdates } from '../componentLibraryUpdates';
 
 const pin = { entryId: 'plc', version: 1, name: 'Controller' };
 const originalTest = { id: 'existing-test', title: 'Log in', targetComponent: 'Controller', precondition: '', testSteps: ['Log in'],
@@ -51,21 +51,21 @@ describe('updates to component library copies', () => {
 
   it('adds fresh linked definitions while preserving existing product records and results', () => {
     const patch = additionsFor();
-    const updated = preserveLibraryAdditions(product, patch);
+    const updated = preserveLibraryUpdates(product, patch);
     expect(updated.componentLibrary).toMatchObject({ version: 1, additionsThrough: 2 });
     expect(updated.label).toBe('Installed controller');
     expect(updated.assets?.[0]).toBe(product.assets?.[0]);
     expect(updated.securityTests?.[0]).toBe(product.securityTests?.[0]);
     expect(updated.securityTests?.[1]).toMatchObject({ status: 'untested', threatId: updated.threats?.[0].id, targetComponent: product.label });
     expect(updated.measures?.[0].securityTestIds).toEqual([updated.securityTests?.[1].id]);
-    expect(preserveLibraryAdditions(updated, patch)).toBe(updated);
+    expect(preserveLibraryUpdates(updated, patch)).toBe(updated);
   });
 
   it('recovers new records from a stale canvas save and respects deletions after the update', () => {
-    const updated = preserveLibraryAdditions(product, additionsFor());
+    const updated = preserveLibraryUpdates(product, additionsFor());
     const stale = { ...product, assets: [{ id: 'local-asset', name: 'Locally renamed', category: 'data' as const }] };
-    expect(preserveLibraryAdditions(stale, updated).assets?.map(({ name }) => name)).toEqual(['Locally renamed', 'Commands']);
+    expect(preserveLibraryUpdates(stale, updated).assets?.map(({ name }) => name)).toEqual(['Locally renamed', 'Commands']);
     const deleted = { ...updated, assets: product.assets };
-    expect(preserveLibraryAdditions(deleted, updated)).toBe(deleted);
+    expect(preserveLibraryUpdates(deleted, updated)).toBe(deleted);
   });
 });

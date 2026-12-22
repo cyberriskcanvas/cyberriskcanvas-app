@@ -159,6 +159,15 @@ export interface SecurityTest {
   ciSource?: 'sbom' | 'sast' | 'secrets' | 'vulnscan' | 'dast' | 'tls' | 'ports';
 }
 
+export type LibraryCollection = 'assets' | 'threats' | 'measures' | 'securityTests';
+export type LibraryDefinitionUpdate = {
+  version: number;
+  sourceId: string;
+  fields: Record<string, number>;
+};
+export type LibraryReviewNotice = { kind: 'risk' | 'measure' | 'test'; id: string; version: number; revision: number;
+  previousStatus?: SecurityTestStatus; reviewedAt?: string; reviewedBy?: string };
+
 // ─── Single flexible node data type ──────────────────────────────────────────
 // Using a single interface avoids discriminated-union issues with React Flow's
 // applyNodeChanges() which re-creates node objects generically.
@@ -213,7 +222,10 @@ export interface NodeData extends Record<string, unknown> {
     version: number;
     name: string;
     additionsThrough?: number;
-    addedIn?: Partial<Record<'assets' | 'threats' | 'measures' | 'securityTests', Record<string, number>>>;
+    addedIn?: Partial<Record<LibraryCollection, Record<string, number>>>;
+    updateRevision?: number;
+    updated?: Partial<Record<LibraryCollection, Record<string, LibraryDefinitionUpdate>>>;
+    reviewNotices?: LibraryReviewNotice[];
   };
   // Security facts for the architecture check (src/utils/modelCheck.ts); unset = not stated yet
   exposure?: 'internet' | 'local-network' | 'physical' | 'none';

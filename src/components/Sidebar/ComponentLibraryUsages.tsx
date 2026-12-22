@@ -46,6 +46,7 @@ export function ComponentLibraryUsages({ entry, projectId, refresh, onNavigate }
         <div className="text-xs text-[#6b6460]">
           {t.usedVersion(row.version)}
           {row.additionsThrough > row.version && ` · ${t.additionsThrough(row.additionsThrough)}`}
+          {row.latestRevision > row.version && ` · ${t.latestRevision(row.latestRevision)}`}
           {entry.latestVersion > row.additionsThrough && <span className="ml-1 font-medium text-indigo-800">{t.updateAvailable(entry.latestVersion)}</span>}
         </div>
       </li>)}

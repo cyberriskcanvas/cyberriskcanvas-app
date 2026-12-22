@@ -8,6 +8,7 @@ import { saveCanvasDiagram } from '@/services/saveCanvasDiagram';
 import { useDiagramStore } from '@/store/diagramStore';
 import { libraryName, libraryNameLimit, type ComponentLibraryEntrySummary, type ComponentLibrarySelection } from '@/utils/componentLibrary';
 import { additionsThrough, libraryUsage } from '@/utils/componentLibraryUpdates';
+import { libraryRevisionFloor } from '@/utils/componentLibraryRevisions';
 import { ComponentLibraryUsages } from './ComponentLibraryUsages';
 import { ComponentLibraryUpdate } from './ComponentLibraryUpdate';
 
@@ -127,7 +128,8 @@ export function ComponentLibraryDialog({ projectId, diagramId, versionId, onInse
         <button type="button" className="font-medium underline" onClick={() => setRefresh((value) => value + 1)}>{t.retry}</button>
       </p>}
       {component && pin && updateEntry && <ComponentLibraryUpdate key={component.id} entry={updateEntry} diagramId={diagramId} versionId={versionId}
-        componentId={component.id} label={component.data.label} from={additionsThrough(pin)} onApplied={() => setUsageRefresh((value) => value + 1)} />}
+        componentId={component.id} label={component.data.label} from={additionsThrough(pin)} original={pin.version} floor={libraryRevisionFloor(pin)}
+        onApplied={() => setUsageRefresh((value) => value + 1)} />}
       <details className="mt-4 border-t border-[#eeeae4] pt-3">
         <summary className="cursor-pointer text-sm font-medium">{t.publishSection}</summary>
         {component ? <form className="mt-3 space-y-3" onSubmit={(event) => { event.preventDefault(); void publish(); }}>

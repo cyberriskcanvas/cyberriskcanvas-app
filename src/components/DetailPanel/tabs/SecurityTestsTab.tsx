@@ -14,6 +14,7 @@ import { cn } from '@/utils/cn';
 import { saveSecurityTests } from '@/actions/securityTests';
 import { useVerificationT } from '@/i18n/verification';
 import { securityTestsRevision } from '@/utils/securityTestEdits';
+import { preserveLibraryUpdates } from '@/utils/componentLibraryUpdates';
 
 const STATUS_CONFIG: Record<SecurityTestStatus, { label: string; color: string; icon: React.ElementType }> = {
   untested: { label: 'Not Tested', color: 'bg-[#f4f1ec] text-[#6b6460]', icon: Circle },
@@ -79,10 +80,12 @@ export function SecurityTestsTab({ nodeId, data, editableVersionId }: Props) {
     try {
       const result = await saveSecurityTests({
         diagramId, versionId: editableVersionId, componentId: nodeId,
-        expected: securityTestsRevision(tests), tests: updated,
+        expected: securityTestsRevision(tests, data.componentLibrary), tests: updated,
       });
       if ('tests' in result && useDiagramStore.getState().diagramId === diagramId) {
-        updateNodeData(nodeId, { securityTests: result.tests });
+        const node = useDiagramStore.getState().nodes.find(({ id }) => id === nodeId);
+        const library = result.status === 'conflict' && node ? preserveLibraryUpdates(node.data, result.library) : {};
+        updateNodeData(nodeId, { ...library, securityTests: result.tests });
       }
       setFeedback({ message: result.status === 'saved' ? text.testsSaved : text[result.status], error: result.status !== 'saved' });
       return result.status === 'saved';

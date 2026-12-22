@@ -8,7 +8,7 @@ import type { MeasurePlanningState } from '@/utils/measurePlanning';
 import { preserveRiskEdits } from '@/utils/riskAssessment';
 import { preserveThreatReviews, type ThreatReviewChange } from '@/utils/threatSuggestionReview';
 import { preserveIecConduits } from '@/utils/iecConduits';
-import { preserveCanvasLibraryAdditions, preserveLibraryAdditions } from '@/utils/componentLibraryUpdates';
+import { preserveCanvasLibraryUpdates, preserveLibraryUpdates } from '@/utils/componentLibraryUpdates';
 
 const CURSOR_THROTTLE_MS = 50;
 
@@ -47,7 +47,7 @@ export function useCollaboration(diagramId: string | null) {
     socket.on('nodes-changed', ({ nodes }: { nodes: DiagramNode[] }) => {
       const current = useDiagramStore.getState();
       if (current.diagramId === diagramId) {
-        const merged = preserveCanvasLibraryAdditions(nodes, current.nodes);
+        const merged = preserveCanvasLibraryUpdates(nodes, current.nodes);
         setNodes(preserveRiskEdits(preserveThreatReviews(merged, current.nodes), current.nodes));
       }
     });
@@ -57,7 +57,7 @@ export function useCollaboration(diagramId: string | null) {
       if (current.diagramId !== diagramId) return;
       const node = current.nodes.find(({ id }) => id === componentId);
       if (!node) return;
-      const data = preserveLibraryAdditions(node.data, additions);
+      const data = preserveLibraryUpdates(node.data, additions);
       if (data !== node.data) updateNodeData(componentId, data);
     });
 

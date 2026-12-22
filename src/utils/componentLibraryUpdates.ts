@@ -1,8 +1,7 @@
-import type { DiagramNode, NodeData } from '@/types';
+import type { DiagramNode, LibraryCollection, NodeData } from '@/types';
 import { libraryRecordId, libraryVersion, newNodeFromLibrary, type LibraryComponentSnapshot } from './componentLibrary';
 
 export const libraryCollections = ['assets', 'threats', 'measures', 'securityTests'] as const;
-export type LibraryCollection = typeof libraryCollections[number];
 const metadataFields = ['label', 'componentType', 'description', 'version'] as const;
 const definitionFields = ['name', 'title', 'category', 'description', 'bsiCode', 'confidentiality', 'integrity', 'availability', 'stride', 'cweId',
   'precondition', 'testSteps', 'expectedResult', 'threatId', 'requirementId', 'securityTestIds', 'draft', 'source'] as const;
@@ -128,31 +127,54 @@ export function prepareLibraryAdditions(after: LibraryComponentSnapshot, current
     assets: copied.assets, threats: copied.threats, measures: copied.measures, securityTests: copied.securityTests };
 }
 
-export function preserveLibraryAdditions(incoming: NodeData, saved: Partial<NodeData>): NodeData {
+export function preserveLibraryUpdates(incoming: NodeData, saved: Partial<NodeData>): NodeData {
   const fresh = libraryUsage(saved);
   const stale = libraryUsage(incoming);
-  if (!fresh || !stale || fresh.entryId !== stale.entryId || additionsThrough(fresh) <= additionsThrough(stale)) return incoming;
+  if (!fresh || !stale || fresh.entryId !== stale.entryId) return incoming;
   const prior = additionsThrough(stale);
+  const revision = stale.updateRevision ?? 0;
+  if (additionsThrough(fresh) <= prior && (fresh.updateRevision ?? 0) <= revision) return incoming;
   const addedIn = fresh.addedIn;
-  function append<T extends { id: string }>(collection: LibraryCollection, rows: T[] | undefined, additions: T[] | undefined) {
+  const updated = fresh.updated;
+  function merge<T extends { id: string }>(collection: LibraryCollection, rows: T[] | undefined, additions: T[] | undefined) {
     const existing = new Set(rows?.map(({ id }) => id));
     const missing = additions?.filter(({ id }) => (addedIn?.[collection]?.[id] ?? 0) > prior && !existing.has(id));
-    return missing?.length ? [...(rows ?? []), ...missing] : rows;
+    const savedById = new Map(additions?.map((row) => [row.id, row]));
+    const patched = rows?.map((row) => {
+      const record = savedById.get(row.id);
+      const fields = updated?.[collection]?.[row.id]?.fields;
+      if (!record || !fields) return row;
+      const values = Object.entries(fields).filter(([, changedAt]) => changedAt > revision)
+        .map(([field]) => [field, record[field as keyof T]]);
+      return values.length ? { ...row, ...Object.fromEntries(values) } : row;
+    });
+    return missing?.length ? [...(patched ?? []), ...missing] : patched;
   }
   return { ...incoming, componentLibrary: fresh,
-    assets: append('assets', incoming.assets, saved.assets),
-    threats: append('threats', incoming.threats, saved.threats),
-    measures: append('measures', incoming.measures, saved.measures),
-    securityTests: append('securityTests', incoming.securityTests, saved.securityTests),
+    assets: merge('assets', incoming.assets, saved.assets),
+    threats: merge('threats', incoming.threats, saved.threats),
+    measures: merge('measures', incoming.measures, saved.measures),
+    securityTests: merge('securityTests', incoming.securityTests, saved.securityTests),
   };
 }
 
-export function preserveCanvasLibraryAdditions(incoming: DiagramNode[], saved: DiagramNode[]) {
+export function preserveCanvasLibraryUpdates(incoming: DiagramNode[], saved: DiagramNode[]) {
   const byId = new Map(saved.map(({ id, data }) => [id, data]));
   return incoming.map((node) => {
     const previous = byId.get(node.id);
     if (!previous) return node;
-    const data = preserveLibraryAdditions(node.data, previous);
+    const data = preserveLibraryUpdates(node.data, previous);
     return data === node.data ? node : { ...node, data };
   });
+}
+
+export function libraryUpdatePayload(patch: Partial<NodeData>) {
+  const addedIn = patch.componentLibrary?.addedIn;
+  const updated = patch.componentLibrary?.updated;
+  return { componentLibrary: patch.componentLibrary,
+    assets: patch.assets?.filter(({ id }) => addedIn?.assets?.[id] || updated?.assets?.[id]),
+    threats: patch.threats?.filter(({ id }) => addedIn?.threats?.[id] || updated?.threats?.[id]),
+    measures: patch.measures?.filter(({ id }) => addedIn?.measures?.[id] || updated?.measures?.[id]),
+    securityTests: patch.securityTests?.filter(({ id }) => addedIn?.securityTests?.[id] || updated?.securityTests?.[id]),
+  };
 }

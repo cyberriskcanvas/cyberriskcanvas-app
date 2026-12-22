@@ -3,11 +3,12 @@ import { useSession } from 'next-auth/react';
 import { useReactFlow } from '@xyflow/react';
 import { connectSocket, getSocket } from '@/services/socket';
 import { useDiagramStore } from '@/store/diagramStore';
-import type { CollabUser, DiagramNode, DiagramEdge, IecConduitAssessment, Measure, Risk, SecurityTest } from '@/types';
+import type { CollabUser, DiagramNode, DiagramEdge, IecConduitAssessment, Measure, NodeData, Risk, SecurityTest } from '@/types';
 import type { MeasurePlanningState } from '@/utils/measurePlanning';
 import { preserveRiskEdits } from '@/utils/riskAssessment';
 import { preserveThreatReviews, type ThreatReviewChange } from '@/utils/threatSuggestionReview';
 import { preserveIecConduits } from '@/utils/iecConduits';
+import { preserveCanvasLibraryAdditions, preserveLibraryAdditions } from '@/utils/componentLibraryUpdates';
 
 const CURSOR_THROTTLE_MS = 50;
 
@@ -45,7 +46,19 @@ export function useCollaboration(diagramId: string | null) {
 
     socket.on('nodes-changed', ({ nodes }: { nodes: DiagramNode[] }) => {
       const current = useDiagramStore.getState();
-      if (current.diagramId === diagramId) setNodes(preserveRiskEdits(preserveThreatReviews(nodes, current.nodes), current.nodes));
+      if (current.diagramId === diagramId) {
+        const merged = preserveCanvasLibraryAdditions(nodes, current.nodes);
+        setNodes(preserveRiskEdits(preserveThreatReviews(merged, current.nodes), current.nodes));
+      }
+    });
+
+    socket.on('component-library-updated', ({ componentId, additions }: { componentId: string; additions: Partial<NodeData> }) => {
+      const current = useDiagramStore.getState();
+      if (current.diagramId !== diagramId) return;
+      const node = current.nodes.find(({ id }) => id === componentId);
+      if (!node) return;
+      const data = preserveLibraryAdditions(node.data, additions);
+      if (data !== node.data) updateNodeData(componentId, data);
     });
 
     socket.on('edges-changed', ({ edges }: { edges: DiagramEdge[] }) => {
@@ -95,6 +108,7 @@ export function useCollaboration(diagramId: string | null) {
       socket.off('user-left');
       socket.off('cursor-update');
       socket.off('nodes-changed');
+      socket.off('component-library-updated');
       socket.off('edges-changed');
       socket.off('iec-conduit-saved');
       socket.off('risk-saved');

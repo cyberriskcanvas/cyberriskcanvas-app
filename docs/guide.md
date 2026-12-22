@@ -14,6 +14,8 @@ In **Reports & exports → Measures**, switch between **List** and **Kanban**. B
 
 Use **Component library** in the Canvas sidebar to reuse hardware and software across products in the same team. Projects without a team share a personal library for their owner. Select a Canvas component and open **Publish selected component** to create an entry or publish a new version of an existing one. To reuse it, choose an entry and version and select **Insert component**. The copy shows the library version in its detail panel. It starts with reusable assets, draft threats, open measures, and untested security test definitions. The product keeps its own risk assessments, assignments, and test evidence.
 
+Expand **Usages in working versions** to find products and diagrams using the selected entry. Open a copy from the list, reopen the library and choose **Update selected copy** to compare it with a newer version. **Add new entries** imports newly available assets, threats, measures, tests and links within that group. The preview lists changed and removed definitions for manual review. The detail panel shows the original version and the version through which additions were made.
+
 **My measures** on the product dashboard highlights your implementation deadlines up to seven days ahead, on the due date and after it passes. In a product's working version, **Escalations** shows open or in-progress measures at least seven calendar days overdue and due measures without an assignee. Use the filtered list or board to assign, reschedule or implement them. Measures awaiting verification stay under **To verify**.
 
 ### Compliance and reporting

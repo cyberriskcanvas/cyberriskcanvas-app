@@ -9,6 +9,7 @@ import { preserveIecConduits } from '@/utils/iecConduits';
 import { preserveTraceabilityState } from '@/utils/measureVerification';
 import { preserveRiskEdits } from '@/utils/riskAssessment';
 import { preserveThreatReviews } from '@/utils/threatSuggestionReview';
+import { preserveCanvasLibraryAdditions } from '@/utils/componentLibraryUpdates';
 
 export async function getDiagram(id: string) {
   const session = await requireSession();
@@ -57,7 +58,7 @@ export async function saveDiagram(
       const current = pending?.nodes ?? saved.nodes;
       if (Array.isArray(data.nodes) && Array.isArray(current)) {
         const savedNodes = current as unknown as DiagramNode[];
-        const reviewed = preserveThreatReviews(data.nodes as DiagramNode[], savedNodes);
+        const reviewed = preserveThreatReviews(preserveCanvasLibraryAdditions(data.nodes as DiagramNode[], savedNodes), savedNodes);
         patch.nodes = preserveTraceabilityState(preserveRiskEdits(reviewed, savedNodes), savedNodes);
       }
       const currentEdges = pending?.edges ?? saved.edges;

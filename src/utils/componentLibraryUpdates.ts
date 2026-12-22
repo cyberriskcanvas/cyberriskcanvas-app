@@ -1,0 +1,158 @@
+import type { DiagramNode, NodeData } from '@/types';
+import { libraryRecordId, libraryVersion, newNodeFromLibrary, type LibraryComponentSnapshot } from './componentLibrary';
+
+export const libraryCollections = ['assets', 'threats', 'measures', 'securityTests'] as const;
+export type LibraryCollection = typeof libraryCollections[number];
+const metadataFields = ['label', 'componentType', 'description', 'version'] as const;
+const definitionFields = ['name', 'title', 'category', 'description', 'bsiCode', 'confidentiality', 'integrity', 'availability', 'stride', 'cweId',
+  'precondition', 'testSteps', 'expectedResult', 'threatId', 'requirementId', 'securityTestIds', 'draft', 'source'] as const;
+type LibraryItem = { id: string; name?: string; title?: string };
+export type LibraryFieldChange = {
+  field: typeof metadataFields[number] | typeof definitionFields[number];
+  before: string;
+  after: string;
+};
+export type LibraryUpdateDifference = {
+  collection: LibraryCollection;
+  id: string;
+  title: string;
+  kind: 'new' | 'changed' | 'removed' | 'local-match';
+  fields?: LibraryFieldChange[];
+};
+
+export function libraryUsage(data: Pick<NodeData, 'componentLibrary'>) {
+  const pin = data.componentLibrary;
+  return pin && libraryRecordId(pin.entryId) && libraryVersion(pin.version) ? pin : undefined;
+}
+
+export function additionsThrough(pin: NonNullable<NodeData['componentLibrary']>) {
+  return libraryVersion(pin.additionsThrough) ? Math.max(pin.version, pin.additionsThrough) : pin.version;
+}
+
+const titleOf = ({ name, title }: LibraryItem) => typeof name === 'string' ? name : typeof title === 'string' ? title : '';
+const titleKey = (row: LibraryItem) => titleOf(row).normalize('NFKC').trim().toLowerCase();
+const titlesById = (rows: LibraryItem[] = []) => new Map(rows.map((row) => [row.id, titleKey(row)]));
+function groupByTitle(rows: LibraryItem[]) {
+  const grouped = new Map<string, LibraryItem[]>();
+  for (const row of rows) {
+    const key = titleKey(row);
+    const group = grouped.get(key);
+    if (group) group.push(row);
+    else grouped.set(key, [row]);
+  }
+  return grouped;
+}
+
+function referenceTitles(snapshot: LibraryComponentSnapshot) {
+  return { threats: titlesById(snapshot.data.threats), tests: titlesById(snapshot.data.securityTests) };
+}
+
+function definition(row: LibraryItem, references: ReturnType<typeof referenceTitles>): Record<string, unknown> {
+  const data = { ...row } as Record<string, unknown>;
+  if (typeof data.threatId === 'string') data.threatId = references.threats.get(data.threatId);
+  if (Array.isArray(data.securityTestIds)) {
+    data.securityTestIds = data.securityTestIds.map((id) => references.tests.get(id)).sort();
+  }
+  return data;
+}
+
+function fieldChanges(fields: readonly LibraryFieldChange['field'][], before: Record<string, unknown>, after: Record<string, unknown>) {
+  const display = (value: unknown) => Array.isArray(value) ? value.map((item, index) => `${index + 1}. ${item}`).join('\n') : String(value ?? '');
+  return fields.flatMap((field): LibraryFieldChange[] => {
+    const oldValue = display(before[field]);
+    const newValue = display(after[field]);
+    return oldValue === newValue ? [] : [{ field, before: oldValue, after: newValue }];
+  });
+}
+
+/** Pair rows by source ID first, then by a unique name when a revision came from another product. */
+export function compareLibraryUpdate(before: LibraryComponentSnapshot, after: LibraryComponentSnapshot, current: NodeData) {
+  const differences: LibraryUpdateDifference[] = [];
+  const oldReferences = referenceTitles(before);
+  const newReferences = referenceTitles(after);
+  for (const collection of libraryCollections) {
+    const oldRows: LibraryItem[] = before.data[collection] ?? [];
+    const newRows: LibraryItem[] = after.data[collection] ?? [];
+    const currentRows: LibraryItem[] = Array.isArray(current[collection]) ? current[collection] : [];
+    const oldById = new Map(oldRows.map((row) => [row.id, row]));
+    const oldByName = groupByTitle(oldRows);
+    const newByName = groupByTitle(newRows);
+    const currentNames = new Set(currentRows.filter((row) => typeof row?.name === 'string' || typeof row?.title === 'string').map(titleKey));
+    const paired = new Set<string>();
+    const matched = new Map(newRows.flatMap((row) => {
+      const previous = oldById.get(row.id);
+      if (!previous) return [];
+      paired.add(previous.id);
+      return [[row.id, previous]];
+    }));
+    for (const row of newRows) {
+      const title = titleOf(row);
+      const key = titleKey(row);
+      const candidates = oldByName.get(key) ?? [];
+      const uniqueTitle = newByName.get(key)?.length === 1;
+      const previous = matched.get(row.id) ?? (uniqueTitle && candidates.length === 1 && !paired.has(candidates[0].id) ? candidates[0] : undefined);
+      if (previous) {
+        paired.add(previous.id);
+        const fields = fieldChanges(definitionFields, definition(previous, oldReferences), definition(row, newReferences));
+        if (fields.length) differences.push({ collection, id: row.id, title, kind: 'changed', fields });
+      } else {
+        const collision = candidates.length > 0 || !uniqueTitle || currentNames.has(key);
+        differences.push({ collection, id: row.id, title, kind: collision ? 'local-match' : 'new' });
+      }
+    }
+    for (const row of oldRows) {
+      if (!paired.has(row.id)) differences.push({ collection, id: row.id, title: titleOf(row), kind: 'removed' });
+    }
+  }
+  return { differences, metadata: fieldChanges(metadataFields, before.data, after.data) };
+}
+
+export function prepareLibraryAdditions(after: LibraryComponentSnapshot, current: NodeData, preview: ReturnType<typeof compareLibraryUpdate>,
+  pin: NonNullable<NodeData['componentLibrary']>, version: number, nextId: () => string): Partial<NodeData> {
+  const picked = new Set(preview.differences.filter(({ kind }) => kind === 'new').map(({ collection, id }) => JSON.stringify([collection, id])));
+  const included = (collection: LibraryCollection, id: string) => picked.has(JSON.stringify([collection, id]));
+  const data = {
+    ...after.data, label: current.label,
+    assets: after.data.assets?.filter(({ id }) => included('assets', id)),
+    threats: after.data.threats?.filter(({ id }) => included('threats', id)),
+    measures: after.data.measures?.filter(({ id }) => included('measures', id)),
+    securityTests: after.data.securityTests?.filter(({ id }) => included('securityTests', id)).map((test) => ({ ...test, targetComponent: current.label })),
+  };
+  const { data: copied } = newNodeFromLibrary({ entryId: pin.entryId, name: pin.name, version, snapshot: { nodeType: after.nodeType, data } }, { x: 0, y: 0 }, nextId);
+  const addedIn = { ...pin.addedIn };
+  for (const collection of libraryCollections) {
+    const rows = copied[collection] ?? [];
+    if (rows.length) addedIn[collection] = { ...addedIn[collection], ...Object.fromEntries(rows.map(({ id }) => [id, version])) };
+  }
+  return { componentLibrary: { ...pin, additionsThrough: version, addedIn },
+    assets: copied.assets, threats: copied.threats, measures: copied.measures, securityTests: copied.securityTests };
+}
+
+export function preserveLibraryAdditions(incoming: NodeData, saved: Partial<NodeData>): NodeData {
+  const fresh = libraryUsage(saved);
+  const stale = libraryUsage(incoming);
+  if (!fresh || !stale || fresh.entryId !== stale.entryId || additionsThrough(fresh) <= additionsThrough(stale)) return incoming;
+  const prior = additionsThrough(stale);
+  const addedIn = fresh.addedIn;
+  function append<T extends { id: string }>(collection: LibraryCollection, rows: T[] | undefined, additions: T[] | undefined) {
+    const existing = new Set(rows?.map(({ id }) => id));
+    const missing = additions?.filter(({ id }) => (addedIn?.[collection]?.[id] ?? 0) > prior && !existing.has(id));
+    return missing?.length ? [...(rows ?? []), ...missing] : rows;
+  }
+  return { ...incoming, componentLibrary: fresh,
+    assets: append('assets', incoming.assets, saved.assets),
+    threats: append('threats', incoming.threats, saved.threats),
+    measures: append('measures', incoming.measures, saved.measures),
+    securityTests: append('securityTests', incoming.securityTests, saved.securityTests),
+  };
+}
+
+export function preserveCanvasLibraryAdditions(incoming: DiagramNode[], saved: DiagramNode[]) {
+  const byId = new Map(saved.map(({ id, data }) => [id, data]));
+  return incoming.map((node) => {
+    const previous = byId.get(node.id);
+    if (!previous) return node;
+    const data = preserveLibraryAdditions(node.data, previous);
+    return data === node.data ? node : { ...node, data };
+  });
+}

@@ -15,7 +15,7 @@ import { cn } from '@/utils/cn';
 import type { NodeData, Risk, SecurityTest } from '@/types';
 import { useTourStore } from '@/store/tourStore';
 import { useComponentLibraryT } from '@/i18n/componentLibrary';
-import { libraryVersion } from '@/utils/componentLibrary';
+import { additionsThrough, libraryUsage } from '@/utils/componentLibraryUpdates';
 
 interface Tab {
   id: string;
@@ -151,6 +151,7 @@ export function DetailPanel({ editableVersionId }: { editableVersionId: string |
   if (!node || node.type === 'note') return null;
 
   const data = node.data as NodeData;
+  const libraryPin = libraryUsage(data);
   const nodeType = node.type ?? 'hardware';
   const isBoundary = nodeType === 'boundary';
 
@@ -199,8 +200,11 @@ export function DetailPanel({ editableVersionId }: { editableVersionId: string |
             )}
           </div>
           <h2 className="mt-0.5 truncate text-sm font-semibold text-[#1a1917]">{String(data.label)}</h2>
-          {typeof data.componentLibrary?.name === 'string' && libraryVersion(data.componentLibrary.version) && (
-            <p className="mt-0.5 break-words text-xs text-[#6b6460]">{library.pinned(data.componentLibrary.name, data.componentLibrary.version)}</p>
+          {libraryPin && typeof libraryPin.name === 'string' && (
+            <p className="mt-0.5 break-words text-xs text-[#6b6460]">
+              {library.pinned(libraryPin.name, libraryPin.version)}
+              {additionsThrough(libraryPin) > libraryPin.version && ` · ${library.additionsThrough(additionsThrough(libraryPin))}`}
+            </p>
           )}
         </div>
         <button

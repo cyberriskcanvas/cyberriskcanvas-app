@@ -7,6 +7,9 @@ import { useComponentLibraryT } from '@/i18n/componentLibrary';
 import { saveCanvasDiagram } from '@/services/saveCanvasDiagram';
 import { useDiagramStore } from '@/store/diagramStore';
 import { libraryName, libraryNameLimit, type ComponentLibraryEntrySummary, type ComponentLibrarySelection } from '@/utils/componentLibrary';
+import { additionsThrough, libraryUsage } from '@/utils/componentLibraryUpdates';
+import { ComponentLibraryUsages } from './ComponentLibraryUsages';
+import { ComponentLibraryUpdate } from './ComponentLibraryUpdate';
 
 const field = 'mt-1 block w-full min-w-0 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm';
 const primary = 'rounded-md bg-indigo-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-800 disabled:opacity-50';
@@ -19,6 +22,7 @@ export function ComponentLibraryDialog({ projectId, diagramId, versionId, onInse
   const t = useComponentLibraryT();
   const source = useDiagramStore((state) => state.nodes.find(({ id }) => id === state.selectedNodeId));
   const component = source?.type === 'hardware' || source?.type === 'software' ? source : null;
+  const pin = component && libraryUsage(component.data);
   const dialog = useRef<HTMLDialogElement>(null);
   const publishRequest = useRef<{ name: string; id: string } | null>(null);
   const heading = useId();
@@ -26,13 +30,15 @@ export function ComponentLibraryDialog({ projectId, diagramId, versionId, onInse
   const [loadError, setLoadError] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState('');
-  const [entryId, setEntryId] = useState('');
+  const [entryId, setEntryId] = useState(pin?.entryId ?? '');
   const [selectedVersion, setSelectedVersion] = useState<number>();
   const [destination, setDestination] = useState(component?.data.componentLibrary?.entryId ?? '');
   const [name, setName] = useState(() => (component?.data.label ?? '').slice(0, libraryNameLimit));
   const [working, setWorking] = useState<'publishing' | 'inserting' | null>(null);
   const [error, setError] = useState<LibraryError | null>(null);
   const [savedVersion, setSavedVersion] = useState<number>();
+  const [showUsages, setShowUsages] = useState(false);
+  const [usageRefresh, setUsageRefresh] = useState(0);
 
   useEffect(() => { if (!dialog.current?.open) dialog.current?.showModal(); }, []);
   useEffect(() => {
@@ -48,6 +54,7 @@ export function ComponentLibraryDialog({ projectId, diagramId, versionId, onInse
   const number = selected?.id === entryId && selected.versions.includes(selectedVersion ?? 0) ? selectedVersion : selected?.latestVersion;
   const compatible = (entries ?? emptyEntries).filter(({ nodeType }) => nodeType === component?.type);
   const publishingTo = compatible.find(({ id }) => id === destination);
+  const updateEntry = compatible.find(({ id }) => id === pin?.entryId);
 
   async function insert() {
     if (!selected || !number || working) return;
@@ -108,12 +115,19 @@ export function ComponentLibraryDialog({ projectId, diagramId, versionId, onInse
             </label>
           </div>
           <button type="button" className={primary} disabled={!!working} onClick={() => void insert()}>{working === 'inserting' ? t.inserting : t.insert}</button>
+          <details open={showUsages} className="border-t border-[#eeeae4] pt-3" onToggle={(event) => setShowUsages(event.currentTarget.open)}>
+            <summary className="cursor-pointer text-sm font-medium">{t.usages}</summary>
+            {showUsages && <ComponentLibraryUsages key={selected.id} entry={selected} projectId={projectId} refresh={usageRefresh + refresh}
+              onNavigate={() => dialog.current?.close()} />}
+          </details>
         </> : <p className="text-sm text-[#6b6460]">{t.noMatches}</p>}
       </div>}
       {entries?.length === 0 && <p className="mt-3 text-sm text-[#6b6460]">{t.empty}</p>}
       {loadError && <p role="alert" className="mt-3 text-sm text-red-700">{t.loadFailed}{' '}
         <button type="button" className="font-medium underline" onClick={() => setRefresh((value) => value + 1)}>{t.retry}</button>
       </p>}
+      {component && pin && updateEntry && <ComponentLibraryUpdate key={component.id} entry={updateEntry} diagramId={diagramId} versionId={versionId}
+        componentId={component.id} label={component.data.label} from={additionsThrough(pin)} onApplied={() => setUsageRefresh((value) => value + 1)} />}
       <details className="mt-4 border-t border-[#eeeae4] pt-3">
         <summary className="cursor-pointer text-sm font-medium">{t.publishSection}</summary>
         {component ? <form className="mt-3 space-y-3" onSubmit={(event) => { event.preventDefault(); void publish(); }}>

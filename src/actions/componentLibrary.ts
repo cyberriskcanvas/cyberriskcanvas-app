@@ -1,10 +1,15 @@
 'use server';
 
+import { createHash, randomUUID } from 'node:crypto';
+import type { Server } from 'socket.io';
 import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeComponentEdit';
 import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
+import { readBufferedDiagramPatches } from '@/lib/redis';
 import type { Prisma } from '@/generated/prisma/client';
+import type { DiagramNode, NodeData } from '@/types';
 import { captureLibraryComponent, libraryName, libraryRecordId, libraryVersion, type ComponentLibraryEntrySummary, type ComponentLibrarySelection } from '@/utils/componentLibrary';
+import { additionsThrough, compareLibraryUpdate, libraryUsage, prepareLibraryAdditions, preserveLibraryAdditions } from '@/utils/componentLibraryUpdates';
 
 async function libraryScope(db: Prisma.TransactionClient, projectId: string, userId: string) {
   const project = await db.project.findFirst({
@@ -34,9 +39,102 @@ export async function getComponentLibraryVersion(projectId: string, entryId: str
   const record = await prisma.componentLibraryVersion.findFirst({ where: { entryId, number, entry: scope },
     select: { snapshot: true, entry: { select: { name: true, nodeType: true } } },
   });
-  if (!record?.snapshot || typeof record.snapshot !== 'object' || Array.isArray(record.snapshot)) return null;
-  const snapshot = captureLibraryComponent(record.entry.nodeType, record.snapshot.data);
+  if (!record) return null;
+  const snapshot = readLibrarySnapshot(record.entry.nodeType, record.snapshot);
   return snapshot ? { entryId, version: number, name: record.entry.name, snapshot } : null;
+}
+
+function readLibrarySnapshot(nodeType: string, snapshot: Prisma.JsonValue) {
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null;
+  return captureLibraryComponent(nodeType, snapshot.data);
+}
+
+type Usage = { project: string; diagramId: string; diagram: string; componentId: string;
+  component: string; version: number; additionsThrough: number };
+
+export async function listComponentLibraryUsages(projectId: string, entryId: string): Promise<Usage[]> {
+  if (![projectId, entryId].every(libraryRecordId)) return [];
+  const { user } = await requireSession();
+  const scope = await libraryScope(prisma, projectId, user.id);
+  if (!scope || !await prisma.componentLibraryEntry.findFirst({ where: { id: entryId, ...scope }, select: { id: true } })) return [];
+  const usages: Usage[] = [];
+  const projectScope = scope.teamId ? { teamId: scope.teamId } : { teamId: null, ownerId: user.id };
+  let after: string | undefined;
+  // Diagram JSON includes unflushed canvas changes, so scan scoped working diagrams in batches.
+  do {
+    const diagrams = await prisma.diagram.findMany({
+      where: { deletedAt: null, id: after ? { gt: after } : undefined,
+        project: { ...projectScope, versions: { some: { status: 'active' } } } },
+      orderBy: { id: 'asc' }, take: 100,
+      select: { id: true, name: true, nodes: true, project: { select: { name: true } } },
+    });
+    const buffers = await readBufferedDiagramPatches(diagrams.map(({ id }) => id));
+    for (const diagram of diagrams) {
+      const nodes = buffers.get(diagram.id)?.nodes ?? diagram.nodes;
+      if (!Array.isArray(nodes)) continue;
+      for (const node of nodes as DiagramNode[]) {
+        if (!node || (node.type !== 'hardware' && node.type !== 'software')) continue;
+        const { id, data } = node;
+        if (!libraryRecordId(id) || typeof data?.label !== 'string') continue;
+        const pin = libraryUsage(data);
+        if (pin?.entryId !== entryId) continue;
+        usages.push({ project: diagram.project.name, diagramId: diagram.id, diagram: diagram.name,
+          componentId: id, component: data.label, version: pin.version, additionsThrough: additionsThrough(pin) });
+      }
+    }
+    after = diagrams.length === 100 ? diagrams.at(-1)?.id : undefined;
+  } while (after);
+  return usages.sort((a, b) => a.project.localeCompare(b.project) || a.diagram.localeCompare(b.diagram) || a.component.localeCompare(b.component));
+}
+
+type UpdateResult = {
+  status: 'preview'; from: number; to: number; token: string; comparison: ReturnType<typeof compareLibraryUpdate>;
+} | { status: 'applied'; version: number; additions: Partial<NodeData> }
+  | { status: 'invalid' | 'unavailable' | 'up-to-date' | 'preview-changed' };
+
+export async function reviewLibraryUpdate(input: ComponentEditTarget & { version: number; expected?: string }) {
+  if (!input || ![input.diagramId, input.versionId, input.componentId].every(libraryRecordId) ||
+    !libraryVersion(input.version) || (input.expected !== undefined && (typeof input.expected !== 'string' || !/^[a-f0-9]{64}$/.test(input.expected)))) {
+    return { status: 'invalid' } as const;
+  }
+  const result = await editActiveComponent<UpdateResult>(input, async (data, user, _requirements, { tx, projectId, nodeType }) => {
+    const pin = libraryUsage(data);
+    const scope = await libraryScope(tx, projectId, user.id);
+    if (!scope || !pin || (nodeType !== 'hardware' && nodeType !== 'software')) return { result: { status: 'unavailable' } };
+    const from = additionsThrough(pin);
+    const to = input.version;
+    if (to <= from) return { result: { status: 'up-to-date' } };
+    const rows = await tx.componentLibraryVersion.findMany({
+      where: { entryId: pin.entryId, entry: { ...scope, nodeType }, number: { in: [from, to] } },
+      select: { number: true, snapshot: true },
+    });
+    const snapshots = new Map(rows.map(({ number, snapshot }) => [number, readLibrarySnapshot(nodeType, snapshot)]));
+    const before = snapshots.get(from);
+    const after = snapshots.get(to);
+    if (!before || !after) return { result: { status: 'unavailable' } };
+    const comparison = compareLibraryUpdate(before, after, data);
+    const token = createHash('sha256').update(JSON.stringify([input.diagramId, input.versionId, input.componentId, pin.entryId, from, to, comparison])).digest('hex');
+    if (input.expected === undefined) return { result: { status: 'preview', from, to, token, comparison } };
+    if (input.expected !== token) return { result: { status: 'preview-changed' } };
+    if (!comparison.differences.some(({ kind }) => kind === 'new')) return { result: { status: 'up-to-date' } };
+    const added = prepareLibraryAdditions(after, data, comparison, pin, to, randomUUID);
+    const patch = preserveLibraryAdditions(data, added);
+    // Include earlier additions so a client that missed a live event can catch up.
+    const addedIn = patch.componentLibrary?.addedIn;
+    const additions = { componentLibrary: patch.componentLibrary,
+      assets: patch.assets?.filter(({ id }) => addedIn?.assets?.[id]),
+      threats: patch.threats?.filter(({ id }) => addedIn?.threats?.[id]),
+      measures: patch.measures?.filter(({ id }) => addedIn?.measures?.[id]),
+      securityTests: patch.securityTests?.filter(({ id }) => addedIn?.securityTests?.[id]),
+    };
+    return { result: { status: 'applied', version: to, additions }, patch };
+  });
+  if (result.status === 'applied') {
+    (globalThis as { io?: Server }).io?.to(input.diagramId).emit('component-library-updated', {
+      componentId: input.componentId, additions: result.additions,
+    });
+  }
+  return result;
 }
 
 type PublishTarget = { name: string; requestId: string } | { entryId: string; expectedVersion: number };

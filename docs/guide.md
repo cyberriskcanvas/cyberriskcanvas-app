@@ -22,6 +22,8 @@ On a hardware or software component, expand **Manufacturer and lifecycle** in **
 
 A version includes active product requirements linked to the published component through its risks, measures or security tests. After inserting the component, expand **Library requirements** in **Overview** and select the templates to add to the product register. Each new requirement starts open and unassigned with the available copied tests linked for verification. Copies from the same library version share a requirement within the product, and the register shows its source. Use the register to maintain product decisions, risk links and evidence.
 
+A version also records linked packages with versioned package URLs from the source SBOM. On a library copy, expand **Library SBOM references** in **Overview**. Choose the original or a newer library version, then select packages whose exact identities exist in the product's working SBOM. The confirmed links appear in **Operations** with the component as their deployment location. You can reopen this section after importing an SBOM to check for additional matches.
+
 **My measures** on the product dashboard highlights your implementation deadlines up to seven days ahead, on the due date and after it passes. In a product's working version, **Escalations** shows open or in-progress measures at least seven calendar days overdue and due measures without an assignee. Use the filtered list or board to assign, reschedule or implement them. Measures awaiting verification stay under **To verify**.
 
 ### Compliance and reporting

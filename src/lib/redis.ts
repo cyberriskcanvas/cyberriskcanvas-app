@@ -41,13 +41,12 @@ export async function readBufferedDiagramPatches(ids: string[], { strict = true 
   return patches;
 }
 
-export async function withDiagramWriteLock<T>(id: string, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-  return prisma.$transaction(async (tx) => {
-    // Serialize full canvas saves, scoped edits, and buffer flushes for this diagram.
-    const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM diagrams WHERE id = ${id} AND "deletedAt" IS NULL FOR UPDATE`;
-    if (!rows.length) throw new Error('Diagram not found');
-    return write(tx);
-  });
+export async function withDiagramWriteLock<T>(id: string, write: (tx: Prisma.TransactionClient) => Promise<T>, tx?: Prisma.TransactionClient): Promise<T> {
+  if (!tx) return prisma.$transaction((transaction) => withDiagramWriteLock(id, write, transaction));
+  // Serialize full canvas saves, scoped edits, and buffer flushes for this diagram.
+  const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM diagrams WHERE id = ${id} AND "deletedAt" IS NULL FOR UPDATE`;
+  if (!rows.length) throw new Error('Diagram not found');
+  return write(tx);
 }
 
 export async function bufferDiagram(

@@ -1,5 +1,7 @@
 import { assertDiagramWriteAccess } from './access';
 import { requireSession } from './auth';
+import { prisma } from './db';
+import { withProjectReleaseLock } from './releaseLock';
 import { bufferDiagram, readBufferedDiagramPatches, withDiagramWriteLock } from './redis';
 import type { DiagramNode, NodeData } from '@/types';
 import type { Prisma } from '@/generated/prisma/client';
@@ -14,10 +16,11 @@ export async function editActiveComponent<T>(
     data: NodeData, user: User, securityRequirements: unknown,
     context: { tx: Prisma.TransactionClient; nodeType: DiagramNode['type']; projectId: string },
   ) => ComponentEdit<T> | Promise<ComponentEdit<T>>,
+  { lockProject = false } = {},
 ): Promise<T | { status: 'missing' | 'version-changed' }> {
   const session = await requireSession();
   await assertDiagramWriteAccess(target.diagramId, session.user.id);
-  return withDiagramWriteLock(target.diagramId, async (tx) => {
+  const write = async (tx: Prisma.TransactionClient): Promise<T | { status: 'missing' | 'version-changed' }> => {
     const pending = (await readBufferedDiagramPatches([target.diagramId])).get(target.diagramId);
     const diagram = await tx.diagram.findUniqueOrThrow({
       where: { id: target.diagramId },
@@ -32,7 +35,7 @@ export async function editActiveComponent<T>(
     const stored = pending?.nodes ?? diagram.nodes;
     if (!Array.isArray(stored)) return { status: 'missing' };
     const nodes = stored as unknown as DiagramNode[];
-    const component = nodes.find((node) => node.id === target.componentId);
+    const component = nodes.find((node) => node?.id === target.componentId);
     if (!component) return { status: 'missing' };
 
     const { result, patch } = await edit(component.data, session.user, active.securityRequirements, {
@@ -43,5 +46,10 @@ export async function editActiveComponent<T>(
       await bufferDiagram(target.diagramId, { nodes: updated }, session.user.id, tx, { strict: true });
     }
     return result;
-  });
+  };
+  if (!lockProject) return withDiagramWriteLock(target.diagramId, write);
+  const diagram = await prisma.diagram.findUnique({ where: { id: target.diagramId, deletedAt: null }, select: { projectId: true } });
+  if (!diagram) return { status: 'missing' };
+  // SBOM ingestion and release use the same project lock. Lock the diagram second.
+  return withProjectReleaseLock(diagram.projectId, (tx) => withDiagramWriteLock(target.diagramId, write, tx));
 }

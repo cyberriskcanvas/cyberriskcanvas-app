@@ -1,9 +1,10 @@
 import type { DiagramNode, LibraryCollection, NodeData } from '@/types';
 import { libraryRecordId, libraryVersion, newNodeFromLibrary, type LibraryComponentSnapshot } from './componentLibrary';
 import { componentLifecycleRevision, type LifecycleField } from './componentLifecycle';
+import { formatSbomDeploymentKey } from './sbomArchitecture';
 
 export const libraryCollections = ['assets', 'threats', 'measures', 'securityTests'] as const;
-const metadataFields = ['label', 'componentType', 'description', 'version'] as const;
+const metadataFields = ['label', 'componentType', 'description', 'version', 'sbomReferences'] as const;
 const definitionFields = ['name', 'title', 'category', 'description', 'bsiCode', 'confidentiality', 'integrity', 'availability', 'stride', 'cweId',
   'precondition', 'testSteps', 'expectedResult', 'threatId', 'requirementId', 'securityTestIds', 'draft', 'source'] as const;
 type LibraryItem = { id: string; name?: string; title?: string };
@@ -105,7 +106,9 @@ export function compareLibraryUpdate(before: LibraryComponentSnapshot, after: Li
       if (!paired.has(row.id)) differences.push({ collection, id: row.id, title: titleOf(row), kind: 'removed' });
     }
   }
-  return { differences, metadata: fieldChanges(metadataFields, before.data, after.data) };
+  return { differences, metadata: fieldChanges(metadataFields,
+    { ...before.data, sbomReferences: before.sbomReferences?.map(formatSbomDeploymentKey) ?? [] },
+    { ...after.data, sbomReferences: after.sbomReferences?.map(formatSbomDeploymentKey) ?? [] }) };
 }
 
 export function prepareLibraryAdditions(after: LibraryComponentSnapshot, current: NodeData, preview: ReturnType<typeof compareLibraryUpdate>,

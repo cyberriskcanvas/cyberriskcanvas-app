@@ -132,6 +132,7 @@ model Project {
   // intended purpose (Annex II 4, Annex VII 1a), support period (Art. 13(8), Annex II 7, Annex VII 4)
   craClass               String?
   intendedPurpose        String?
+  productFamily          String?   @db.VarChar(100)
   supportPeriodEnd       DateTime?
   supportPeriodRationale String?
   // Operating environment / protection zone & security assumptions (src/lib/protectionProfile.ts)
@@ -167,6 +168,7 @@ model Project {
 
   // Explicit versioning - replaces parentId / branches / lockedAt
   versions ProjectVersion[]
+  portfolioSnapshots PortfolioSnapshot[]
 
   // CI/CD: pipeline tokens and uploaded scan results
   ciTokens CiToken[]
@@ -208,6 +210,23 @@ model ThreatLibraryEntry {
 
   @@index([projectId])
   @@map("threat_library_entries")
+}
+
+model PortfolioSnapshot {
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  day         DateTime @db.Date
+  critical    Int
+  overdue     Int
+  verified    Int
+  applicable  Int
+  expiring    Int
+  docsReady   Boolean
+  hasSbom     Boolean
+
+  @@id([projectId, day])
+  @@index([day])
+  @@map("portfolio_snapshots")
 }
 
 // ─── Project Versions ─────────────────────────────────────────────────────────

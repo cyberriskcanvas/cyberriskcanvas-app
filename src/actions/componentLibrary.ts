@@ -18,6 +18,8 @@ import { componentLifecycleRevision, lifecyclePatch, parseComponentLifecycle, re
 import { applyLibraryRequirements, captureLibraryRequirements, readLibraryRequirements } from '@/utils/componentLibraryRequirements';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
 import { isSha256Hex } from '@/utils/validation';
+import { librarySbomReferences, matchingLibrarySbomReferences } from '@/utils/componentLibrarySbom';
+import { canLinkSbomPackage, parseSbomDeploymentKey, sbomComponentKeys } from '@/utils/sbomArchitecture';
 
 async function libraryScope(db: Prisma.TransactionClient, projectId: string, userId: string) {
   const project = await db.project.findFirst({
@@ -52,7 +54,7 @@ export async function getComponentLibraryOverview(projectId: string, entryId: st
   if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null;
   const data = snapshot.data;
   return { lifecycle: data && typeof data === 'object' && !Array.isArray(data) ? readComponentLifecycle(data.componentLifecycle) : {},
-    requirements: readLibraryRequirements(snapshot.requirements) };
+    requirements: readLibraryRequirements(snapshot.requirements), sbomReferences: snapshotSbomReferences(snapshot) };
 }
 
 async function findLibraryVersion(projectId: string, entryId: string, number: number) {
@@ -69,7 +71,76 @@ function readLibrarySnapshot(nodeType: string, snapshot: Prisma.JsonValue) {
   if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null;
   const captured = captureLibraryComponent(nodeType, snapshot.data);
   const requirements = readLibraryRequirements(snapshot.requirements);
-  return captured ? { ...captured, ...(requirements.length > 0 && { requirements }) } : null;
+  const sbomReferences = snapshotSbomReferences(snapshot);
+  return captured ? { ...captured, ...(requirements.length > 0 && { requirements }), ...(sbomReferences.length > 0 && { sbomReferences }) } : null;
+}
+
+function snapshotSbomReferences(snapshot: Prisma.JsonValue | undefined) {
+  return snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) ? librarySbomReferences(snapshot.sbomReferences) : [];
+}
+
+async function presentSbomReferences(db: Prisma.TransactionClient, projectId: string, versionId: string, references: string[]) {
+  if (!references.length) return [];
+  const keys = [...new Set(references.flatMap((reference) => parseSbomDeploymentKey(reference)?.key ?? []))];
+  const inventory = await db.projectSbomComponent.findMany({
+    where: { projectId, versionId, key: { in: keys }, purl: { in: keys } }, select: { key: true, version: true }, distinct: ['key', 'version'],
+  });
+  return matchingLibrarySbomReferences(references, inventory);
+}
+
+export async function getLibrarySbomReferences(input: { projectId: string; versionId: string; entryId: string; original: number; version: number }) {
+  if (!input || ![input.projectId, input.versionId, input.entryId].every(libraryRecordId) ||
+      !libraryVersion(input.original) || !libraryVersion(input.version) || input.version < input.original) return null;
+  const { user } = await requireSession();
+  const { projectId, versionId, entryId, original, version } = input;
+  const scope = await libraryScope(prisma, projectId, user.id);
+  if (!scope) return null;
+  const [active, entry] = await Promise.all([
+    prisma.projectVersion.findFirst({ where: { id: versionId, projectId, status: 'active' }, select: { id: true } }),
+    prisma.componentLibraryEntry.findFirst({
+      where: { id: entryId, ...scope },
+      select: { versions: { where: { number: { gte: original } }, orderBy: { number: 'desc' }, select: { number: true } } },
+    }),
+  ]);
+  if (!active || !entry?.versions.some(({ number }) => number === version)) return null;
+  const record = await prisma.componentLibraryVersion.findFirst({
+    where: { entryId, number: version, entry: scope }, select: { snapshot: true },
+  });
+  if (!record) return null;
+  const references = snapshotSbomReferences(record.snapshot);
+  const present = await presentSbomReferences(prisma, projectId, versionId, references);
+  return { versions: entry.versions.map(({ number }) => number), references, present };
+}
+
+type SbomReferenceResult = { status: 'saved'; keys: string[]; added: number } |
+  { status: 'invalid' | 'missing' | 'version-changed' | 'package-missing' | 'unavailable' };
+
+export async function linkLibrarySbomReferences(input: ComponentEditTarget & { entryId: string; version: number; references: string[] }) {
+  if (!input || ![input.diagramId, input.versionId, input.componentId, input.entryId].every(libraryRecordId) ||
+      !libraryVersion(input.version) || !Array.isArray(input.references) || !input.references.length) return { status: 'invalid' } as const;
+  const references = librarySbomReferences(input.references);
+  if (references.length !== new Set(input.references).size) return { status: 'invalid' } as const;
+  const result = await editActiveComponent<SbomReferenceResult>(input, async (data, user, _catalogue, { tx, projectId, nodeType }) => {
+    const pin = libraryUsage(data);
+    if (!canLinkSbomPackage(nodeType) || !pin || pin.entryId !== input.entryId || input.version < pin.version) return { result: { status: 'unavailable' } };
+    const scope = await libraryScope(tx, projectId, user.id);
+    if (!scope) return { result: { status: 'unavailable' } };
+    const record = await tx.componentLibraryVersion.findFirst({
+      where: { entryId: pin.entryId, number: input.version, entry: { ...scope, nodeType } }, select: { snapshot: true },
+    });
+    const available = new Set(snapshotSbomReferences(record?.snapshot));
+    if (references.some((reference) => !available.has(reference))) return { result: { status: 'unavailable' } };
+    const present = await presentSbomReferences(tx, projectId, input.versionId, references);
+    if (present.length !== references.length) return { result: { status: 'package-missing' } };
+    const current = sbomComponentKeys(data.sbomComponentKeys);
+    const keys = sbomComponentKeys([...current, ...present]);
+    const added = keys.length - current.length;
+    return { result: { status: 'saved', keys, added }, ...(added > 0 && { patch: { sbomComponentKeys: keys } }) };
+  });
+  if (result.status === 'saved') {
+    emitDiagramEvent(input.diagramId, 'sbom-links-saved', { componentId: input.componentId, keys: result.keys });
+  }
+  return result;
 }
 
 export async function importLibraryRequirements(input: ComponentEditTarget & { entryId: string; version: number; templateIds: string[] }) {
@@ -284,7 +355,9 @@ export async function publishLibraryComponent(source: ComponentEditTarget, desti
     if (!captured) return { result: { status: 'invalid' } };
     const requirements = captureLibraryRequirements(data, source, readSecurityRequirements(catalogue),
       new Set(captured.data.measures?.map(({ id }) => id)), new Set(captured.data.securityTests?.map(({ id }) => id)));
-    const serialized = JSON.stringify({ ...captured, ...(requirements.length > 0 && { requirements }) });
+    const sbomReferences = await presentSbomReferences(tx, projectId, source.versionId, librarySbomReferences(data.sbomComponentKeys));
+    const serialized = JSON.stringify({ ...captured, ...(requirements.length > 0 && { requirements }),
+      ...(sbomReferences.length > 0 && { sbomReferences }) });
     if (serialized.length > librarySnapshotLimit) return { result: { status: 'invalid' } };
     const snapshot = JSON.parse(serialized) as Prisma.InputJsonValue;
     if (fresh && name) {

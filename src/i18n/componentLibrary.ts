@@ -11,6 +11,17 @@ const en = {
   invalid: 'Check the library name and the selected component.', missing: 'The selected component is no longer available.',
   'version-changed': 'The product version changed. Reload the canvas and try again.', failed: 'The revision could not be published.',
   portable: 'Library copies carry lifecycle details, assets, template threats, planned measures and test definitions.',
+  sbom: {
+    title: 'Library SBOM references', empty: 'This library version has no SBOM references.',
+    choose: 'Select packages that match the SBOM of this working version.',
+    publish: 'Linked packages with versioned package URLs are included as SBOM references.',
+    missing: 'Exact package version missing from the product SBOM',
+    link: 'Link selected packages', linking: 'Linking packages…', open: 'Open product SBOM',
+    linked: (count: number) => count === 1 ? 'One package linked.' : `${count} packages linked.`,
+    unchanged: 'The selected packages are already linked.',
+    failed: 'The SBOM references could not be loaded or linked.',
+    'package-missing': 'The product SBOM changed. Check the refreshed package list.',
+  },
   requirements: {
     title: 'Library requirements', open: 'Open product requirements',
     publish: 'A version includes active product requirements linked to the selected component.',
@@ -39,7 +50,7 @@ const en = {
     availability: 'Availability', stride: 'STRIDE', cweId: 'CWE', precondition: 'Precondition', testSteps: 'Test steps',
     expectedResult: 'Expected result', threatId: 'Threat', requirementId: 'Requirement', securityTestIds: 'Linked tests',
     draft: 'Draft', source: 'Source', manufacturer: 'Manufacturer', supportEnd: 'Support end', endOfLife: 'End of life',
-    lifecycleSource: 'Lifecycle source' },
+    lifecycleSource: 'Lifecycle source', sbomReferences: 'SBOM references' },
   lifecycle: {
     title: 'Manufacturer and lifecycle', edit: 'Edit lifecycle', save: 'Save lifecycle', saved: 'Lifecycle saved.',
     cancel: commonEn.cancel, empty: 'No lifecycle details recorded.', sourceLink: 'Open lifecycle source',
@@ -74,6 +85,17 @@ const de: typeof en = {
   invalid: 'Überprüfe den Bibliotheksnamen und die ausgewählte Komponente.', missing: 'Die ausgewählte Komponente ist nicht mehr verfügbar.',
   'version-changed': 'Die Produktversion hat sich geändert. Lade den Canvas neu und versuche es erneut.', failed: 'Die Version konnte nicht veröffentlicht werden.',
   portable: 'Bibliothekskopien übernehmen Lebenszyklusdaten, Schutzobjekte, Vorlagenbedrohungen, geplante Maßnahmen und Testdefinitionen.',
+  sbom: {
+    title: 'SBOM-Referenzen der Bibliothek', empty: 'Diese Bibliotheksversion hat keine SBOM-Referenzen.',
+    choose: 'Wähle passende Pakete aus der SBOM dieser Arbeitsversion aus.',
+    publish: 'Verknüpfte Pakete mit versionierten Package-URLs werden als SBOM-Referenzen gespeichert.',
+    missing: 'Genau diese Paketversion fehlt in der Produkt-SBOM',
+    link: 'Ausgewählte Pakete zuordnen', linking: 'Pakete werden zugeordnet …', open: 'Produkt-SBOM öffnen',
+    linked: (count) => count === 1 ? 'Ein Paket zugeordnet.' : `${count} Pakete zugeordnet.`,
+    unchanged: 'Die ausgewählten Pakete sind bereits zugeordnet.',
+    failed: 'Die SBOM-Referenzen konnten nicht geladen oder zugeordnet werden.',
+    'package-missing': 'Die Produkt-SBOM hat sich geändert. Prüfe die aktualisierte Paketliste.',
+  },
   requirements: {
     title: 'Bibliotheksanforderungen', open: 'Produktanforderungen öffnen',
     publish: 'Die Version enthält aktive Produktanforderungen, die mit der ausgewählten Komponente verknüpft sind.',
@@ -102,7 +124,7 @@ const de: typeof en = {
     availability: 'Verfügbarkeit', stride: 'STRIDE', cweId: 'CWE', precondition: 'Vorbedingung', testSteps: 'Testschritte',
     expectedResult: 'Erwartetes Ergebnis', threatId: 'Bedrohung', requirementId: 'Anforderung', securityTestIds: 'Verknüpfte Tests',
     draft: 'Entwurf', source: 'Quelle', manufacturer: 'Hersteller', supportEnd: 'Supportende', endOfLife: 'End-of-Life',
-    lifecycleSource: 'Quelle zum Lebenszyklus' },
+    lifecycleSource: 'Quelle zum Lebenszyklus', sbomReferences: 'SBOM-Referenzen' },
   lifecycle: {
     title: 'Hersteller und Lebenszyklus', edit: 'Lebenszyklus bearbeiten', save: 'Lebenszyklus speichern', saved: 'Lebenszyklus gespeichert.',
     cancel: commonDe.cancel, empty: 'Keine Angaben zum Lebenszyklus erfasst.', sourceLink: 'Quelle zum Lebenszyklus öffnen',

@@ -17,7 +17,7 @@ export async function editActiveComponent<T>(
   const outcome = await editWorkingDiagram<T | { status: 'missing' }>(target, async ({
     nodes, securityRequirements, user, projectId, tx,
   }) => {
-    const component = nodes.find((node) => node.id === target.componentId);
+    const component = nodes.find((node) => node?.id === target.componentId);
     if (!component) return { result: { status: 'missing' } };
     const { result, patch } = await edit(component.data, user, securityRequirements, {
       tx, nodeType: component.type, projectId,

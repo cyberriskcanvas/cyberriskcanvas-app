@@ -134,7 +134,7 @@ export function addCalendarDays(day: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-function isOpenMeasure(plan: MeasurePlanningState) {
+export function isOpenMeasure(plan: MeasurePlanningState) {
   return !plan.riskAccepted && (plan.status === 'open' || plan.status === 'in-progress');
 }
 

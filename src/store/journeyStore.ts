@@ -1,10 +1,9 @@
 import { create } from 'zustand';
 import { getJourneyData } from '@/actions/productInfo';
 import { getModelCheckDismissed } from '@/actions/modelCheck';
-import type { JourneyData, StationId } from '@/utils/deriveJourney';
-import type { CraChecklist } from '@/lib/craChecklist';
+import type { StationId } from '@/utils/deriveJourney';
+import type { JourneyLoaded } from '@/lib/journeyData';
 
-export type JourneyLoaded = JourneyData & { sdl: { done: number }; projectName: string; orgChecklist: CraChecklist };
 export type CiState = { latest: Array<{ source: string; result: string }>; reasons: Array<{ code: string; message: string }> } | null;
 
 interface JourneyStore {

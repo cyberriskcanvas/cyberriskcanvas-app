@@ -12,6 +12,7 @@ import { libraryRevisionFloor } from '@/utils/componentLibraryRevisions';
 import { ComponentLibraryUsages } from './ComponentLibraryUsages';
 import { ComponentLibraryUpdate } from './ComponentLibraryUpdate';
 import { ComponentLifecycleSummary } from '@/components/DetailPanel/ComponentLifecycleSummary';
+import { formatSbomDeploymentKey } from '@/utils/sbomArchitecture';
 
 const field = 'mt-1 block w-full min-w-0 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm';
 const primary = 'rounded-md bg-indigo-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-800 disabled:opacity-50';
@@ -34,6 +35,12 @@ function LibraryVersionDetails({ projectId, entryId, version }: { projectId: str
       <summary className="cursor-pointer font-medium">{t.requirements.title} ({summary.requirements.length})</summary>
       <ul className="mt-2 max-h-40 list-disc space-y-1 overflow-auto break-words pl-5 text-xs">
         {summary.requirements.map(({ id, title }) => <li key={id}>{title}</li>)}
+      </ul>
+    </details>}
+    {summary.sbomReferences.length > 0 && <details className="rounded-md bg-[#faf9f7] p-2.5 text-sm">
+      <summary className="cursor-pointer font-medium">{t.sbom.title} ({summary.sbomReferences.length})</summary>
+      <ul className="mt-2 max-h-40 list-disc space-y-1 overflow-auto break-all pl-5 font-mono text-xs">
+        {summary.sbomReferences.map((key) => <li key={key}>{formatSbomDeploymentKey(key)}</li>)}
       </ul>
     </details>}
   </>;
@@ -158,6 +165,7 @@ export function ComponentLibraryDialog({ projectId, diagramId, versionId, onInse
           <p className="break-words text-sm font-medium">{component.data.label}</p>
           <p className="text-xs text-[#6b6460]">{t.portable}</p>
           <p className="text-xs text-[#6b6460]">{t.requirements.publish}</p>
+          <p className="text-xs text-[#6b6460]">{t.sbom.publish}</p>
           <fieldset disabled={!!working || !entries || loadError} className="space-y-3">
             <label className="block text-sm font-medium">{t.destination}
               <select className={field} value={publishingTo?.id ?? ''} onChange={(event) => setDestination(event.target.value)}>

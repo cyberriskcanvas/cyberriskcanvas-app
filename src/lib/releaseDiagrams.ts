@@ -33,10 +33,10 @@ export async function readReleaseDiagrams(projectId: string, database: Pick<Pris
 export type ReleaseDiagrams = Awaited<ReturnType<typeof readReleaseDiagrams>>;
 
 /** Only the fields the measure worklists need from each working diagram. */
-export async function readMeasureDiagrams(projectIds: string[]) {
+export async function readMeasureDiagrams(projectIds: string[], database: Pick<Prisma.TransactionClient, 'diagram'> = prisma) {
   if (projectIds.length === 0) return [];
-  const { where, pending } = await workingDiagramPatches(projectIds);
-  const diagrams = await prisma.diagram.findMany({
+  const { where, pending } = await workingDiagramPatches(projectIds, database);
+  const diagrams = await database.diagram.findMany({
     where, select: { id: true, name: true, projectId: true, nodes: true },
   });
   return diagrams.map((diagram) => {

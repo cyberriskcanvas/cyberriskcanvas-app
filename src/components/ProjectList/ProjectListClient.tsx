@@ -4,7 +4,7 @@ import { usePanelsT } from '@/i18n/panels';
 import { usePortfolioT } from '@/i18n/portfolio';
 import { useProtectionProfileT } from '@/i18n/protectionProfile';
 import { getPortfolio, type Portfolio, type PortfolioRow } from '@/actions/portfolio';
-import { OrganisationStrip, ProductStatus, ProductTable } from './PortfolioParts';
+import { OrganisationStrip, PortfolioOverview, ProductStatus, ProductTable } from './PortfolioParts';
 import { MyMeasures } from './MyMeasures';
 import { MyMeasureMentions } from './MyMeasureMentions';
 import { useEffect, useRef, useState, useTransition } from 'react';
@@ -173,14 +173,30 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
   const [error, setError] = useState<string | null>(null);
   const { t: ptf } = usePortfolioT();
   const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
+  const [portfolioError, setPortfolioError] = useState(false);
+  const [portfolioRequest, setPortfolioRequest] = useState(0);
+  const [teamFilter, setTeamFilter] = useState('');
   const [view, setView] = useState<'cards' | 'table'>('cards');
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   // The list renders at once; the status of every product fills in when the portfolio has loaded
   useEffect(() => {
-    getPortfolio().then(setPortfolio).catch(() => {});
     try { if (localStorage.getItem('crc-list-view') === 'table') setView('table'); } catch { /* storage blocked */ }
   }, []);
+  useEffect(() => {
+    let active = true;
+    setPortfolioError(false);
+    getPortfolio().then((result) => { if (active) setPortfolio(result); })
+      .catch(() => { if (active) setPortfolioError(true); });
+    return () => { active = false; };
+  }, [portfolioRequest]);
+  const portfolioTeams = [...new Map(projects.flatMap(({ team }) => team ? [[team.id, team.name] as const] : [])).entries()]
+    .sort((a, b) => a[1].localeCompare(b[1]));
+  const hasPersonalProjects = projects.some(({ team }) => !team);
+  const selectedTeam = (teamFilter === 'personal' && hasPersonalProjects) || portfolioTeams.some(([id]) => id === teamFilter) ? teamFilter : '';
+  const visibleProjects = projects.filter(({ team }) => !selectedTeam || (selectedTeam === 'personal' ? !team : team?.id === selectedTeam));
+  const visibleIds = new Set(visibleProjects.map(({ id }) => id));
+  const portfolioRows = portfolio?.rows.filter(({ projectId }) => visibleIds.has(projectId)) ?? [];
   const chooseView = (v: 'cards' | 'table') => {
     setView(v);
     try { localStorage.setItem('crc-list-view', v); } catch { /* storage blocked */ }
@@ -249,6 +265,7 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
               : p,
           ),
         );
+        setPortfolioRequest((value) => value + 1);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to assign team');
       }
@@ -390,7 +407,16 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
           </div>
         ) : (
           <>
-            <div className="mb-4 flex justify-end">
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+              <div className="text-xs font-medium text-[#6b6460]">
+                <label htmlFor="portfolio-team">{ptf.team}</label>
+                <select id="portfolio-team" value={selectedTeam} onChange={(event) => setTeamFilter(event.target.value)}
+                  className="ml-2 max-w-48 rounded-lg border border-[#e5e1d8] bg-white px-2 py-1.5 text-sm">
+                  <option value="">{ptf.allTeams}</option>
+                  {portfolioTeams.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                  {hasPersonalProjects && <option value="personal">{ptf.withoutTeam}</option>}
+                </select>
+              </div>
               <div className="inline-flex rounded-lg border border-[#e5e1d8] bg-white p-0.5">
                 {([['cards', ptf.cards, LayoutGrid], ['table', ptf.table, Table2]] as const).map(([k, text, Icon]) => (
                   <button key={k} onClick={() => chooseView(k)} className={cn('flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium', view === k ? 'bg-[#1e293b] text-white' : 'text-[#6b6460] hover:bg-[#f4f1ec]')}>
@@ -399,14 +425,18 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
                 ))}
               </div>
             </div>
+            {portfolio ? <PortfolioOverview rows={portfolioRows} products={visibleProjects.length} snapshots={portfolio.snapshots} />
+              : portfolioError ? <p role="alert" className="mb-4 text-sm text-red-700">{ptf.unavailable}{' '}
+                <button type="button" className="underline" onClick={() => setPortfolioRequest((value) => value + 1)}>{ptf.retry}</button>
+              </p> : <p role="status" className="mb-4 text-sm text-[#6b6460]">{ptf.loading}</p>}
             {view === 'table' && portfolio ? (
               <ProductTable
-                rows={portfolio.rows.filter((r) => projects.some((p) => p.id === r.projectId))}
+                rows={portfolioRows}
                 onOpen={(r) => router.push(`/diagram/${r.diagramId ?? ''}`)}
               />
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {projects.map((project) => {
+                {visibleProjects.map((project) => {
                   const currentUserId = (session?.user as { id?: string } | undefined)?.id;
                   const isOwner = !!currentUserId && project.ownerId === currentUserId;
                   const inProjectTeam = !!project.team?.id && teams.some((tm) => tm.id === project.team?.id);

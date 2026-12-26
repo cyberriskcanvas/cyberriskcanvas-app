@@ -25,7 +25,7 @@ import { calcRiskLevel, type RiskAssessmentTarget, type RiskEdit, type RiskMeasu
 import { isRiskReviewDue, readRiskPlanning, riskAcceptanceState, riskPlanningDate } from '@/utils/riskPlanning';
 import { riskTreatmentLinkLabel } from '@/utils/riskTreatment';
 import {
-  assessmentRowKey as rowKey, assessmentTableViews, defaultAssessmentFilters, riskAssessmentRows,
+  assessmentRowKey as rowKey, assessmentTableViews, defaultAssessmentFilters, groupRiskAssessmentRows, riskAssessmentRows,
   type AssessmentRow as Row, type AssessmentTableView as TableView,
 } from '@/utils/riskAssessmentTable';
 import { assessmentViewStoragePrefix } from '@/utils/assessmentSavedViews';
@@ -42,8 +42,6 @@ import { ThreatReviewForm, type ThreatReviewFormInput } from './ThreatReviewForm
 
 const views = [...assessmentTableViews, 'requirements'] as const;
 type View = (typeof views)[number];
-const riskGroups = ['none', 'component', 'status', 'owner', 'level'] as const;
-type RiskGroup = (typeof riskGroups)[number];
 type SelectedRisk = BulkRiskSelection & { label: string };
 type ThreatRow = Row & {
   threat: Threat;
@@ -96,7 +94,6 @@ export function RiskAssessmentView({
   const [selectedRiskKey, setSelectedRiskKey] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState(defaultAssessmentFilters);
-  const [riskGroup, setRiskGroup] = useState<RiskGroup>('none');
   const [selected, setSelected] = useState(new Map<string, SelectedRisk>());
   const [importOpen, setImportOpen] = useState(false);
   const [xlsxPending, setXlsxPending] = useState(false);
@@ -228,29 +225,18 @@ export function RiskAssessmentView({
   const activeEdit = editing ?? threatForm?.key ?? null;
   const visibleRows = riskAssessmentRows(rows, filters, query, activeEdit, locale);
   const matchingRows = activeEdit ? riskAssessmentRows(rows, filters, query, null, locale) : visibleRows;
-  const groupMode = view === 'risks' ? riskGroup : 'none';
-  function groupRows(entries: Row[]) {
-    if (groupMode === 'none') return [{ key: '', label: '', rows: entries }];
-    const facet = (row: Row): readonly [string, string] => {
-      if (groupMode === 'component') return [row.componentId, row.componentLabel];
-      if (groupMode === 'level' && row.level) return [row.level, t.levels[row.level]];
-      if (groupMode === 'status' && row.status) return row.status;
-      if (groupMode === 'owner') {
-        const risk = rawRisks.get(rowKey(row));
-        if (risk?.ownerUserId) return [JSON.stringify([risk.ownerUserId]), risk.owner || risk.ownerUserId];
-        if (risk?.owner) return [JSON.stringify(['legacy', risk.owner]), risk.owner];
-      }
-      return ['', t.filters.unassigned];
-    };
-    return [...groupByKey(entries, (row) => facet(row)[0])].map(([key, rows]) => ({ key, label: facet(rows[0])[1], rows }));
-  }
-  const rowGroups = groupRows(visibleRows);
+  const grouping = view === 'risks' ? filters.groupBy : 'none';
+  const tableRows = groupRiskAssessmentRows(visibleRows, grouping, t.levels, t.filters.unassigned)
+    .flatMap(({ label, rows: groupRows }) => groupRows.map((row, index) => ({
+      row, groupLabel: index === 0 ? label : null, groupSize: groupRows.length,
+    })));
   const bulkAvailable = view === 'risks' && diagramReady && Boolean(editableVersionId);
   const selectedMatching = bulkAvailable ? matchingRows.filter((row) => selected.has(rowKey(row))).length : 0;
   const allMatchingSelected = matchingRows.length > 0 && selectedMatching === matchingRows.length;
   const partiallySelected = selectedMatching > 0 && !allMatchingSelected;
   const extraColumns = bulkAvailable ? 3 : 2;
-  const filtered = Boolean(search || filters.component || filters.status || filters.owner || filters.level || filters.reviewDue || filters.sort !== 'default');
+  const filtered = Boolean(search || filters.component || filters.status || filters.owner || filters.level ||
+    filters.reviewDue || filters.sort !== 'default' || grouping !== 'none');
 
   useEffect(() => {
     if (view !== 'risks' || !linkedKey) return;
@@ -367,7 +353,8 @@ export function RiskAssessmentView({
   function exportTable() {
     if (view === 'requirements' || matchingRows.length === 0) return;
     const context = { productName, diagramName, versionNumber };
-    const csv = formatAssessmentCsv(groupRows(matchingRows).flatMap(({ rows }) => rows), context, { ...t.csv, component: t.columns.component, columns }, locale);
+    const exportRows = groupRiskAssessmentRows(matchingRows, grouping, t.levels, t.filters.unassigned).flatMap(({ rows }) => rows);
+    const csv = formatAssessmentCsv(exportRows, context, { ...t.csv, component: t.columns.component, columns }, locale);
     downloadCsv(csv, assessmentCsvFilename(context, t.views[view], localDateKey(new Date())));
   }
 
@@ -378,7 +365,7 @@ export function RiskAssessmentView({
     try {
       const context = { productName, diagramName, versionNumber };
       const labels = { ...t.csv, component: t.columns.component, columns };
-      const ordered = groupRows(matchingRows).flatMap(({ rows }) => rows);
+      const ordered = groupRiskAssessmentRows(matchingRows, grouping, t.levels, t.filters.unassigned).flatMap(({ rows }) => rows);
       const data = assessmentTableData(ordered, context, labels);
       const spreadsheetRisks = view === 'risks' ? ordered.flatMap((row) => {
         const risk = risksByKey.get(rowKey(row));
@@ -514,15 +501,6 @@ export function RiskAssessmentView({
             )}
           </>
         )}
-        {view === 'risks' && rows.length > 0 && (
-          <label className="mb-3 inline-flex items-center gap-2 text-sm text-[#6b6460]">
-            {t.filters.groupBy}
-            <select className="rounded-md border border-[#ded9cf] bg-white px-2 py-1 text-[#1e293b]"
-              value={riskGroup} onChange={(event) => setRiskGroup(event.target.value as RiskGroup)}>
-              {riskGroups.map((group) => <option key={group} value={group}>{t.filters.groups[group]}</option>)}
-            </select>
-          </label>
-        )}
         {bulkAvailable && (matchingRows.length > 0 || selected.size > 0) && (
           <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
             <span role="status">{t.bulk.selected(selected.size)}</span>
@@ -578,38 +556,39 @@ export function RiskAssessmentView({
                 </th>
               </tr>
             </thead>
-            {rowGroups.map((group) => (
-              <tbody key={group.key} className="divide-y divide-[#eeeae4]">
-                {groupMode !== 'none' && (
-                  <tr className="border-t border-[#e5e1d8] bg-[#f4f1ec]">
-                    <th scope="rowgroup" colSpan={columns.length + extraColumns} className="px-3 py-2">
-                      {group.label} <span className="ml-1 font-normal tabular-nums text-[#6b6460]">({group.rows.length})</span>
-                    </th>
-                  </tr>
-                )}
-                {group.rows.map((row) => {
-                  const key = rowKey(row);
-                  const linked = view === 'risks' && key === linkedKey;
-                  const risk = view === 'risks' ? risksByKey.get(key) : undefined;
-                  const threat = view === 'threats' ? threatsByKey.get(key) : undefined;
-                  const threatAction = threat && primaryThreatAction[threat.reviewStatus];
-                  const rejection = threat?.reviewStatus === 'rejected' ? threat.review?.rejection : undefined;
-                  const measure = view === 'measures' ? measuresByKey.get(key) : undefined;
-                  const measureRisk = measure?.riskId ? risksByKey.get(rowKey({ componentId: measure.componentId, id: measure.riskId })) : undefined;
-                  const linkedRisks = view === 'assets' ? risksByAsset.get(key)?.map(({ risk }) => risk)
-                    : measureRisk ? [measureRisk] : undefined;
-                  const linkable = measure && !measure.riskAccepted && measure.status !== 'risk-accepted';
-                  return (
-                    <Fragment key={key}>
-                      <tr ref={linked ? linkedRow : undefined} tabIndex={linked ? -1 : undefined} aria-current={linked ? true : undefined}
-                        className={cn('hover:bg-[#faf9f7]', linked && 'bg-indigo-50 hover:bg-indigo-50')}>
-                        {bulkAvailable && (
-                          <td className="px-3 py-2.5">
-                            <input type="checkbox" aria-label={t.bulk.selectRisk(row.componentLabel, row.cells[0])}
-                              checked={selected.has(key)} disabled={Boolean(editing) || bulkOpen}
-                              onChange={(event) => updateSelection([row], event.target.checked)} />
-                          </td>
-                        )}
+            <tbody className="divide-y divide-[#eeeae4]">
+              {tableRows.map(({ row, groupLabel, groupSize }) => {
+                const key = rowKey(row);
+                const linked = view === 'risks' && key === linkedKey;
+                const risk = view === 'risks' ? risksByKey.get(key) : undefined;
+                const threat = view === 'threats' ? threatsByKey.get(key) : undefined;
+                const threatAction = threat && primaryThreatAction[threat.reviewStatus];
+                const rejection = threat?.reviewStatus === 'rejected' ? threat.review?.rejection : undefined;
+                const measure = view === 'measures' ? measuresByKey.get(key) : undefined;
+                const measureRisk = measure?.riskId ? risksByKey.get(rowKey({ componentId: measure.componentId, id: measure.riskId })) : undefined;
+                const linkedRisks = view === 'assets' ? risksByAsset.get(key)?.map(({ risk }) => risk)
+                  : measureRisk ? [measureRisk] : undefined;
+                const linkable = measure && !measure.riskAccepted && measure.status !== 'risk-accepted';
+                return (
+                  <Fragment key={key}>
+                    {groupLabel !== null && (
+                      <tr className="bg-[#f4f1ec] text-xs text-[#3d3a36]">
+                        <th scope="row" colSpan={columns.length + extraColumns} className="px-3 py-2 font-semibold">
+                          <span className="sticky left-3 inline-block max-w-[calc(100vw-4rem)] break-words">
+                            {groupLabel} <span className="font-normal tabular-nums">({groupSize})</span>
+                          </span>
+                        </th>
+                      </tr>
+                    )}
+                    <tr ref={linked ? linkedRow : undefined} tabIndex={linked ? -1 : undefined} aria-current={linked ? true : undefined}
+                      className={cn('hover:bg-[#faf9f7]', linked && 'bg-indigo-50 hover:bg-indigo-50')}>
+                      {bulkAvailable && (
+                        <td className="px-3 py-2.5">
+                          <input type="checkbox" aria-label={t.bulk.selectRisk(row.componentLabel, row.cells[0])}
+                            checked={selected.has(key)} disabled={Boolean(editing) || bulkOpen}
+                            onChange={(event) => updateSelection([row], event.target.checked)} />
+                        </td>
+                      )}
                         <th scope="row" className={cn('px-3 py-2.5 font-medium', threat && 'hidden sm:table-cell')}>{row.componentLabel}</th>
                         {row.cells.map((cell, index) => (
                           <td key={columns[index]} className={cn('px-3 py-2.5', threat && 'break-words', threat && index === 1 && 'hidden sm:table-cell')}>
@@ -732,17 +711,14 @@ export function RiskAssessmentView({
                     </Fragment>
                   );
                 })}
-              </tbody>
-            ))}
-            {visibleRows.length === 0 && (
-              <tbody>
+              {visibleRows.length === 0 && (
                 <tr>
                   <td colSpan={columns.length + extraColumns} className="px-3 py-10 text-center text-[#6b6460]">
                     {rowsByView[tableView].length === 0 ? t.empty : t.noMatches}
                   </td>
                 </tr>
-              </tbody>
-            )}
+              )}
+            </tbody>
           </table>
         </div>}
       </div>

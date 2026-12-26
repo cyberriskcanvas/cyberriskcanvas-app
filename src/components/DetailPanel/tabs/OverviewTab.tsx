@@ -10,6 +10,8 @@ import { useSbomArchitectureT } from '@/i18n/sbomArchitecture';
 import { formatSbomDeploymentKey, sbomComponentKeys } from '@/utils/sbomArchitecture';
 import { ComponentLifecycleEditor } from '../ComponentLifecycleEditor';
 import { ComponentLibraryRequirements } from '../ComponentLibraryRequirements';
+import { ComponentLibrarySbom } from '../ComponentLibrarySbom';
+import { libraryUsage } from '@/utils/componentLibraryUpdates';
 import type { ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 import {
   ASSUMPTION_IDS,
@@ -74,6 +76,7 @@ export function OverviewTab({ nodeId, data, nodeType, editableVersionId, require
   const save = (partial: Partial<NodeData>) => updateNodeData(nodeId, partial);
   const zoneProfile = sanitizeZoneOverride(data.zoneProfile);
   const linkedPackages = sbomComponentKeys(data.sbomComponentKeys);
+  const pin = libraryUsage(data);
 
   return (
     <div className="space-y-4 p-4">
@@ -106,6 +109,9 @@ export function OverviewTab({ nodeId, data, nodeType, editableVersionId, require
             className="text-xs font-medium text-indigo-700 hover:underline">{sbomT.edit}</Link>}
         </section>
       )}
+      {editableVersionId && pin && (nodeType === 'hardware' || nodeType === 'software') &&
+        <ComponentLibrarySbom key={`${pin.entryId}:${pin.version}:${editableVersionId}`} entryId={pin.entryId}
+          original={pin.version} versionId={editableVersionId} nodeId={nodeId} linkedKeys={linkedPackages} />}
 
       {nodeType !== 'boundary' && (
         <Field label={ov.componentType}>

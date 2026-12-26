@@ -7,7 +7,7 @@ import { isRecordId } from './validation';
 
 type LibraryNodeType = 'hardware' | 'software';
 export type LibraryComponentSnapshot = { nodeType: LibraryNodeType; data: Pick<NodeData, 'label' | 'componentType' | 'description' | 'version' |
-  'assets' | 'threats' | 'measures' | 'securityTests' | 'componentLifecycle'>; requirements?: LibraryRequirement[] };
+  'assets' | 'threats' | 'measures' | 'securityTests' | 'componentLifecycle'>; requirements?: LibraryRequirement[]; sbomReferences?: string[] };
 export type ComponentLibraryEntrySummary = { id: string; name: string; nodeType: LibraryNodeType; latestVersion: number; versions: number[] };
 export type ComponentLibrarySelection = { entryId: string; version: number; name: string; snapshot: LibraryComponentSnapshot };
 

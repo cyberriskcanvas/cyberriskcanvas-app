@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { getComponentLibraryOverview, getComponentLibraryVersion, listComponentLibrary, publishLibraryComponent } from '@/actions/componentLibrary';
+import { ModalDialog } from '@/components/ui/ModalDialog';
 import { useComponentLibraryT } from '@/i18n/componentLibrary';
 import { saveCanvasDiagram } from '@/services/saveCanvasDiagram';
 import { useDiagramStore } from '@/store/diagramStore';
@@ -46,9 +46,7 @@ export function ComponentLibraryDialog({ projectId, diagramId, versionId, onInse
   const source = useDiagramStore((state) => state.nodes.find(({ id }) => id === state.selectedNodeId));
   const component = source?.type === 'hardware' || source?.type === 'software' ? source : null;
   const pin = component && libraryUsage(component.data);
-  const dialog = useRef<HTMLDialogElement>(null);
   const publishRequest = useRef<{ name: string; id: string } | null>(null);
-  const heading = useId();
   const [entries, setEntries] = useState<ComponentLibraryEntrySummary[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -63,7 +61,6 @@ export function ComponentLibraryDialog({ projectId, diagramId, versionId, onInse
   const [showUsages, setShowUsages] = useState(false);
   const [usageRefresh, setUsageRefresh] = useState(0);
 
-  useEffect(() => { if (!dialog.current?.open) dialog.current?.showModal(); }, []);
   useEffect(() => {
     let listening = true;
     setLoadError(false);
@@ -86,7 +83,7 @@ export function ComponentLibraryDialog({ projectId, diagramId, versionId, onInse
       const selection = await getComponentLibraryVersion(projectId, selected.id, number);
       if (!selection || useDiagramStore.getState().diagramId !== diagramId) { setError('unavailable'); return; }
       onInsert(selection);
-      dialog.current?.close();
+      onClose();
     } catch { setError('unavailable'); }
     finally { setWorking(null); }
   }
@@ -113,14 +110,16 @@ export function ComponentLibraryDialog({ projectId, diagramId, versionId, onInse
   }
 
   return (
-    <dialog ref={dialog} aria-labelledby={heading} onClose={onClose} onCancel={(event) => { if (working) event.preventDefault(); }}
-      className="m-auto max-h-[85dvh] w-[min(94vw,36rem)] overflow-auto rounded-xl border border-[#e5e1d8] bg-white p-4 text-[#1a1917] shadow-xl backdrop:bg-black/40 sm:p-5">
-      <header className="flex items-center justify-between gap-3">
-        <h2 id={heading} className="text-base font-semibold">{t.title}</h2>
-        <button type="button" aria-label={t.close} disabled={!!working} onClick={() => dialog.current?.close()} className="rounded p-1 hover:bg-[#f4f1ec] disabled:opacity-50"><X size={18} /></button>
-      </header>
-      {!entries && !loadError && <p role="status" className="mt-3 text-sm text-[#6b6460]">{t.loading}</p>}
-      {entries && entries.length > 0 && <div className="mt-3 space-y-3">
+    <ModalDialog
+      title={t.title}
+      closeLabel={t.close}
+      onClose={onClose}
+      busy={!!working}
+      widthClass="max-h-[85dvh] max-w-xl overflow-auto"
+    >
+      <div className="p-4 sm:p-5">
+        {!entries && !loadError && <p role="status" className="text-sm text-[#6b6460]">{t.loading}</p>}
+        {entries && entries.length > 0 && <div className="space-y-3">
         <label className="block text-sm font-medium">{t.search}
           <input type="search" className={field} value={search} disabled={!!working} onChange={(event) => setSearch(event.target.value)} />
         </label>
@@ -142,7 +141,7 @@ export function ComponentLibraryDialog({ projectId, diagramId, versionId, onInse
           <details open={showUsages} className="border-t border-[#eeeae4] pt-3" onToggle={(event) => setShowUsages(event.currentTarget.open)}>
             <summary className="cursor-pointer text-sm font-medium">{t.usages}</summary>
             {showUsages && <ComponentLibraryUsages key={selected.id} entry={selected} projectId={projectId} refresh={usageRefresh + refresh}
-              onNavigate={() => dialog.current?.close()} />}
+              onNavigate={onClose} />}
           </details>
         </> : <p className="text-sm text-[#6b6460]">{t.noMatches}</p>}
       </div>}
@@ -175,6 +174,7 @@ export function ComponentLibraryDialog({ projectId, diagramId, versionId, onInse
       </details>
       {savedVersion !== undefined && <p role="status" className="mt-3 text-sm text-green-800">{t.saved(savedVersion)}</p>}
       {error && <p role="alert" className="mt-3 text-sm text-red-700">{t[error]}</p>}
-    </dialog>
+      </div>
+    </ModalDialog>
   );
 }

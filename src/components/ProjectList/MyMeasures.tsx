@@ -9,6 +9,7 @@ import { MeasureCsvButton } from '@/components/Dashboard/MeasureCsvButton';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useVerificationT } from '@/i18n/verification';
 import { cn } from '@/utils/cn';
+import { formatUtcDate } from '@/utils/dateFormat';
 import { measureCanvasHref, measureDueFilter, measureWorklistHref, type PersonalMeasure } from '@/utils/measurePlanning';
 import { isMeasureEscalated, measureDeadlineAttention, measureDeadlineWindow, type MeasureAttention } from '@/utils/measureDeadlines';
 
@@ -73,7 +74,6 @@ function MyMeasureList({ rows, loaded, loadError, onReload }: {
   const [filter, setFilter] = useState<(typeof filters)[number]>('all');
   const [limit, setLimit] = useState(pageSize);
 
-  const dateFormat = new Intl.DateTimeFormat(language === 'de' ? 'de-DE' : 'en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
   const counts = { all: rows.length, overdue: 0, dueSoon: 0, verification: 0, escalated: 0 };
   rows.forEach(({ category, attention }) => {
     if (category) counts[category] += 1;
@@ -127,7 +127,7 @@ function MyMeasureList({ rows, loaded, loadError, onReload }: {
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 {item.dueDate && <time dateTime={item.dueDate} className={cn('text-[#6b6460]', category === 'overdue' && 'font-medium text-red-700')}>
-                  {dateFormat.format(new Date(item.dueDate))}
+                  {formatUtcDate(new Date(item.dueDate), language)}
                 </time>}
                 <span className="rounded bg-[#f4f1ec] px-1.5 py-0.5 text-[#3d3a36]">
                   {category === 'verification' ? vt.statuses[item.verification] : t.statuses[item.status]}

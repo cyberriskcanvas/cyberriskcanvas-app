@@ -7,7 +7,7 @@ import { measureEvidenceDownloadHref } from '@/utils/measureEvidence';
 import type { SecurityRequirementDraft } from '@/utils/productSecurityRequirements';
 import { requirementTestKey } from '@/utils/requirementVerification';
 
-export type RequirementVerificationCatalogue = NonNullable<Awaited<ReturnType<typeof getRequirementVerification>>['catalogue']>;
+type RequirementVerificationCatalogue = NonNullable<Awaited<ReturnType<typeof getRequirementVerification>>['catalogue']>;
 type Links = Pick<SecurityRequirementDraft, 'testLinks' | 'evidenceIds'>;
 
 export function RequirementVerificationLinks({ links, catalogue, onChange, projectId, archivedVersionId }: {

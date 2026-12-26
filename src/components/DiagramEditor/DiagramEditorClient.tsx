@@ -110,7 +110,6 @@ export default function DiagramEditorClient({
   }, []);
   const editableVersionId = canEdit && activeVersion?.status !== 'frozen' ? currentVersionId : null;
 
-  const { setNodes, setEdges, setViewport, setDiagramId } = useDiagramStore();
   const { setProject, setVersionFrozen } = useProjectStore();
   // Roadmap data for the roadmap tab and the next-step bar, refreshed on every tab change
   const loadJourney = useJourneyStore((s) => s.load);
@@ -123,10 +122,11 @@ export default function DiagramEditorClient({
   };
 
   useEffect(() => {
-    setDiagramId(diagram.id);
-    setNodes((diagram.nodes as DiagramNode[]) ?? []);
-    setEdges((diagram.edges as DiagramEdge[]) ?? []);
-    setViewport(diagram.viewport);
+    const store = useDiagramStore.getState();
+    store.setDiagramId(diagram.id);
+    store.setNodes((diagram.nodes as DiagramNode[]) ?? []);
+    store.setEdges((diagram.edges as DiagramEdge[]) ?? []);
+    store.setViewport(diagram.viewport);
   }, [diagram.id]);
 
   useEffect(() => {
@@ -295,8 +295,6 @@ export default function DiagramEditorClient({
               <DiagramCanvas
                 diagramId={diagram.id}
                 userId={user.id}
-                userName={user.name}
-                userColor={user.color}
                 highlightedPath={highlightedPath}
                 library={showComponentLibrary && editableVersionId ? {
                   projectId: diagram.projectId,

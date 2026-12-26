@@ -6,6 +6,7 @@ import type { TraceabilityRow } from '@/utils/aggregateDiagram';
 import { useT } from '@/hooks/useT';
 import { useVerificationT } from '@/i18n/verification';
 import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
+import { measureEvidenceDownloadHref } from '@/utils/measureEvidence';
 import { requirementCode } from '@/utils/productSecurityRequirements';
 
 const RISK_LEVEL_COLORS: Record<string, string> = {
@@ -130,7 +131,7 @@ export function TraceabilityMatrix({ rows, projectId }: { rows: TraceabilityRow[
                       {!row.riskAccepted && row.evidenceFiles?.map((file) => (
                         <a
                           key={file.id}
-                          href={`/api/projects/${projectId}/evidence/${file.id}?download=1`}
+                          href={measureEvidenceDownloadHref(projectId, file.id)}
                           className="mt-0.5 flex items-center gap-0.5 break-all text-[10px] text-[#1e293b] hover:underline"
                         >
                           <Paperclip size={9} className="shrink-0" />{file.name}

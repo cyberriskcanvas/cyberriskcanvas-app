@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useId, useRef, type ComponentProps } from 'react';
+import type { ComponentProps } from 'react';
+import { ModalDialog } from '@/components/ui/ModalDialog';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import type { MeasureWorkItem } from '@/utils/measurePlanning';
 import { MeasurePlanForm } from './MeasurePlanForm';
@@ -14,20 +15,18 @@ export function MeasurePlanDialog({ item, assignees, saving, error, onSave, onCl
   onClose: () => void;
 }) {
   const { t } = useMeasurePlanningT();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  useEffect(() => { if (!dialog.current?.open) dialog.current?.showModal(); }, []);
 
   return (
-    <dialog ref={dialog} onClose={onClose} onCancel={(event) => { if (saving) event.preventDefault(); }} aria-labelledby={titleId}
-      className="m-auto max-h-[85dvh] w-[min(94vw,42rem)] overflow-auto rounded-xl border border-[#e5e1d8] bg-white text-[#1a1917] shadow-xl backdrop:bg-black/40">
-      <div className="border-b border-[#e5e1d8] px-4 py-3">
-        <h2 id={titleId} className="font-semibold">{t.edit}</h2>
-        <p className="break-words text-sm">{item.title}</p>
-        <p className="break-words text-xs text-[#6b6460]">{item.diagramName} · {item.componentLabel}</p>
-      </div>
+    <ModalDialog
+      title={t.edit}
+      subtitle={<><span className="block break-words text-sm text-[#1a1917]">{item.title}</span><span className="block break-words">{item.diagramName} · {item.componentLabel}</span></>}
+      closeLabel={t.cancel}
+      onClose={onClose}
+      busy={saving}
+      widthClass="max-h-[85dvh] max-w-2xl overflow-auto"
+    >
       {error && <p role="alert" className="px-4 pt-3 text-sm text-red-700">{error}</p>}
-      <MeasurePlanForm plan={item.plan} assignees={assignees} onSave={onSave} onCancel={() => dialog.current?.close()} />
-    </dialog>
+      <MeasurePlanForm plan={item.plan} assignees={assignees} onSave={onSave} onCancel={onClose} />
+    </ModalDialog>
   );
 }

@@ -2,7 +2,7 @@ import { measureEvidenceDownloadHref, type MeasureEvidenceFile } from './measure
 import type { MeasureRelease, MeasureReleaseExportRow } from './measureReleasePdf';
 import type { Prisma } from '@/generated/prisma/client';
 import { buildReleaseArchive, releaseJson } from './releaseArchive';
-export { bundleEvidencePath, MAX_BUNDLE_EVIDENCE_MIB, ReleaseArchiveLimitError as MeasureBundleLimitError } from './releaseArchive';
+export { bundleEvidencePath, MAX_BUNDLE_EVIDENCE_MIB } from './releaseArchive';
 
 export type MeasureReleaseBundleRow = MeasureReleaseExportRow & {
   diagramId: string;

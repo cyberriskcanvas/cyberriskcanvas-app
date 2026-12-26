@@ -13,6 +13,7 @@ import { useOperationsT } from '@/i18n/operations';
 import { useSbomArchitectureT } from '@/i18n/sbomArchitecture';
 import { getSbomArchitecture } from '@/actions/sbomArchitecture';
 import { formatSbomDeploymentKey, indexSbomLocations, type SbomArchitectureComponent } from '@/utils/sbomArchitecture';
+import { downloadBlob } from '@/utils/download';
 import { SbomLinksDialog, type SbomLinkPackage } from './SbomLinksDialog';
 
 interface Props {
@@ -119,24 +120,12 @@ export function OperationsView({ projectId, versionId, canEdit }: Props) {
       }
       const data = await res.json() as { vex: unknown; csaf: unknown; projectName: string };
 
-      // Download VEX file
-      const vexBlob = new Blob([JSON.stringify(data.vex, null, 2)], { type: 'application/json' });
-      const vexUrl = URL.createObjectURL(vexBlob);
-      const vexA = document.createElement('a');
-      vexA.href = vexUrl;
-      vexA.download = `${data.projectName.replace(/[^a-z0-9]+/gi, '-')}-vex.json`;
-      vexA.click();
-      URL.revokeObjectURL(vexUrl);
+      const prefix = data.projectName.replace(/[^a-z0-9]+/gi, '-');
+      downloadBlob(new Blob([JSON.stringify(data.vex, null, 2)], { type: 'application/json' }), `${prefix}-vex.json`);
 
       // Download CSAF file (slight delay to avoid browser blocking)
       await new Promise((resolve) => setTimeout(resolve, 300));
-      const csafBlob = new Blob([JSON.stringify(data.csaf, null, 2)], { type: 'application/json' });
-      const csafUrl = URL.createObjectURL(csafBlob);
-      const csafA = document.createElement('a');
-      csafA.href = csafUrl;
-      csafA.download = `${data.projectName.replace(/[^a-z0-9]+/gi, '-')}-csaf.json`;
-      csafA.click();
-      URL.revokeObjectURL(csafUrl);
+      downloadBlob(new Blob([JSON.stringify(data.csaf, null, 2)], { type: 'application/json' }), `${prefix}-csaf.json`);
     } catch {
       setExportError(t.exportNetwork);
     } finally {

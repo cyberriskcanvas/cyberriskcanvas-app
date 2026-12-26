@@ -5,6 +5,7 @@ import { getIecSecurityLevels, saveIecSecurityLevel } from '@/actions/iecSecurit
 import { useIecSecurityLevelsT } from '@/i18n/iecSecurityLevels';
 import { useIecZoneGapsT } from '@/i18n/iecZoneGaps';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
+import { formatLocalDate } from '@/utils/dateFormat';
 import type { IecFoundationalRequirement } from '@/utils/iecZoneGaps';
 import { achievableIecLevels, iecLevels, iecLevelRationaleLimit, iecLevelUrlLimit, readIecLevelDraft,
   type IecAchievedLevel, type IecLevelScope } from '@/utils/iecSecurityLevels';
@@ -50,7 +51,6 @@ export function IecSecurityLevels({ diagramId }: { diagramId: string }) {
   useEffect(() => { if (selectedCategory) targetField.current?.focus(); }, [selectedCategory]);
 
   const scope = report?.scopes.find((item) => scopeKey(item) === selection) ?? report?.scopes[0];
-  const date = new Intl.DateTimeFormat(language === 'de' ? 'de-DE' : 'en-GB', { dateStyle: 'medium' });
   const frName = (category: IecFoundationalRequirement, index: number) => `FR ${index + 1} · ${z.categories[category]}`;
   const draft = readIecLevelDraft(editing);
   function update(patch: Partial<Editing>) { setEditing((current) => current && ({ ...current, ...patch })); }
@@ -116,7 +116,7 @@ export function IecSecurityLevels({ diagramId }: { diagramId: string }) {
                   <summary className="cursor-pointer"><span className="whitespace-nowrap">SL-{record.achieved}</span>
                     {record.stale && <span className="block text-xs text-amber-900">{t.review}</span>}
                   </summary>
-                  <p className="mt-1 break-words text-xs text-[#6b6460]">{t.who(record.assessorName)} · {date.format(new Date(record.assessedAt))}</p>
+                  <p className="mt-1 break-words text-xs text-[#6b6460]">{t.who(record.assessorName)} · {formatLocalDate(record.assessedAt, language)}</p>
                   <p className="whitespace-pre-wrap break-words text-xs">{record.rationale}</p>
                   {record.evidenceUrl && <a href={record.evidenceUrl} target="_blank" rel="noreferrer" className="text-xs font-medium text-indigo-700 underline">{t.evidence}</a>}
                 </details> : <span className="text-xs text-[#6b6460]">{t.unset}</span>}</td>

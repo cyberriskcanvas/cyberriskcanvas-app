@@ -5,7 +5,7 @@ import { reviewLibraryUpdate } from '@/actions/componentLibrary';
 import { useComponentLibraryT } from '@/i18n/componentLibrary';
 import { saveCanvasDiagram } from '@/services/saveCanvasDiagram';
 import { useDiagramStore } from '@/store/diagramStore';
-import { preserveLibraryUpdates, type LibraryFieldChange, type LibraryUpdateDifference } from '@/utils/componentLibraryUpdates';
+import type { LibraryFieldChange, LibraryUpdateDifference } from '@/utils/componentLibraryUpdates';
 import { libraryRevisionImpact } from '@/utils/componentLibraryRevisions';
 import type { ComponentLibraryEntrySummary } from '@/utils/componentLibrary';
 
@@ -45,8 +45,7 @@ export function ComponentLibraryUpdate({ entry, diagramId, versionId, componentI
         setChosen([]);
       } else if (result.status === 'applied') {
         const store = useDiagramStore.getState();
-        const node = store.diagramId === diagramId && store.nodes.find(({ id }) => id === componentId);
-        if (node) store.updateNodeData(componentId, preserveLibraryUpdates(node.data, result.additions));
+        if (store.diagramId === diagramId) store.applyLibraryUpdate(componentId, result.additions);
         setApplied({ version: result.version, mode: result.mode });
         setPreview(undefined);
         onApplied();

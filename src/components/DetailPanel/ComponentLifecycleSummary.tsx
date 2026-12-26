@@ -2,11 +2,11 @@ import { useComponentLibraryT } from '@/i18n/componentLibrary';
 import { useLanguageStore } from '@/store/languageStore';
 import type { ComponentLifecycle } from '@/types';
 import { lifecycleMilestones } from '@/utils/componentLifecycle';
+import { formatUtcDate } from '@/utils/dateFormat';
 
 export function ComponentLifecycleSummary({ lifecycle }: { lifecycle: ComponentLifecycle }) {
   const t = useComponentLibraryT();
   const lang = useLanguageStore((state) => state.lang);
-  const format = new Intl.DateTimeFormat(lang === 'de' ? 'de-DE' : 'en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
   const status = lifecycleMilestones(lifecycle);
   const dates = [
     { field: 'supportEnd', expired: status.supportEnded, label: t.lifecycle.supportEnded },
@@ -22,7 +22,7 @@ export function ComponentLifecycleSummary({ lifecycle }: { lifecycle: ComponentL
         if (!date) return null;
         return <div key={field} className="flex flex-wrap gap-x-2">
           <dt className="font-medium">{t.fields[field]}</dt>
-          <dd><time dateTime={date}>{format.format(new Date(date))}</time>{expired && <span className="ml-1 font-medium text-amber-900"> · {label}</span>}</dd>
+          <dd><time dateTime={date}>{formatUtcDate(new Date(date), lang)}</time>{expired && <span className="ml-1 font-medium text-amber-900"> · {label}</span>}</dd>
         </div>;
       })}
       {lifecycle.lifecycleSource && <div>

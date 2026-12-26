@@ -6,7 +6,6 @@ import { useComponentLibraryT } from '@/i18n/componentLibrary';
 import { useDiagramStore } from '@/store/diagramStore';
 import type { ComponentLifecycle, NodeData } from '@/types';
 import { componentLifecycleRevision, lifecycleFields, lifecycleSourceMaxLength, manufacturerMaxLength, readComponentLifecycle } from '@/utils/componentLifecycle';
-import { preserveLibraryUpdates } from '@/utils/componentLibraryUpdates';
 import { ComponentLifecycleSummary } from './ComponentLifecycleSummary';
 
 export function ComponentLifecycleEditor({ data, nodeId, versionId }: { data: NodeData; nodeId: string; versionId: string | null }) {
@@ -32,8 +31,7 @@ export function ComponentLifecycleEditor({ data, nodeId, versionId }: { data: No
         expectedRevision: draft.revision, lifecycle: draft.lifecycle });
       if ('updates' in result) {
         const store = useDiagramStore.getState();
-        const node = store.diagramId === diagramId && store.nodes.find(({ id }) => id === nodeId);
-        if (node) store.updateNodeData(nodeId, preserveLibraryUpdates(node.data, result.updates));
+        if (store.diagramId === diagramId) store.applyLibraryUpdate(nodeId, result.updates);
       }
       if (result.status === 'saved') setDraft(undefined);
       setStatus(result.status === 'missing' || result.status === 'version-changed' ? 'failed' : result.status);

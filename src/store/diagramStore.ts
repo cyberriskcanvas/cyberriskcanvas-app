@@ -5,7 +5,16 @@ import { readMeasurePlanning, type MeasurePlanningState } from '@/utils/measureP
 import { applyRiskPlanningUpdates, type RiskPlanningUpdate } from '@/utils/bulkRiskPlanning';
 import { applyImportedRisks, type ImportedRiskChange } from '@/utils/riskSpreadsheet';
 import { preserveScopedRisk } from '@/utils/riskAssessment';
+import { preserveLibraryUpdates } from '@/utils/componentLibraryUpdates';
 import { applyThreatReview, type ThreatReviewChange } from '@/utils/threatSuggestionReview';
+
+function mapNodeData(nodes: DiagramNode[], id: string, transform: (data: NodeData) => NodeData): DiagramNode[] {
+  return nodes.map((node) => {
+    if (node.id !== id) return node;
+    const data = transform(node.data);
+    return data === node.data ? node : { ...node, data };
+  });
+}
 
 interface DiagramStore {
   diagramId: string | null;
@@ -30,6 +39,7 @@ interface DiagramStore {
   onEdgesChange: (changes: EdgeChange<DiagramEdge>[]) => void;
   addNode: (node: DiagramNode) => void;
   updateNodeData: (id: string, data: Partial<NodeData>, options?: { measureEdit?: boolean }) => void;
+  applyLibraryUpdate: (componentId: string, additions: Partial<NodeData>) => void;
   replaceRisk: (componentId: string, risk: Risk, measure?: Measure) => void;
   applyRiskPlans: (updates: RiskPlanningUpdate[]) => void;
   applyRiskImport: (changes: ImportedRiskChange[]) => void;
@@ -49,7 +59,6 @@ interface DiagramStore {
   removeCollaborator: (userId: string) => void;
   setCollaborators: (users: CollabUser[]) => void;
   updateCursor: (cursor: CollabCursor) => void;
-  removeCursor: (userId: string) => void;
 
   selectNode: (id: string | null) => void;
   selectEdge: (id: string | null) => void;
@@ -93,23 +102,27 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
 
   updateNodeData: (id, data, { measureEdit = false } = {}) =>
     set((state) => ({
-      nodes: state.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...data } } : n)),
+      nodes: mapNodeData(state.nodes, id, (current) => ({ ...current, ...data })),
       pendingMeasureEdit: measureEdit ? Symbol() : state.pendingMeasureEdit,
+    })),
+
+  applyLibraryUpdate: (componentId, additions) =>
+    set((state) => ({
+      nodes: mapNodeData(state.nodes, componentId, (current) => preserveLibraryUpdates(current, additions)),
     })),
 
   replaceRisk: (componentId, risk, measure) =>
     set((state) => ({
-      nodes: state.nodes.map((node) => {
-        if (node.id !== componentId) return node;
-        const risks = node.data.risks?.map((entry) => entry.id === risk.id ? preserveScopedRisk(risk, entry) : entry);
-        const measures = node.data.measures ?? [];
-        return { ...node, data: {
-          ...node.data, risks,
+      nodes: mapNodeData(state.nodes, componentId, (data) => {
+        const risks = data.risks?.map((entry) => entry.id === risk.id ? preserveScopedRisk(risk, entry) : entry);
+        const measures = data.measures ?? [];
+        return {
+          ...data, risks,
           ...(measure && !measures.some(({ id }) => id === measure.id) && {
             measures: [...measures, measure],
-            riskMeasureRevision: Math.max(node.data.riskMeasureRevision ?? 0, measure.riskCreationRevision ?? 0),
+            riskMeasureRevision: Math.max(data.riskMeasureRevision ?? 0, measure.riskCreationRevision ?? 0),
           }),
-        } };
+        };
       }),
     })),
 
@@ -119,35 +132,31 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
 
   applyThreatReview: (componentId, change) =>
     set((state) => ({
-      nodes: state.nodes.map((node) => {
-        if (node.id !== componentId) return node;
-        const data = applyThreatReview(node.data, change);
-        return data === node.data ? node : { ...node, data };
-      }),
+      nodes: mapNodeData(state.nodes, componentId, (data) => applyThreatReview(data, change)),
     })),
 
   setMeasureLinks: (componentId, measureId, testIds, requirementIds) =>
     set((state) => ({
-      nodes: state.nodes.map((node) => {
-        if (node.id !== componentId || !node.data.measures?.some((measure) => measure.id === measureId)) return node;
-        const measures = node.data.measures.map((measure) =>
+      nodes: mapNodeData(state.nodes, componentId, (data) => {
+        if (!data.measures?.some((measure) => measure.id === measureId)) return data;
+        const measures = data.measures.map((measure) =>
           measure.id === measureId ? { ...measure, securityTestIds: testIds, securityRequirementIds: requirementIds } : measure,
         );
-        return { ...node, data: { ...node.data, measures } };
+        return { ...data, measures };
       }),
     })),
 
   setMeasurePlan: (componentId, measureId, plan) =>
     set((state) => ({
-      nodes: state.nodes.map((node) => {
-        if (node.id !== componentId || !node.data.measures) return node;
-        const measures = node.data.measures.map((measure) => measure.id === measureId && (measure.planningRevision ?? 0) <= plan.revision ? {
+      nodes: mapNodeData(state.nodes, componentId, (data) => {
+        if (!data.measures?.some((measure) => measure.id === measureId && (measure.planningRevision ?? 0) <= plan.revision)) return data;
+        const measures = data.measures.map((measure) => measure.id === measureId && (measure.planningRevision ?? 0) <= plan.revision ? {
           ...measure, owner: plan.owner || undefined, ownerUserId: plan.ownerUserId ?? undefined,
           deputy: plan.deputy ?? undefined,
           dueDate: plan.dueDate ?? undefined, planningRevision: plan.revision,
           status: readMeasurePlanning(measure).riskAccepted === plan.riskAccepted ? plan.status : measure.status,
         } : measure);
-        return { ...node, data: { ...node.data, measures } };
+        return { ...data, measures };
       }),
     })),
 
@@ -258,13 +267,6 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
     set((state) => {
       const next = new Map(state.cursors);
       next.set(cursor.userId, cursor);
-      return { cursors: next };
-    }),
-
-  removeCursor: (userId) =>
-    set((state) => {
-      const next = new Map(state.cursors);
-      next.delete(userId);
       return { cursors: next };
     }),
 

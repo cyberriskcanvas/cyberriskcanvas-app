@@ -3,7 +3,9 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import { getMeasureDiscussion, postMeasureComment } from '@/actions/measureDiscussion';
+import { ModalDialog } from '@/components/ui/ModalDialog';
 import { useMeasureDiscussionT } from '@/i18n/measureDiscussion';
+import { formatLocalDateTime } from '@/utils/dateFormat';
 import { measureCommentMaxLength, measureCommentMentionLimit, type DiscussionCursor } from '@/utils/measureDiscussion';
 import type { MeasureWorkItem } from '@/utils/measurePlanning';
 import { cn } from '@/utils/cn';
@@ -22,8 +24,6 @@ export function MeasureDiscussionDialog({ item, projectId, versionId, versionLab
   onClose: () => void;
 }) {
   const { t, language } = useMeasureDiscussionT();
-  const modal = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
   const bodyId = useId();
   const mentionId = useId();
   const requestId = useRef<string | null>(null);
@@ -39,7 +39,6 @@ export function MeasureDiscussionDialog({ item, projectId, versionId, versionLab
   const { diagramId, componentId, measureId } = item;
   const target = { projectId, versionId, diagramId, componentId, measureId };
 
-  useEffect(() => { if (!modal.current?.open) modal.current?.showModal(); }, []);
   useEffect(() => {
     let active = true;
     getMeasureDiscussion({ projectId, versionId, diagramId, componentId, measureId }, null, focusId).then((result) => {
@@ -100,26 +99,23 @@ export function MeasureDiscussionDialog({ item, projectId, versionId, versionLab
     }
   }
 
-  const timestamp = new Intl.DateTimeFormat(language === 'de' ? 'de-DE' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   const members = discussion?.members ?? [];
   const focused = discussion?.focused;
   const pageEntries = discussion?.entries ?? [];
   const entries = focused ? [focused, ...pageEntries.filter(({ id }) => id !== focused.id)] : pageEntries;
 
   return (
-    <dialog ref={modal} onClose={onClose} onCancel={(event) => { if (posting) event.preventDefault(); }} aria-labelledby={titleId}
-      className="m-auto max-h-[85dvh] w-[min(94vw,36rem)] overflow-auto rounded-xl border border-[#e5e1d8] bg-white p-4 text-[#1a1917] shadow-xl backdrop:bg-black/40 sm:p-5">
-      <header className="flex items-start justify-between gap-3">
-        <div className="min-w-0 break-words">
-          <h2 id={titleId} className="text-base font-semibold">{t.title}</h2>
-          <p className="text-sm font-medium">{item.title}</p>
-          <p className="text-xs text-[#6b6460]">{item.diagramName} · {item.componentLabel} · {versionLabel}</p>
-        </div>
-        <button type="button" aria-label={t.close} disabled={posting} onClick={() => modal.current?.close()}
-          className="rounded p-1 hover:bg-[#f4f1ec] disabled:opacity-50"><X size={18} /></button>
-      </header>
-      {discussion?.canPost && (
-        <form className="mt-4 space-y-3" onSubmit={submit}>
+    <ModalDialog
+      title={t.title}
+      subtitle={<><span className="block break-words text-sm font-medium text-[#1a1917]">{item.title}</span><span className="block break-words">{item.diagramName} · {item.componentLabel} · {versionLabel}</span></>}
+      closeLabel={t.close}
+      onClose={onClose}
+      busy={posting}
+      widthClass="max-h-[85dvh] max-w-xl overflow-auto"
+    >
+      <div className="p-4 sm:p-5">
+        {discussion?.canPost && (
+          <form className="space-y-3" onSubmit={submit}>
           <div>
             <label htmlFor={bodyId} className="mb-1 block text-sm font-medium">{t.comment}</label>
             <textarea id={bodyId} rows={3} value={body} required maxLength={measureCommentMaxLength} disabled={posting}
@@ -162,7 +158,7 @@ export function MeasureDiscussionDialog({ item, projectId, versionId, versionLab
           <li key={entry.id} className={cn('space-y-1.5 py-3 break-words', entry.id === focused?.id && 'bg-indigo-50 px-2')}>
             <p className="flex flex-wrap gap-x-2 gap-y-1 text-xs text-[#6b6460]">
               <span className="font-medium text-[#1a1917]">{entry.authorName}</span>
-              <time dateTime={entry.createdAt}>{timestamp.format(new Date(entry.createdAt))}</time>
+              <time dateTime={entry.createdAt}>{formatLocalDateTime(entry.createdAt, language, 'medium')}</time>
             </p>
             <p className="whitespace-pre-wrap text-sm">{entry.body}</p>
             {entry.mentions.length > 0 && <ul className="flex flex-wrap gap-1.5">
@@ -180,6 +176,7 @@ export function MeasureDiscussionDialog({ item, projectId, versionId, versionLab
           else { setLoading(true); setLoadError(false); setRetry((value) => value + 1); }
         }} className={cn('mt-3', secondaryButton)}>{loadError ? t.retry : t.more}</button>
       )}
-    </dialog>
+      </div>
+    </ModalDialog>
   );
 }

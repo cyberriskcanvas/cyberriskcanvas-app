@@ -1,18 +1,17 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
 import { Archive, RefreshCw } from 'lucide-react';
 import { getMeasureReleaseBasis } from '@/actions/measurePlanning';
+import { useArchiveDownload } from '@/hooks/useArchiveDownload';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useVerificationT } from '@/i18n/verification';
 import { formatMeasureCsv, measureCsvLabels } from '@/utils/measureCsv';
 import { measureExportFilename } from '@/utils/measureExport';
 import { localDateKey } from '@/utils/measurePlanning';
-import {
-  buildMeasureReleaseBundle, MAX_BUNDLE_EVIDENCE_MIB, MeasureBundleLimitError, type MeasureReleaseBundleRow,
-} from '@/utils/measureReleaseBundle';
+import { buildMeasureReleaseBundle, type MeasureReleaseBundleRow } from '@/utils/measureReleaseBundle';
 import { measureReleaseDocument, type MeasureRelease } from '@/utils/measureReleasePdf';
 import { renderPdfBytes } from '@/utils/pdf';
+import { MAX_BUNDLE_EVIDENCE_MIB } from '@/utils/releaseArchive';
 
 export function MeasureReleaseBundleButton({ projectId, versionId, release, getRows, disabled, className }: {
   projectId: string;
@@ -25,50 +24,25 @@ export function MeasureReleaseBundleButton({ projectId, versionId, release, getR
   const { t, language } = useMeasurePlanningT();
   const verification = useVerificationT();
   const labels = t.archive.bundle;
-  const request = useRef<AbortController | null>(null);
-  const [progress, setProgress] = useState<{ processed: number; total: number } | null>(null);
-  const [downloading, setDownloading] = useState(false);
-  const [error, setError] = useState<'size' | 'count' | 'failed' | null>(null);
-  const [unavailable, setUnavailable] = useState(0);
+  const { downloading, progress, error, unavailable, run } = useArchiveDownload();
 
-  useEffect(() => () => request.current?.abort(), []);
-
-  async function download() {
-    if (disabled || request.current) return;
-    const controller = new AbortController();
-    request.current = controller;
-    setDownloading(true);
-    setProgress(null);
-    setError(null);
-    setUnavailable(0);
-    try {
+  function download() {
+    if (disabled) return;
+    void run(async ({ signal, onProgress }) => {
       const rows = getRows();
       const basis = await getMeasureReleaseBasis(projectId, versionId);
-      controller.signal.throwIfAborted();
-      const { blob, unavailable } = await buildMeasureReleaseBundle({
+      signal.throwIfAborted();
+      const result = await buildMeasureReleaseBundle({
         projectId, versionId, release, ...basis, rows,
         renderPdf: () => renderPdfBytes(measureReleaseDocument(release, rows, language, t, verification)),
         csv: formatMeasureCsv(rows, measureCsvLabels(t, verification), language),
-        signal: controller.signal,
-        onProgress: (processed, total) => setProgress({ processed, total }),
+        signal,
+        onProgress,
       });
-      controller.signal.throwIfAborted();
       const day = release.frozenAt?.toISOString().slice(0, 10) ?? localDateKey(new Date());
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = measureExportFilename(language, day, { name: release.projectName, versionNumber: release.number, frozen: true }, 'zip');
-      document.body.append(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setUnavailable(unavailable);
-    } catch (error) {
-      if (!controller.signal.aborted) setError(error instanceof MeasureBundleLimitError ? error.limit : 'failed');
-    } finally {
-      request.current = null;
-      if (!controller.signal.aborted) setDownloading(false);
-    }
+      const filename = measureExportFilename(language, day, { name: release.projectName, versionNumber: release.number, frozen: true }, 'zip');
+      return { ...result, filename };
+    });
   }
 
   return (

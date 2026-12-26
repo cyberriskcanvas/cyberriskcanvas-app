@@ -283,6 +283,11 @@ export function RiskAssessmentView({
     });
   }
 
+  function applyToCurrentDiagram(apply: (store: ReturnType<typeof useDiagramStore.getState>) => void) {
+    const store = useDiagramStore.getState();
+    if (store.diagramId === diagramId) apply(store);
+  }
+
   async function saveBulk(changes: RiskPlanningChanges) {
     if (!editableVersionId || bulkPending || !selected.size) return;
     setBulkPending(true);
@@ -291,8 +296,7 @@ export function RiskAssessmentView({
       const selection = [...selected.values()].map(({ componentId, riskId, expected }) => ({ componentId, riskId, expected }));
       const result = await saveBulkRiskPlanning({ diagramId, versionId: editableVersionId, selection, changes });
       if (result.status === 'saved') {
-        const store = useDiagramStore.getState();
-        if (store.diagramId === diagramId) store.applyRiskPlans(result.updates);
+        applyToCurrentDiagram((store) => store.applyRiskPlans(result.updates));
         setFeedback({ text: t.bulk.saved(result.updates.length), error: false });
         clearBulkSelection();
       } else if (result.status === 'conflict') {
@@ -337,8 +341,7 @@ export function RiskAssessmentView({
         review: { ...review, expectedRevision },
       });
       if (result.status === 'saved') {
-        const store = useDiagramStore.getState();
-        if (store.diagramId === diagramId) store.applyThreatReview(row.componentId, result.change);
+        applyToCurrentDiagram((store) => store.applyThreatReview(row.componentId, result.change));
         setFeedback({ text: t.threatReview.saved[review.action], error: false });
       } else {
         const text = result.status === 'version-changed' ? t[result.status] : t.threatReview[result.status];
@@ -395,8 +398,8 @@ export function RiskAssessmentView({
     setFeedback(null);
     try {
       const result = await saveRiskAssessment({ diagramId, versionId: editableVersionId, componentId: row.componentId, riskId: row.id, expected, edit, newMeasure });
-      if ('risk' in result && useDiagramStore.getState().diagramId === diagramId) {
-        useDiagramStore.getState().replaceRisk(row.componentId, result.risk, result.status === 'saved' ? result.measure : undefined);
+      if ('risk' in result) {
+        applyToCurrentDiagram((store) => store.replaceRisk(row.componentId, result.risk, result.status === 'saved' ? result.measure : undefined));
       }
       if (result.status !== 'invalid' && result.status !== 'invalid-assignee') setEditing(null);
       setFeedback({ text: t[result.status], error: result.status !== 'saved' });
@@ -412,9 +415,9 @@ export function RiskAssessmentView({
       const result = await saveMeasureLinks({
         diagramId, versionId: editableVersionId, componentId: row.componentId, measureId: row.id, expected, links,
       });
-      if ('measure' in result && useDiagramStore.getState().diagramId === diagramId) {
-        useDiagramStore.getState().setMeasureLinks(row.componentId, row.id,
-          result.measure.securityTestIds ?? [], result.measure.securityRequirementIds ?? []);
+      if ('measure' in result) {
+        applyToCurrentDiagram((store) => store.setMeasureLinks(row.componentId, row.id,
+          result.measure.securityTestIds ?? [], result.measure.securityRequirementIds ?? []));
       }
       if (result.status !== 'invalid') setEditing(null);
       setFeedback({ text: vt[result.status], error: result.status !== 'saved' });

@@ -6,6 +6,9 @@ import {
   Download, CheckCircle2, XCircle, Circle, FlaskConical,
 } from 'lucide-react';
 import { useDiagramStore } from '@/store/diagramStore';
+import { useLanguageStore } from '@/store/languageStore';
+import { downloadCsv, formatCsv } from '@/utils/csv';
+import { downloadBlob } from '@/utils/download';
 import { useProjectStore } from '@/store/projectStore';
 import { effectiveTestStatus, type CiLatest } from '@/lib/ciTestStatus';
 import type { NodeData, Threat, IEC62443Mapping, SecurityTest, SecurityTestStatus } from '@/types';
@@ -39,7 +42,7 @@ interface Props {
 }
 
 export function SecurityTestsTab({ nodeId, data, editableVersionId }: Props) {
-  const { updateNodeData } = useDiagramStore();
+  const updateNodeData = useDiagramStore((state) => state.updateNodeData);
   const diagramId = useDiagramStore((state) => state.diagramId);
   const text = useVerificationT();
   const tests = (data.securityTests ?? []) as SecurityTest[];
@@ -145,25 +148,16 @@ export function SecurityTestsTab({ nodeId, data, editableVersionId }: Props) {
       t.testSteps.forEach((step, si) => lines.push(`${si + 1}. ${step}`));
       lines.push('', `**Expected Result:** ${t.expectedResult}`, '', '---', '');
     });
-    const blob = new Blob([lines.join('\n')], { type: 'text/markdown' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = `security-tests-${component.replace(/\s+/g, '_')}.md`; a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(new Blob([lines.join('\n')], { type: 'text/markdown' }), `security-tests-${component.replace(/\s+/g, '_')}.md`);
   };
 
   const exportCsv = () => {
-    const esc = (s: string) => `"${s.replace(/"/g, '""')}"`;
     const header = ['ID', 'Title', 'Status', 'IEC Req.', 'Precondition', 'Steps', 'Expected'];
     const rows = tests.map((t, i) => [
       `ST-${String(i + 1).padStart(3, '0')}`, t.title, STATUS_CONFIG[statusOf(t)].label,
       t.requirementId ?? '', t.precondition, t.testSteps.join(' | '), t.expectedResult,
-    ].map(esc).join(','));
-    const blob = new Blob([[header.map(esc).join(','), ...rows].join('\n')], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = `security-tests-${String(data.label).replace(/\s+/g, '_')}.csv`; a.click();
-    URL.revokeObjectURL(url);
+    ]);
+    downloadCsv(formatCsv(header, rows, useLanguageStore.getState().lang), `security-tests-${String(data.label).replace(/\s+/g, '_')}.csv`);
   };
 
   const stats = {

@@ -48,8 +48,6 @@ const DEFAULT_EDGE_OPTIONS = {
 interface DiagramCanvasProps {
   diagramId: string;
   userId?: string;
-  userName?: string;
-  userColor?: string;
   highlightedPath?: AttackPath | null;
   library?: { projectId: string; versionId: string; onClose: () => void };
 }

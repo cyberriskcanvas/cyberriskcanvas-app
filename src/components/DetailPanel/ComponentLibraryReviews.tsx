@@ -5,7 +5,7 @@ import { confirmLibraryReview } from '@/actions/componentLibrary';
 import { useComponentLibraryT } from '@/i18n/componentLibrary';
 import { useDiagramStore } from '@/store/diagramStore';
 import type { LibraryReviewNotice, NodeData } from '@/types';
-import { libraryUsage, preserveLibraryUpdates } from '@/utils/componentLibraryUpdates';
+import { libraryUsage } from '@/utils/componentLibraryUpdates';
 
 export function ComponentLibraryReviews({ componentId, versionId, data, onOpen }: {
   componentId: string; versionId: string | null; data: NodeData; onOpen: (tab: 'risks' | 'security-tests') => void;
@@ -40,9 +40,8 @@ export function ComponentLibraryReviews({ componentId, versionId, data, onOpen }
     try {
       const result = await confirmLibraryReview({ componentId, diagramId, versionId, kind, id, revision });
       const store = useDiagramStore.getState();
-      const node = store.diagramId === diagramId && store.nodes.find(({ id: nodeId }) => nodeId === componentId);
       if (result.status === 'saved') {
-        if (node) store.updateNodeData(componentId, preserveLibraryUpdates(node.data, result.updates));
+        if (store.diagramId === diagramId) store.applyLibraryUpdate(componentId, result.updates);
       } else setError(true);
     } catch { setError(true); }
     finally { setPending(false); }

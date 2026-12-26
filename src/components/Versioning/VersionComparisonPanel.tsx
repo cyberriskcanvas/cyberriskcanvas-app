@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { getProjectVersions } from '@/actions/baselines';
 import { compareProjectVersions } from '@/actions/versionComparison';
 import { useVersionComparisonT, type VersionComparisonT } from '@/i18n/versionComparison';
+import { PaginationBar } from '@/components/ui/PaginationBar';
 import { useVerificationT } from '@/i18n/verification';
 import { measureWorklistHref } from '@/utils/measurePlanning';
 import { riskAssessmentHref } from '@/utils/riskAssessment';
@@ -294,11 +295,15 @@ export function VersionComparisonPanel({ projectId, projectName, dashboardDiagra
           ))}
           {shown.length === 0 && <p className="p-4 text-sm text-[#6b6460]">{changes.length ? t.noMatches : t.noChanges}</p>}
         </div>
-        {filtered.length > pageSize && <nav className="flex items-center justify-between gap-2 text-sm">
-          <button type="button" disabled={page === 0} onClick={() => setPage((value) => value - 1)} className={buttonClass}>{t.previous}</button>
-          <span>{t.page(start + 1, start + shown.length, filtered.length)}</span>
-          <button type="button" disabled={start + shown.length >= filtered.length} onClick={() => setPage((value) => value + 1)} className={buttonClass}>{t.next}</button>
-        </nav>}
+        <PaginationBar
+          page={page + 1}
+          totalPages={Math.ceil(filtered.length / pageSize)}
+          previousLabel={t.previous}
+          nextLabel={t.next}
+          pageLabel={t.page(start + 1, start + shown.length, filtered.length)}
+          onChange={(nextPage) => setPage(nextPage - 1)}
+          buttonClassName={buttonClass}
+        />
       </>}
     </section>
   );

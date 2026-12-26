@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from 'react';
 import { getMeasureReview, saveMeasureReview } from '@/actions/measureReview';
 import { useMeasureReviewT } from '@/i18n/measureReview';
+import { formatLocalDateTime } from '@/utils/dateFormat';
 import { measureReviewNoteLimit, type MeasureReviewEntry, type MeasureReviewState, type MeasureReviewStatus, type MeasureReviewTarget } from '@/utils/measureReview';
 
 const secondary = 'rounded-md border border-[#ded9cf] px-2.5 py-1.5 text-sm font-medium hover:bg-[#f4f1ec] disabled:opacity-50';
@@ -75,13 +76,12 @@ export function MeasureReviewPanel({ target, frozen, onFacts, onStatus }: {
     }
   }
 
-  const date = new Intl.DateTimeFormat(language === 'de' ? 'de-DE' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
   const latest = review?.entries[0];
   function entry(record: MeasureReviewEntry) {
     return <div className="space-y-0.5 break-words py-1 text-xs text-[#6b6460]">
-      <p>{t.requestedBy(record.requesterName)} · <time dateTime={record.requestedAt}>{date.format(new Date(record.requestedAt))}</time></p>
+      <p>{t.requestedBy(record.requesterName)} · <time dateTime={record.requestedAt}>{formatLocalDateTime(record.requestedAt, language, 'medium')}</time></p>
       {record.decidedAt && record.reviewerName && record.decision && <p>
-        {t.statuses[record.decision]} · {t.decidedBy(record.reviewerName)} · <time dateTime={record.decidedAt}>{date.format(new Date(record.decidedAt))}</time>
+        {t.statuses[record.decision]} · {t.decidedBy(record.reviewerName)} · <time dateTime={record.decidedAt}>{formatLocalDateTime(record.decidedAt, language, 'medium')}</time>
       </p>}
       {record.note && <p className="whitespace-pre-wrap text-sm text-[#3d3a36]">{record.note}</p>}
     </div>;

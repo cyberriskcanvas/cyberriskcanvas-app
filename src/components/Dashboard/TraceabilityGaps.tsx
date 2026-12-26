@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from 'react';
 import Link from 'next/link';
 import { getProductTraceabilityReport } from '@/actions/traceability';
+import { PaginationBar } from '@/components/ui/PaginationBar';
 import { useTraceabilityGapsT } from '@/i18n/traceabilityGaps';
 import { useVerificationT } from '@/i18n/verification';
 import { measureWorklistHref } from '@/utils/measurePlanning';
@@ -162,13 +163,17 @@ export function TraceabilityGaps({ report, projectId, diagramId, versionId }: {
       {allGaps.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#6b6460]">
           <p role="status">{t.count(matching.length, allGaps.length)}</p>
-          {productScope && matching.length > productPageSize && (
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className={buttonClass} disabled={page === 0} onClick={() => setPage(page - 1)}>{t.previous}</button>
-              <span>{t.page(start + 1, start + visible.length, matching.length)}</span>
-              <button type="button" className={buttonClass} disabled={start + visible.length >= matching.length}
-                onClick={() => setPage(page + 1)}>{t.next}</button>
-            </div>
+          {productScope && (
+            <PaginationBar
+              page={page + 1}
+              totalPages={Math.ceil(matching.length / productPageSize)}
+              previousLabel={t.previous}
+              nextLabel={t.next}
+              pageLabel={t.page(start + 1, start + visible.length, matching.length)}
+              onChange={(nextPage) => setPage(nextPage - 1)}
+              className="flex flex-wrap items-center gap-2"
+              buttonClassName={buttonClass}
+            />
           )}
         </div>
       )}

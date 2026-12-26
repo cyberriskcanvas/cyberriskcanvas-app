@@ -12,12 +12,23 @@ function formatter(locale: string, key: string, options: Intl.DateTimeFormatOpti
   return fmt;
 }
 
-export function formatUtcDate(date: Date, language: Lang, includeTime = false): string {
+export function utcDateFormatter(language: Lang, includeTime = false): Intl.DateTimeFormat {
   const locale = language === 'de' ? 'de-DE' : 'en-GB';
   const options: Intl.DateTimeFormatOptions = includeTime
     ? { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }
     : { dateStyle: 'medium', timeZone: 'UTC' };
-  return formatter(locale, includeTime ? 'utc-dt' : 'utc-d', options).format(date);
+  return formatter(locale, includeTime ? 'utc-dt' : 'utc-d', options);
+}
+
+export function formatUtcDate(date: Date, language: Lang, includeTime = false): string {
+  return utcDateFormatter(language, includeTime).format(date);
+}
+
+export function formatLocalDate(value: Date | string, language: Lang): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) return typeof value === 'string' ? value : '';
+  const locale = language === 'de' ? 'de-DE' : 'en-GB';
+  return formatter(locale, 'local-d', { dateStyle: 'medium' }).format(date);
 }
 
 export function formatLocalDateTime(value: Date | string, language: Lang, style: 'medium' | 'short' = 'short'): string {

@@ -13,6 +13,8 @@ import {
   type MeasurePlanning, type MeasurePlanningState, type MeasureTarget, type MeasureWorkFilter, type MeasureWorkItem,
 } from '@/utils/measurePlanning';
 import { cn } from '@/utils/cn';
+import { utcDateFormatter } from '@/utils/dateFormat';
+import { PaginationBar } from '@/components/ui/PaginationBar';
 import { measureExportRow } from '@/utils/measureExport';
 import type { MeasureReleaseBundleRow } from '@/utils/measureReleaseBundle';
 import type { MeasureReviewStatus, MeasureReviewTarget } from '@/utils/measureReview';
@@ -119,7 +121,7 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
   const frozenDate = worklist?.version.frozenAt;
   const today = frozen && frozenDate ? frozenDate.toISOString().slice(0, 10) : currentDay;
   const deadlineWindow = useMemo(() => measureDeadlineWindow(today), [today]);
-  const dateFormat = new Intl.DateTimeFormat(language === 'de' ? 'de-DE' : 'en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
+  const dateFormat = utcDateFormatter(language);
   const counts = { all: 0, mine: 0, overdue: 0, dueSoon: 0, verification: 0, unassigned: 0, review: 0, escalated: 0 };
   const entries = useMemo(() => (worklist?.items ?? []).map((item) => {
     const filters = matchingWorkFilters(item, worklist?.userId ?? '', deadlineWindow.today, deadlineWindow.upcoming, worklist?.canEdit);
@@ -166,6 +168,9 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
   const start = shownPage * pageSize;
   const rows = filtered.slice(start, start + pageSize);
   const boardEditingItem = board && editing ? worklist?.items.find((item) => rowKey(item) === editing) : undefined;
+  const versionLabel = worklist
+    ? (frozen ? t.archive.release(worklist.version.number, worklist.version.label) : t.archive.working(worklist.version.number))
+    : '';
   const release = worklist && frozen && !worklist.snapshotsMissing && worklist.version.id === versionId ? {
     projectName, number: worklist.version.number, label: worklist.version.label,
     frozenAt: worklist.version.frozenAt, diagramNamesMissing: worklist.diagramNamesMissing,
@@ -421,11 +426,16 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
             </tbody>
           </table>
         </div>
-        {filtered.length > pageSize && <nav className="flex items-center justify-between gap-2 text-sm">
-          <button type="button" disabled={shownPage === 0 || busy} onClick={() => setPage(shownPage - 1)} className={buttonClass}>{t.back}</button>
-          <span>{t.page(start + 1, start + rows.length, filtered.length)}</span>
-          <button type="button" disabled={start + rows.length >= filtered.length || busy} onClick={() => setPage(shownPage + 1)} className={buttonClass}>{t.next}</button>
-        </nav>}
+        <PaginationBar
+          page={shownPage + 1}
+          totalPages={Math.ceil(filtered.length / pageSize)}
+          previousLabel={t.back}
+          nextLabel={t.next}
+          pageLabel={t.page(start + 1, start + rows.length, filtered.length)}
+          onChange={(nextPage) => setPage(nextPage - 1)}
+          disabled={busy}
+          buttonClassName={buttonClass}
+        />
         </>}
       </>}
       {!loading && worklist && boardEditingItem && (
@@ -437,20 +447,20 @@ export function ProductMeasuresPanel({ projectId, projectName, initialFilter, ta
       {!loading && worklist && jiraItem && (
         <MeasureJiraDialog item={jiraItem}
           target={{ projectId, versionId: worklist.version.id, diagramId: jiraItem.diagramId, componentId: jiraItem.componentId, measureId: jiraItem.measureId }}
-          versionLabel={frozen ? t.archive.release(worklist.version.number, worklist.version.label) : t.archive.working(worklist.version.number)}
+          versionLabel={versionLabel}
           canSync={worklist.canSyncJira} canEdit={worklist.canEdit}
           onChange={(link) => updateJiraLink(jiraItem, link)} onClose={() => setJiraItem(null)} />
       )}
       {!loading && worklist && discussion && (
         <MeasureDiscussionDialog key={JSON.stringify([worklist.version.id, rowKey(discussion.item), discussion.focusId])}
           item={discussion.item} projectId={projectId} versionId={worklist.version.id} focusId={discussion.focusId}
-          versionLabel={frozen ? t.archive.release(worklist.version.number, worklist.version.label) : t.archive.working(worklist.version.number)}
+          versionLabel={versionLabel}
           onClose={() => setDiscussion(null)} />
       )}
       {!loading && worklist && verificationItem && (
         <MeasureVerificationDialog item={verificationItem} projectId={projectId}
           versionId={worklist.version.id} frozen={frozen} onReviewStatus={updateReviewStatus} onClose={() => setVerificationItem(null)}
-          versionLabel={frozen ? t.archive.release(worklist.version.number, worklist.version.label) : t.archive.working(worklist.version.number)} />
+          versionLabel={versionLabel} />
       )}
     </section>
   );

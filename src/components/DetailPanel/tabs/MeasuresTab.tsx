@@ -7,6 +7,7 @@ import { useProjectStore } from '@/store/projectStore';
 import type { NodeData, Measure, Risk } from '@/types';
 import { useT } from '@/hooks/useT';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
+import { measureEvidenceDownloadHref } from '@/utils/measureEvidence';
 import { measureWorklistHref } from '@/utils/measurePlanning';
 import { saveCanvasDiagram } from '@/services/saveCanvasDiagram';
 import { cn } from '@/utils/cn';
@@ -59,7 +60,7 @@ interface Props {
 
 export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRiskId }: Props) {
   const scoped = scopedRiskId !== undefined;
-  const { updateNodeData } = useDiagramStore();
+  const updateNodeData = useDiagramStore((s) => s.updateNodeData);
   const diagramId = useDiagramStore((s) => s.diagramId);
   const focusedMeasureId = useDiagramStore((s) => s.selectedNodeId === nodeId ? s.focusedMeasureId : null);
   const projectId = useProjectStore((s) => s.projectId);
@@ -370,7 +371,7 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
                     ) : null}
 
                     {/* Evidence files */}
-                    {evidenceFiles.length > 0 && (
+                    {projectId && evidenceFiles.length > 0 && (
                       <div className="mt-1.5 space-y-0.5">
                         {evidenceFiles.map((f) => (
                           <div key={f.id} className="flex items-center gap-1.5 rounded bg-[#f4f1ec] px-2 py-1">
@@ -384,7 +385,7 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
                               {f.name}
                             </a>
                             <a
-                              href={`/api/projects/${projectId}/evidence/${f.id}?download=1`}
+                              href={measureEvidenceDownloadHref(projectId, f.id)}
                               className="text-[#c8c0b0] hover:text-[#1e293b] shrink-0"
                               title="Download"
                             >

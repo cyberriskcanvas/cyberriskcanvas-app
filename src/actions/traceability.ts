@@ -8,9 +8,10 @@ import { withAvailableMeasureEvidence } from '@/lib/reportMeasureEvidence';
 import type { DiagramNode } from '@/types';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
 import { collectProductTraceabilityReport } from '@/utils/traceabilityGaps';
+import { isRecordId } from '@/utils/validation';
 
 export async function getProductTraceabilityReport(projectId: string) {
-  if (typeof projectId !== 'string' || !projectId || projectId.length > 200) throw new Error('Invalid product');
+  if (!isRecordId(projectId)) throw new Error('Invalid product');
   // This read also checks that the current session can access the product.
   const activeVersion = await getActiveVersion(projectId);
   const raw = await readMeasureDiagrams([projectId]);

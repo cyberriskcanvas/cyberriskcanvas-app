@@ -2,11 +2,11 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { canAccessProject, assertProjectWriteAccess } from '@/lib/access';
-import { resolveEvidencePath, sanitizeFilename } from '@/lib/documentsStorage';
+import { resolveEvidencePath, serveStoredFile, unlinkStoredFile } from '@/lib/documentsStorage';
 import { audit } from '@/lib/audit';
 import { hasReleasedEvidence } from '@/lib/releasedEvidence';
 import { withProjectReleaseLock } from '@/lib/releaseLock';
-import fs from 'fs/promises';
+import { isRecordId } from '@/utils/validation';
 
 const MIME_CONTENT_TYPES: Record<string, string> = {
   'application/pdf': 'application/pdf',
@@ -29,7 +29,7 @@ export async function GET(req: NextRequest, { params }: Params) {
 
   const { id: projectId, evidenceId } = await params;
   const versionId = req.nextUrl.searchParams.get('version') ?? undefined;
-  if (versionId !== undefined && (!versionId || versionId.length > 200)) {
+  if (versionId !== undefined && !isRecordId(versionId)) {
     return NextResponse.json({ error: 'Invalid version' }, { status: 400 });
   }
 
@@ -49,36 +49,12 @@ export async function GET(req: NextRequest, { params }: Params) {
   const available = versionId === undefined ? !record.removedAt : await hasReleasedEvidence(prisma, record, versionId);
   if (!available) return NextResponse.json({ error: 'File not found' }, { status: 404 });
 
-  let absPath: string;
-  try {
-    absPath = resolveEvidencePath(record.storagePath);
-  } catch {
-    return NextResponse.json({ error: 'Invalid file path' }, { status: 500 });
-  }
-
-  let fileBuffer: Buffer;
-  try {
-    fileBuffer = await fs.readFile(absPath);
-  } catch {
-    return NextResponse.json({ error: 'File not found on server' }, { status: 404 });
-  }
-
-  const contentType = MIME_CONTENT_TYPES[record.mimeType] ?? 'application/octet-stream';
-  const encodedName = encodeURIComponent(sanitizeFilename(record.name));
-  const isDownload = req.nextUrl.searchParams.get('download') === '1';
-  const disposition = isDownload
-    ? `attachment; filename*=UTF-8''${encodedName}`
-    : `inline; filename*=UTF-8''${encodedName}`;
-
-  return new NextResponse(new Uint8Array(fileBuffer), {
-    status: 200,
-    headers: {
-      'Content-Type': contentType,
-      'Content-Disposition': disposition,
-      'Content-Length': String(fileBuffer.length),
-      'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': 'private, no-store',
-    },
+  return serveStoredFile(resolveEvidencePath, record.storagePath, {
+    filename: record.name,
+    contentType: MIME_CONTENT_TYPES[record.mimeType] ?? 'application/octet-stream',
+    download: req.nextUrl.searchParams.get('download') === '1',
+    invalidPathError: 'Invalid file path',
+    notFoundError: 'File not found on server',
   });
 }
 
@@ -119,13 +95,7 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
     details: { projectId, name: record.name, retained },
   });
 
-  if (!retained) {
-    try {
-      await fs.unlink(resolveEvidencePath(record.storagePath));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error('Evidence cleanup failed', error);
-    }
-  }
+  if (!retained) await unlinkStoredFile(resolveEvidencePath(record.storagePath), 'Evidence');
 
   return new NextResponse(null, { status: 204 });
 }

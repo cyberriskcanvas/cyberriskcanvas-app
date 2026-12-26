@@ -10,6 +10,25 @@ export function assignableProjectMember(projectId: string): Prisma.UserWhereInpu
   };
 }
 
+export async function findProjectAssignee(
+  projectId: string, userId: string, db: Prisma.TransactionClient = prisma,
+) {
+  return db.user.findFirst({
+    where: { ...assignableProjectMember(projectId), id: userId },
+    select: { id: true, name: true, email: true },
+  });
+}
+
+export async function listProjectAssignees(
+  projectId: string, { excludeUserId }: { excludeUserId?: string } = {}, db: Prisma.TransactionClient = prisma,
+) {
+  return db.user.findMany({
+    where: { ...assignableProjectMember(projectId), ...(excludeUserId ? { id: { not: excludeUserId } } : {}) },
+    select: { id: true, name: true, email: true },
+    orderBy: [{ name: 'asc' }, { email: 'asc' }],
+  });
+}
+
 /** Returns true if the user is a member of any review team. */
 export async function isReviewTeamMember(userId: string): Promise<boolean> {
   const membership = await prisma.teamMember.findFirst({
@@ -80,22 +99,24 @@ export async function assertProjectWriteAccess(projectId: string, userId: string
   if (!await canWriteProject(projectId, userId)) throw new Error('Project not found');
 }
 
-/** Throws if the user cannot access the diagram's project. */
-export async function assertDiagramAccess(diagramId: string, userId: string): Promise<void> {
+/** Throws if the user cannot access the diagram's project; returns the diagram's projectId. */
+export async function assertDiagramAccess(diagramId: string, userId: string): Promise<string> {
   const diagram = await prisma.diagram.findUnique({
     where: { id: diagramId, deletedAt: null },
     select: { projectId: true },
   });
   if (!diagram) throw new Error('Diagram not found');
   await assertProjectAccess(diagram.projectId, userId);
+  return diagram.projectId;
 }
 
-/** Throws if the user cannot *write* to the diagram's project (review-team excluded). */
-export async function assertDiagramWriteAccess(diagramId: string, userId: string): Promise<void> {
+/** Throws if the user cannot *write* to the diagram's project (review-team excluded); returns the diagram's projectId. */
+export async function assertDiagramWriteAccess(diagramId: string, userId: string): Promise<string> {
   const diagram = await prisma.diagram.findUnique({
     where: { id: diagramId, deletedAt: null },
     select: { projectId: true },
   });
   if (!diagram) throw new Error('Diagram not found');
   await assertProjectWriteAccess(diagram.projectId, userId);
+  return diagram.projectId;
 }

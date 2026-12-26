@@ -1,16 +1,17 @@
 'use server';
 
-import type { Server } from 'socket.io';
 import { assertProjectAccess } from '@/lib/access';
 import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeComponentEdit';
 import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
+import { emitDiagramEvent } from '@/lib/diagramEvents';
 import { readCiTestRuns } from '@/lib/ciTestRuns';
 import { readFrozenCiTestRuns } from '@/lib/ciTestStatus';
-import { readFrozenDiagramSnapshots, readReleaseDiagrams } from '@/lib/releaseDiagrams';
+import { isVersionActive, readFrozenDiagramSnapshots, readReleaseDiagrams } from '@/lib/releaseDiagrams';
 import { canLinkSbomPackage, describeSbomArchitecture, parseSbomDeploymentKey, sbomDeploymentKey, setSbomComponentKey } from '@/utils/sbomArchitecture';
+import { isRecordId } from '@/utils/validation';
 
-const isId = (id: unknown): id is string => typeof id === 'string' && id.length > 0 && id.length <= 200;
+const isId = (id: unknown): id is string => isRecordId(id);
 
 export async function getSbomArchitecture(projectId: string, versionId: string) {
   if (!isId(projectId) || !isId(versionId)) return null;
@@ -34,9 +35,7 @@ export async function getSbomArchitecture(projectId: string, versionId: string) 
   }) : [];
   const currentKeys = new Set(present.map(({ key, version }) => sbomDeploymentKey(key, version)));
   // The version may have been frozen while the live context was being read.
-  if (version.status === 'active' && !await prisma.projectVersion.findFirst({
-    where: { id: versionId, projectId, status: 'active' }, select: { id: true },
-  })) return null;
+  if (version.status === 'active' && !await isVersionActive(projectId, versionId)) return null;
   return {
     versionId, editable: version.status === 'active',
     snapshotAvailable: version.status === 'active' || diagrams.length > 0,
@@ -65,7 +64,7 @@ export async function saveSbomComponentLink(input: ComponentEditTarget & {
     return { result: { status: 'saved', keys }, patch: { sbomComponentKeys: keys } };
   });
   if (result.status === 'saved') {
-    (globalThis as { io?: Server }).io?.to(input.diagramId).emit('sbom-links-saved', { componentId: input.componentId, keys: result.keys });
+    emitDiagramEvent(input.diagramId, 'sbom-links-saved', { componentId: input.componentId, keys: result.keys });
   }
   return result;
 }

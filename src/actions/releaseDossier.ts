@@ -4,7 +4,7 @@ import { assertProjectAccess } from '@/lib/access';
 import { requireSession } from '@/lib/auth';
 import { readFrozenCiTestRuns } from '@/lib/ciTestStatus';
 import { prisma } from '@/lib/db';
-import { readReleaseBasis, readReleaseGate } from '@/lib/releaseCompliance';
+import { readReleaseBasis, readReleaseGate, readRiskDecisionEvidenceIds } from '@/lib/releaseCompliance';
 import { readFrozenDiagramSnapshots } from '@/lib/releaseDiagrams';
 import { readReleaseDocumentation } from '@/lib/releaseDocumentation';
 import { measureEvidenceDownloadHref, measureEvidenceFiles } from '@/utils/measureEvidence';
@@ -13,6 +13,7 @@ import { readSecurityRequirements, requirementCode } from '@/utils/productSecuri
 import { collectRequirementTests } from '@/utils/requirementVerification';
 import { collectRiskDecisionEvidence } from '@/utils/riskDecisionEvidence';
 import type { ArchiveOriginal } from '@/utils/releaseArchive';
+import { isRecordId } from '@/utils/validation';
 
 type OriginalReference =
   | { kind: 'annexVII'; point: string; name: string }
@@ -20,7 +21,7 @@ type OriginalReference =
   | { kind: 'measure' | 'residual' | 'acceptance'; diagramId: string; componentId: string; itemId: string; name: string };
 
 async function assertDossierAccess(projectId: string) {
-  if (typeof projectId !== 'string' || !projectId || projectId.length > 200) throw new Error('Invalid product');
+  if (!isRecordId(projectId)) throw new Error('Invalid product');
   const { user } = await requireSession();
   await assertProjectAccess(projectId, user.id);
 }
@@ -33,7 +34,7 @@ export async function listDossierReleases(projectId: string) {
 }
 
 export async function getReleaseDossier(projectId: string, versionId: string) {
-  if (typeof versionId !== 'string' || !versionId || versionId.length > 200) throw new Error('Invalid version');
+  if (!isRecordId(versionId)) throw new Error('Invalid version');
   await assertDossierAccess(projectId);
   const version = await prisma.projectVersion.findUniqueOrThrow({
     where: { id: versionId, projectId, status: 'frozen' },
@@ -62,9 +63,7 @@ export async function getReleaseDossier(projectId: string, versionId: string) {
   const tests = collectRequirementTests(scopedDiagrams, ciRuns);
   const measures = collectMeasureEntries(scopedDiagrams);
   const riskDecisions = collectRiskDecisionEvidence(scopedDiagrams);
-  const retainedRisks = complianceSnapshot && typeof complianceSnapshot === 'object' && !Array.isArray(complianceSnapshot) &&
-    complianceSnapshot.schemaVersion === 1 && Array.isArray(complianceSnapshot.riskDecisionEvidenceIds)
-    ? new Set(complianceSnapshot.riskDecisionEvidenceIds) : new Set();
+  const retainedRisks = readRiskDecisionEvidenceIds(complianceSnapshot);
   const fileIds = [...new Set([
     ...measures.flatMap(({ measure }) => measure.evidenceFiles?.map(({ id }) => id) ?? []),
     ...requirements.flatMap(({ evidenceIds }) => evidenceIds ?? []),

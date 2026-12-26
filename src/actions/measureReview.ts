@@ -1,15 +1,17 @@
 'use server';
 
-import { assertProjectAccess, assertProjectWriteAccess, assignableProjectMember, canWriteProject } from '@/lib/access';
+import { assertProjectAccess, assertProjectWriteAccess, canWriteProject, findProjectAssignee } from '@/lib/access';
 import { requireSession } from '@/lib/auth';
 import { readCiTestRuns } from '@/lib/ciTestRuns';
 import { readFrozenCiTestRuns } from '@/lib/ciTestStatus';
 import { prisma } from '@/lib/db';
 import { measureReviewBasis, measureReviewOrder, measureReviewPageSize, measureReviewSelect, presentMeasureReview } from '@/lib/measureReviews';
-import { readBufferedDiagramPatches } from '@/lib/redis';
+import { isVersionActive, readWorkingDiagram } from '@/lib/releaseDiagrams';
 import { withProjectReleaseLock } from '@/lib/releaseLock';
+import { readLockedWorkingDiagram } from '@/lib/workingDiagramEdit';
 import type { Prisma } from '@/generated/prisma/client';
 import type { DiagramNode } from '@/types';
+import { isComponentNode } from '@/utils/diagramNodes';
 import { measureEvidenceFiles } from '@/utils/measureEvidence';
 import {
   isIndependentMeasureReviewer, measureReviewStatus, parseMeasureReviewDecision, readMeasureReviewTarget,
@@ -17,6 +19,7 @@ import {
 } from '@/utils/measureReview';
 import { getMeasureVerification } from '@/utils/measureVerification';
 import { hasLinkedCiTests } from '@/utils/measureWorklist';
+import { isRecordId, isSha256Hex } from '@/utils/validation';
 
 async function findReviewContext(db: Prisma.TransactionClient, target: MeasureReviewTarget, writing = false) {
   const { projectId, versionId, diagramId, componentId, measureId } = target;
@@ -28,9 +31,9 @@ async function findReviewContext(db: Prisma.TransactionClient, target: MeasureRe
   const nodes = frozen ? (await db.diagramVersion.findFirst({
     where: { projectVersionId: versionId, diagramId, diagram: { projectId } },
     select: { nodes: true }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-  }))?.nodes : await readWorkingReviewNodes(db, target, writing);
+  }))?.nodes : (writing ? await readLockedWorkingDiagram(db, { projectId, diagramId }) : await readWorkingDiagram(diagramId, projectId, db))?.nodes;
   if (!Array.isArray(nodes)) return null;
-  const component = (nodes as DiagramNode[]).find((node) => node?.id === componentId && node.type !== 'boundary' && node.type !== 'note');
+  const component = (nodes as DiagramNode[]).find((node) => node?.id === componentId && isComponentNode(node));
   const measure = Array.isArray(component?.data?.measures) ? component.data.measures.find((item) => item?.id === measureId) : undefined;
   if (!measure) return null;
   const tests = component?.data.securityTests ?? [];
@@ -49,19 +52,6 @@ async function findReviewContext(db: Prisma.TransactionClient, target: MeasureRe
     ...measureReviewBasis(measure, tests, result.status, result.tests, files), frozen,
     facts: { title: measure.title, description: measure.description, verification: result.status, verificationTests: result.tests, evidenceFiles: files },
   };
-}
-
-async function readWorkingReviewNodes(db: Prisma.TransactionClient, { projectId, diagramId }: MeasureReviewTarget, writing: boolean) {
-  if (writing) {
-    // Hold the diagram lock alongside the release lock while deciding on acknowledged canvas edits.
-    const [diagram] = await db.$queryRaw<{ nodes: unknown }[]>`SELECT nodes FROM diagrams WHERE id = ${diagramId} AND "projectId" = ${projectId} AND "deletedAt" IS NULL FOR UPDATE`;
-    if (!diagram) return null;
-    const pending = (await readBufferedDiagramPatches([diagramId])).get(diagramId);
-    return pending?.nodes ?? diagram.nodes;
-  }
-  const pending = (await readBufferedDiagramPatches([diagramId])).get(diagramId);
-  const diagram = await db.diagram.findUnique({ where: { id: diagramId, projectId, deletedAt: null }, select: { nodes: true } });
-  return diagram && (pending?.nodes ?? diagram.nodes);
 }
 
 async function reviewLeads(db: Prisma.TransactionClient, projectId: string) {
@@ -87,7 +77,7 @@ export async function getMeasureReview(target: MeasureReviewTarget, before?: num
     !context.frozen && canWriteProject(where.projectId, user.id),
     !context.frozen ? reviewLeads(prisma, where.projectId) : [],
   ]);
-  if (!context.frozen && !await prisma.projectVersion.findUnique({ where: { id: where.versionId, status: 'active' }, select: { id: true } })) return null;
+  if (!context.frozen && !await isVersionActive(where.projectId, where.versionId)) return null;
   const latest = before === undefined ? records[0] : current;
   const { basis, ready, plan, evidenceLink } = context;
   const status = measureReviewStatus(latest, basis);
@@ -110,12 +100,12 @@ export async function saveMeasureReview(target: MeasureReviewTarget, command: Re
   const where = readMeasureReviewTarget(target);
   if (!where || !command) return 'invalid' as const;
   const decision = command.type === 'decide' ? parseMeasureReviewDecision(command.decision, command.note) : null;
-  if (command.type === 'request' ? (typeof command.basis !== 'string' || command.basis.length !== 64 || !/^[a-f0-9]+$/.test(command.basis))
-    : (!decision || typeof command.id !== 'string' || !command.id || command.id.length > 200)) return 'invalid' as const;
+  if (command.type === 'request' ? !isSha256Hex(command.basis)
+    : (!decision || !isRecordId(command.id))) return 'invalid' as const;
   const { user } = await requireSession();
   await assertProjectWriteAccess(where.projectId, user.id);
   return withProjectReleaseLock(where.projectId, async (tx) => {
-    const actor = await tx.user.findFirst({ where: { ...assignableProjectMember(where.projectId), id: user.id }, select: { name: true } });
+    const actor = await findProjectAssignee(where.projectId, user.id, tx);
     if (!actor) return 'forbidden' as const;
     const context = await findReviewContext(tx, where, true);
     if (!context) return 'unavailable' as const;

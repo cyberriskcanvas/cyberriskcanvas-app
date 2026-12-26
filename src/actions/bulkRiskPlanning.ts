@@ -1,7 +1,7 @@
 'use server';
 
-import type { Server } from 'socket.io';
-import { assignableProjectMember } from '@/lib/access';
+import { findProjectAssignee } from '@/lib/access';
+import { emitDiagramEvent } from '@/lib/diagramEvents';
 import { editWorkingDiagram } from '@/lib/workingDiagramEdit';
 import { applyRiskPlanningUpdates, parseBulkRiskPlanning, planBulkRiskUpdates } from '@/utils/bulkRiskPlanning';
 
@@ -13,10 +13,7 @@ export async function saveBulkRiskPlanning(input: unknown): Promise<Result> {
 
   const { diagramId, changes, selection } = request;
   const result = await editWorkingDiagram<Result>(request, async ({ nodes, projectId, tx }) => {
-    const assignee = changes.ownerUserId ? await tx.user.findFirst({
-      where: { ...assignableProjectMember(projectId), id: changes.ownerUserId },
-      select: { name: true, email: true },
-    }) : null;
+    const assignee = changes.ownerUserId ? await findProjectAssignee(projectId, changes.ownerUserId, tx) : null;
     if (changes.ownerUserId && !assignee) return { result: { status: 'invalid-assignee' } };
 
     const result = planBulkRiskUpdates(nodes, selection, changes, assignee?.name || assignee?.email);
@@ -25,7 +22,7 @@ export async function saveBulkRiskPlanning(input: unknown): Promise<Result> {
   });
 
   if (result.status === 'saved' && result.updates.length) {
-    (globalThis as { io?: Server }).io?.to(diagramId).emit('risk-plans-saved', { updates: result.updates });
+    emitDiagramEvent(diagramId, 'risk-plans-saved', { updates: result.updates });
   }
   return result;
 }

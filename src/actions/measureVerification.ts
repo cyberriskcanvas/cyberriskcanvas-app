@@ -1,9 +1,10 @@
 'use server';
 
-import type { Server } from 'socket.io';
 import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeComponentEdit';
+import { emitDiagramEvent } from '@/lib/diagramEvents';
 import { parseLinkedIds } from '@/utils/measureVerification';
 import { linkableRequirements, readSecurityRequirements } from '@/utils/productSecurityRequirements';
+import { isRecordId } from '@/utils/validation';
 import type { Measure } from '@/types';
 
 type Result = { status: 'saved' | 'conflict'; measure: Measure } |
@@ -14,9 +15,9 @@ export async function saveMeasureLinks(input: ComponentEditTarget & {
   expected: { testIds: unknown; requirementIds: unknown };
   links: { testIds: unknown; requirementIds: unknown };
 }): Promise<Result> {
-  if (!input || [input.diagramId, input.versionId, input.componentId, input.measureId].some(
-    (id) => typeof id !== 'string' || id.length === 0 || id.length > 200,
-  )) return { status: 'invalid' };
+  if (!input || ![input.diagramId, input.versionId, input.componentId, input.measureId].every((id) => isRecordId(id))) {
+    return { status: 'invalid' };
+  }
   const expectedTests = parseLinkedIds(input.expected?.testIds);
   const expectedRequirements = parseLinkedIds(input.expected?.requirementIds);
   const testIds = parseLinkedIds(input.links?.testIds);
@@ -46,7 +47,7 @@ export async function saveMeasureLinks(input: ComponentEditTarget & {
   });
 
   if (result.status === 'saved') {
-    (globalThis as { io?: Server }).io?.to(input.diagramId).emit('measure-links-saved', {
+    emitDiagramEvent(input.diagramId, 'measure-links-saved', {
       componentId: input.componentId, measureId: input.measureId,
       testIds: result.measure.securityTestIds ?? [], requirementIds: result.measure.securityRequirementIds ?? [],
     });

@@ -1,27 +1,26 @@
 'use server';
 
-import type { Server } from 'socket.io';
-import { assertProjectAccess, assignableProjectMember, canWriteProject } from '@/lib/access';
+import { assertProjectAccess, assignableProjectMember, canWriteProject, findProjectAssignee, listProjectAssignees } from '@/lib/access';
 import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeComponentEdit';
 import { requireSession } from '@/lib/auth';
 import { readCiTestRuns } from '@/lib/ciTestRuns';
 import { readFrozenCiTestRuns } from '@/lib/ciTestStatus';
 import { prisma } from '@/lib/db';
+import { emitDiagramEvent } from '@/lib/diagramEvents';
 import { jiraConfig, jiraLinkSelect, presentJiraLink } from '@/lib/measureJira';
 import { measureReviewBasis, measureReviewOrder } from '@/lib/measureReviews';
-import { readFrozenDiagramSnapshots, readMeasureDiagrams } from '@/lib/releaseDiagrams';
+import { isVersionActive, readFrozenDiagramSnapshots, readMeasureDiagrams } from '@/lib/releaseDiagrams';
 import { readReleaseBasis, readReleaseGate } from '@/lib/releaseCompliance';
 import { collectMeasureEntries, hasLinkedCiTests, measureWorkItems } from '@/utils/measureWorklist';
 import { measureEvidenceFiles } from '@/utils/measureEvidence';
 import { compareMeasurePlans, measurePlanSnapshot, readMeasurePlanHistory, type MeasureHistoryCursor, type MeasureHistoryPage } from '@/utils/measureHistory';
 import { applyMeasurePlanning, isDateKey, isMyPendingMeasure, localDateKey, measurePlanningRevision, measureTargetKey, parseMeasurePlanning, readMeasurePlanning, sameMeasureDeputy, type MeasurePlanningState, type PersonalMeasure } from '@/utils/measurePlanning';
 import { measureReviewStatus } from '@/utils/measureReview';
+import { isRecordId, parseTimestampCursor } from '@/utils/validation';
 import type { Prisma } from '@/generated/prisma/client';
 import { visibleProjectIds } from './projects';
 
-function validId(id: unknown): id is string {
-  return typeof id === 'string' && id.length > 0 && id.length <= 200;
-}
+const validId = (id: unknown): id is string => isRecordId(id);
 
 export async function getMeasurePlanningHistory(
   target: { diagramId: string; componentId: string; measureId: string },
@@ -37,12 +36,9 @@ export async function getMeasurePlanningHistory(
 
   let older: Prisma.AuditLogEntryWhereInput | undefined;
   if (before !== null) {
-    if (!validId(before.id) || typeof before.createdAt !== 'string' || before.createdAt.length !== 24) {
-      throw new Error('Invalid history cursor');
-    }
-    const date = new Date(before.createdAt);
-    if (!Number.isFinite(date.getTime()) || date.toISOString() !== before.createdAt) throw new Error('Invalid history cursor');
-    older = { OR: [{ createdAt: { lt: date } }, { createdAt: date, id: { lt: before.id } }] };
+    const parsed = parseTimestampCursor(before);
+    if (!parsed) throw new Error('Invalid history cursor');
+    older = { OR: [{ createdAt: { lt: parsed.date } }, { createdAt: parsed.date, id: { lt: parsed.id } }] };
   }
 
   const pageSize = 15;
@@ -98,7 +94,7 @@ export async function getProductMeasureWorklist(projectId: string, versionId?: s
   const canEdit = !frozen && await canWriteProject(projectId, session.user.id);
   const [diagrams, assignees, archived] = await Promise.all([
     frozen ? readFrozenDiagramSnapshots(projectId, [selected.id]) : readMeasureDiagrams([projectId]),
-    canEdit ? prisma.user.findMany({ where: assignableProjectMember(projectId), select: { id: true, name: true, email: true }, orderBy: [{ name: 'asc' }, { email: 'asc' }] }) : [],
+    canEdit ? listProjectAssignees(projectId) : [],
     frozen ? prisma.projectVersion.findUnique({
       where: { id: selected.id, projectId, status: 'frozen' }, select: { frozenCiTestRuns: true },
     }) : null,
@@ -124,7 +120,7 @@ export async function getProductMeasureWorklist(projectId: string, versionId?: s
   const records = new Map(files.map((file) => [file.id, file]));
   const reviewsByMeasure = new Map(reviews.map((review) => [measureTargetKey(review), review]));
   const jiraByMeasure = new Map(jiraLinks.map((link) => [measureTargetKey(link), link]));
-  if (!frozen && !await prisma.projectVersion.findFirst({ where: { id: selected.id, status: 'active' }, select: { id: true } })) {
+  if (!frozen && !await isVersionActive(projectId, selected.id)) {
     return { versions, list: null };
   }
   return {
@@ -228,18 +224,14 @@ export async function saveMeasurePlanning(input: ComponentEditTarget & {
     }
     let owner = draft.owner;
     if (draft.ownerUserId) {
-      const assignee = await tx.user.findFirst({
-        where: { ...assignableProjectMember(projectId), id: draft.ownerUserId }, select: { name: true },
-      });
+      const assignee = await findProjectAssignee(projectId, draft.ownerUserId, tx);
       if (!assignee && draft.ownerUserId !== plan.ownerUserId) return { result: { status: 'invalid-assignee' } };
       owner = assignee?.name ?? plan.owner;
     }
     const ownerChanged = draft.ownerUserId !== plan.ownerUserId;
     let deputy = draft.deputy === undefined ? (ownerChanged ? null : plan.deputy ?? null) : draft.deputy;
     if (deputy && (ownerChanged || !sameMeasureDeputy(deputy, plan.deputy))) {
-      const member = await tx.user.findFirst({
-        where: { ...assignableProjectMember(projectId), id: deputy.userId }, select: { name: true, email: true },
-      });
+      const member = await findProjectAssignee(projectId, deputy.userId, tx);
       if (!member) return { result: { status: 'invalid-deputy' } };
       deputy = { ...deputy, name: (member.name.trim() || member.email).slice(0, 200) };
     }
@@ -267,7 +259,7 @@ export async function saveMeasurePlanning(input: ComponentEditTarget & {
     };
   });
   if (result.status !== 'saved') return result;
-  (globalThis as { io?: Server }).io?.to(input.diagramId).emit('measure-plan-saved', {
+  emitDiagramEvent(input.diagramId, 'measure-plan-saved', {
     componentId: input.componentId, measureId: input.measureId, plan: result.plan,
   });
   return { status: 'saved', plan: result.plan };

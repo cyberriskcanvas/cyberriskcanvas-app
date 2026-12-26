@@ -3,12 +3,14 @@
 import { assertProjectAccess } from '@/lib/access';
 import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
-import { readFrozenDiagramSnapshots, readMeasureDiagrams } from '@/lib/releaseDiagrams';
+import { readRiskDecisionEvidenceIds } from '@/lib/releaseCompliance';
+import { isVersionActive, readFrozenDiagramSnapshots, readMeasureDiagrams } from '@/lib/releaseDiagrams';
 import { readRequirementEvidenceRecords } from '@/lib/requirementEvidence';
 import { collectRiskDecisionEvidence } from '@/utils/riskDecisionEvidence';
+import { isRecordId } from '@/utils/validation';
 
 async function assertEvidenceAccess(projectId: string) {
-  if (typeof projectId !== 'string' || !projectId || projectId.length > 200) throw new Error('Invalid product');
+  if (!isRecordId(projectId)) throw new Error('Invalid product');
   const { user } = await requireSession();
   await assertProjectAccess(projectId, user.id);
 }
@@ -20,7 +22,7 @@ export async function listRiskEvidenceFiles(projectId: string) {
 
 export async function getRiskEvidenceReport(projectId: string, versionId?: string) {
   await assertEvidenceAccess(projectId);
-  if (versionId !== undefined && (typeof versionId !== 'string' || !versionId || versionId.length > 200)) {
+  if (versionId !== undefined && !isRecordId(versionId)) {
     throw new Error('Invalid version');
   }
   const versions = await prisma.projectVersion.findMany({
@@ -42,15 +44,10 @@ export async function getRiskEvidenceReport(projectId: string, versionId?: strin
   const decisions = collectRiskDecisionEvidence(
     diagrams.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
   );
-  const snapshot = release?.complianceSnapshot;
-  const manifest = snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) && snapshot.schemaVersion === 1
-    ? snapshot.riskDecisionEvidenceIds : undefined;
-  const retained = new Set(Array.isArray(manifest) ? manifest : []);
+  const retained = readRiskDecisionEvidenceIds(release?.complianceSnapshot);
   const ids = [...new Set(decisions.flatMap(({ evidence }) => [...evidence.residual, ...evidence.acceptance]))];
   const files = await readRequirementEvidenceRecords(projectId, frozen ? ids.filter((id) => retained.has(id)) : ids, !frozen);
-  if (!frozen && !await prisma.projectVersion.findUnique({
-    where: { id: selected.id, projectId, status: 'active' }, select: { id: true },
-  })) return { versions, report: null };
+  if (!frozen && !await isVersionActive(projectId, selected.id)) return { versions, report: null };
 
   return {
     versions,

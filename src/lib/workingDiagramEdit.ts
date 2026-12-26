@@ -5,11 +5,13 @@ import { bufferDiagram, readBufferedDiagramPatches, withDiagramWriteLock } from 
 import { withProjectReleaseLock } from './releaseLock';
 import type { DiagramNode } from '@/types';
 import type { Prisma } from '@/generated/prisma/client';
+import { isRecordId } from '@/utils/validation';
 
-export type WorkingDiagramTarget = { diagramId: string; versionId: string };
+type WorkingDiagramTarget = { diagramId: string; versionId: string };
 type User = Awaited<ReturnType<typeof requireSession>>['user'];
 type WorkingDiagram = {
   nodes: DiagramNode[];
+  securityRequirements: unknown;
   user: User;
   projectId: string;
   tx: Prisma.TransactionClient;
@@ -18,11 +20,26 @@ type WorkingDiagram = {
 export function parseWorkingDiagramTarget(input: unknown): WorkingDiagramTarget | null {
   if (!input || typeof input !== 'object') return null;
   const { diagramId, versionId } = input as Record<string, unknown>;
-  return isDiagramEditId(diagramId) && isDiagramEditId(versionId) ? { diagramId, versionId } : null;
+  return isRecordId(diagramId, { nonBlank: true }) && isRecordId(versionId, { nonBlank: true }) ? { diagramId, versionId } : null;
 }
 
-function isDiagramEditId(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0 && value.length <= 200 && !value.includes('\0');
+/** Locks the live diagram row inside a release transaction and overlays buffered Redis edits. */
+export async function readLockedWorkingDiagram(
+  tx: Prisma.TransactionClient,
+  { projectId, diagramId }: { projectId: string; diagramId: string },
+) {
+  const [stored] = await tx.$queryRaw<{ id: string; name: string; nodes: unknown; edges: unknown }[]>`
+    SELECT id, name, nodes, edges FROM diagrams
+    WHERE id = ${diagramId} AND "projectId" = ${projectId} AND "deletedAt" IS NULL FOR UPDATE
+  `;
+  if (!stored) return null;
+  const pending = (await readBufferedDiagramPatches([diagramId])).get(diagramId);
+  return {
+    id: stored.id,
+    name: pending?.name ?? stored.name,
+    nodes: pending?.nodes ?? stored.nodes,
+    edges: pending?.edges ?? stored.edges,
+  };
 }
 
 export async function editWorkingDiagram<T>(
@@ -40,7 +57,7 @@ export async function editWorkingDiagram<T>(
   return withProjectReleaseLock(projectId, (tx) => withDiagramWriteLock(diagramId, async () => {
     if (!await canWriteProject(projectId, user.id, tx)) return { status: 'forbidden' } as const;
     const active = await tx.projectVersion.findFirst({
-      where: { id: versionId, projectId, status: 'active' }, select: { id: true },
+      where: { id: versionId, projectId, status: 'active' }, select: { id: true, securityRequirements: true },
     });
     if (!active) return { status: 'version-changed' } as const;
 
@@ -49,7 +66,9 @@ export async function editWorkingDiagram<T>(
       where: { id: diagramId, projectId, deletedAt: null }, select: { nodes: true },
     })).nodes;
     const nodes = Array.isArray(stored) ? stored as unknown as DiagramNode[] : [];
-    const { result, updated } = await edit({ nodes, user, projectId, tx });
+    const { result, updated } = await edit({
+      nodes, securityRequirements: active.securityRequirements, user, projectId, tx,
+    });
     if (updated) await bufferDiagram(diagramId, { nodes: updated }, user.id, tx, { strict: true });
     return result;
   }, tx));

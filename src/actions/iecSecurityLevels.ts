@@ -1,16 +1,17 @@
 'use server';
 
-import { assertDiagramAccess, assignableProjectMember, canWriteProject } from '@/lib/access';
+import { assertDiagramAccess, canWriteProject, findProjectAssignee } from '@/lib/access';
 import { requireSession } from '@/lib/auth';
 import { readCiTestRuns } from '@/lib/ciTestRuns';
 import { readFrozenCiTestRuns, type CiLatest } from '@/lib/ciTestStatus';
 import { prisma } from '@/lib/db';
 import { iecLevelBasisScopes } from '@/lib/iecSecurityLevels';
-import { readBufferedDiagramPatches } from '@/lib/redis';
+import { isVersionActive, readWorkingDiagram } from '@/lib/releaseDiagrams';
 import { withProjectReleaseLock } from '@/lib/releaseLock';
+import { readLockedWorkingDiagram } from '@/lib/workingDiagramEdit';
 import type { DiagramEdge, DiagramNode } from '@/types';
-import { validConduitId } from '@/utils/iecConduits';
 import { iecCategory, iecLevelKey, iecScopeType, readIecLevelDraft, type IecLevelScope } from '@/utils/iecSecurityLevels';
+import { isRecordId, isSha256Hex } from '@/utils/validation';
 
 function assessableScopes(diagram: { nodes: unknown; edges: unknown }, runs: CiLatest[]) {
   return Array.isArray(diagram.nodes) && Array.isArray(diagram.edges)
@@ -18,14 +19,11 @@ function assessableScopes(diagram: { nodes: unknown; edges: unknown }, runs: CiL
 }
 
 export async function getIecSecurityLevels(diagramId: string, versionId?: string) {
-  if (!validConduitId(diagramId) || (versionId !== undefined && !validConduitId(versionId))) return null;
+  if (!isRecordId(diagramId) || (versionId !== undefined && !isRecordId(versionId))) return null;
   const { user } = await requireSession();
-  await assertDiagramAccess(diagramId, user.id);
-  const diagram = await prisma.diagram.findUnique({
-    where: { id: diagramId, deletedAt: null, project: { iec62443: true } }, select: { projectId: true },
-  });
-  if (!diagram) return null;
-  const { projectId } = diagram;
+  const projectId = await assertDiagramAccess(diagramId, user.id);
+  const project = await prisma.project.findUnique({ where: { id: projectId, iec62443: true }, select: { id: true } });
+  if (!project) return null;
   const versions = await prisma.projectVersion.findMany({
     where: { projectId, OR: [{ status: 'active' }, { status: 'frozen', diagramSnapshots: { some: { diagramId } } }] },
     select: { id: true, number: true, label: true, status: true }, orderBy: { number: 'desc' },
@@ -36,13 +34,13 @@ export async function getIecSecurityLevels(diagramId: string, versionId?: string
   const [graph, runs, records, canEdit] = await Promise.all([
     frozen ? prisma.diagramVersion.findFirst({
       where: { projectVersionId: version.id, diagramId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { nodes: true, edges: true },
-    }) : readWorkingGraph(diagramId),
+    }) : readWorkingDiagram(diagramId, projectId),
     frozen ? prisma.projectVersion.findUnique({ where: { id: version.id }, select: { frozenCiTestRuns: true } })
       .then((row) => readFrozenCiTestRuns(row?.frozenCiTestRuns) ?? []) : readCiTestRuns(projectId, version.id),
     prisma.iecLevelAssessment.findMany({ where: { projectId, versionId: version.id, diagramId } }),
     !frozen && canWriteProject(projectId, user.id),
   ]);
-  if (!frozen && !await prisma.projectVersion.findUnique({ where: { id: version.id, status: 'active' }, select: { id: true } })) {
+  if (!frozen && !await isVersionActive(projectId, version.id)) {
     return { versions, version: null, scopes: [], canEdit: false };
   }
   const byScope = new Map(records.map((record) => [iecLevelKey(record), record]));
@@ -60,18 +58,12 @@ export async function getIecSecurityLevels(diagramId: string, versionId?: string
   return { versions, version, scopes, canEdit };
 }
 
-async function readWorkingGraph(diagramId: string) {
-  const pending = (await readBufferedDiagramPatches([diagramId])).get(diagramId);
-  const graph = await prisma.diagram.findUnique({ where: { id: diagramId, deletedAt: null }, select: { nodes: true, edges: true } });
-  return graph && { nodes: pending?.nodes ?? graph.nodes, edges: pending?.edges ?? graph.edges };
-}
-
 type SaveInput = { diagramId: string; versionId: string; scopeType: string; scopeId: string; category: string;
   revision: string | null; basis: string; draft: unknown };
 
 export async function saveIecSecurityLevel(input: SaveInput) {
-  if (!input || ![input.diagramId, input.versionId, input.scopeId].every(validConduitId) ||
-    (input.revision !== null && !validConduitId(input.revision)) || typeof input.basis !== 'string' || input.basis.length !== 64) return 'invalid';
+  if (!input || ![input.diagramId, input.versionId, input.scopeId].every((id) => isRecordId(id)) ||
+    (input.revision !== null && !isRecordId(input.revision)) || !isSha256Hex(input.basis)) return 'invalid';
   const { diagramId, versionId, scopeId } = input;
   const scopeType = iecScopeType(input.scopeType);
   const category = iecCategory(input.category);
@@ -84,14 +76,13 @@ export async function saveIecSecurityLevel(input: SaveInput) {
   if (!diagram || !await canWriteProject(diagram.projectId, user.id)) return 'unavailable';
   const { projectId } = diagram;
   return withProjectReleaseLock(projectId, async (tx) => {
-    const actor = await tx.user.findFirst({ where: { ...assignableProjectMember(projectId), id: user.id }, select: { name: true } });
+    const actor = await findProjectAssignee(projectId, user.id, tx);
     const version = await tx.projectVersion.findUnique({ where: { id: versionId, projectId, status: 'active', project: { iec62443: true } }, select: { id: true } });
     if (!actor || !version) return 'unavailable';
-    const [graph] = await tx.$queryRaw<{ nodes: unknown; edges: unknown }[]>`SELECT nodes, edges FROM diagrams WHERE id = ${diagramId} AND "projectId" = ${projectId} AND "deletedAt" IS NULL FOR UPDATE`;
+    const graph = await readLockedWorkingDiagram(tx, { projectId, diagramId });
     if (!graph) return 'unavailable';
-    const pending = (await readBufferedDiagramPatches([diagramId])).get(diagramId);
     const runs = await readCiTestRuns(projectId, versionId, tx);
-    const scope = assessableScopes({ nodes: pending?.nodes ?? graph.nodes, edges: pending?.edges ?? graph.edges }, runs)
+    const scope = assessableScopes(graph, runs)
       .find((scope) => scope.scopeType === scopeType && scope.scopeId === scopeId);
     const row = scope?.rows.find((item) => item.category === category);
     if (!row || row.basis !== input.basis) return 'changed';

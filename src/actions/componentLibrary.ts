@@ -1,13 +1,14 @@
 'use server';
 
 import { createHash, randomUUID } from 'node:crypto';
-import type { Server } from 'socket.io';
 import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeComponentEdit';
 import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
+import { emitDiagramEvent } from '@/lib/diagramEvents';
 import { readBufferedDiagramPatches } from '@/lib/redis';
 import { assertDiagramWriteAccess } from '@/lib/access';
 import { withProjectReleaseLock } from '@/lib/releaseLock';
+import { readLockedWorkingDiagram } from '@/lib/workingDiagramEdit';
 import type { Prisma } from '@/generated/prisma/client';
 import type { DiagramNode, LibraryReviewNotice, NodeData } from '@/types';
 import { captureLibraryComponent, libraryName, libraryRecordId, librarySnapshotLimit, libraryVersion, type ComponentLibraryEntrySummary, type ComponentLibrarySelection } from '@/utils/componentLibrary';
@@ -16,6 +17,7 @@ import { applyLibraryRevisions, latestLibraryRevision, libraryRevisionFloor, lib
 import { componentLifecycleRevision, lifecyclePatch, parseComponentLifecycle, readComponentLifecycle } from '@/utils/componentLifecycle';
 import { applyLibraryRequirements, captureLibraryRequirements, readLibraryRequirements } from '@/utils/componentLibraryRequirements';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
+import { isSha256Hex } from '@/utils/validation';
 
 async function libraryScope(db: Prisma.TransactionClient, projectId: string, userId: string) {
   const project = await db.project.findFirst({
@@ -75,22 +77,16 @@ export async function importLibraryRequirements(input: ComponentEditTarget & { e
     !libraryVersion(input.version) || !Array.isArray(input.templateIds) || !input.templateIds.length ||
     input.templateIds.length > 1000 || !input.templateIds.every(libraryRecordId)) return { status: 'invalid' } as const;
   const { user } = await requireSession();
-  await assertDiagramWriteAccess(input.diagramId, user.id);
-  const diagram = await prisma.diagram.findUnique({ where: { id: input.diagramId, deletedAt: null }, select: { projectId: true } });
-  if (!diagram) return { status: 'unavailable' } as const;
-  const { projectId } = diagram;
+  const projectId = await assertDiagramWriteAccess(input.diagramId, user.id);
   return withProjectReleaseLock(projectId, async (tx) => {
     const scope = await libraryScope(tx, projectId, user.id);
     if (!scope) return { status: 'unavailable' } as const;
     const active = await tx.projectVersion.findFirst({ where: { id: input.versionId, projectId, status: 'active' },
       select: { id: true, securityRequirements: true } });
     if (!active) return { status: 'version-changed' } as const;
-    const [stored] = await tx.$queryRaw<{ nodes: unknown }[]>`
-      SELECT nodes FROM diagrams WHERE id = ${input.diagramId} AND "projectId" = ${projectId} AND "deletedAt" IS NULL FOR UPDATE
-    `;
+    const stored = await readLockedWorkingDiagram(tx, { projectId, diagramId: input.diagramId });
     if (!stored) return { status: 'unavailable' } as const;
-    const buffered = (await readBufferedDiagramPatches([input.diagramId])).get(input.diagramId);
-    const nodes = buffered?.nodes ?? stored.nodes;
+    const nodes = stored.nodes;
     const node = Array.isArray(nodes) ? (nodes as DiagramNode[]).find((candidate) => candidate?.id === input.componentId) : undefined;
     if (node?.type !== 'hardware' && node?.type !== 'software') return { status: 'unavailable' } as const;
     const pin = libraryUsage(node.data);
@@ -163,7 +159,7 @@ type UpdateResult = {
   | { status: 'invalid' | 'unavailable' | 'up-to-date' | 'preview-changed' };
 
 function broadcastLibraryChange(target: ComponentEditTarget, additions: Partial<NodeData>) {
-  (globalThis as { io?: Server }).io?.to(target.diagramId).emit('component-library-updated', {
+  emitDiagramEvent(target.diagramId, 'component-library-updated', {
     componentId: target.componentId, additions,
   });
 }
@@ -192,7 +188,7 @@ export async function saveComponentLifecycle(input: ComponentEditTarget & { expe
 
 export async function reviewLibraryUpdate(input: ComponentEditTarget & { version: number; expected?: string; selected?: string[] }) {
   if (!input || ![input.diagramId, input.versionId, input.componentId].every(libraryRecordId) ||
-    !libraryVersion(input.version) || (input.expected !== undefined && (typeof input.expected !== 'string' || !/^[a-f0-9]{64}$/.test(input.expected)))) {
+    !libraryVersion(input.version) || (input.expected !== undefined && !isSha256Hex(input.expected))) {
     return { status: 'invalid' } as const;
   }
   if (input.selected !== undefined && (!input.expected || !Array.isArray(input.selected) || !input.selected.length ||

@@ -47,3 +47,9 @@ export function readReleaseBasis(value: Prisma.JsonValue | undefined): Prisma.Js
     ...(readReleaseGate(value) && releaseGateDetails && { releaseGateDetails }),
   };
 }
+
+export function readRiskDecisionEvidenceIds(value: Prisma.JsonValue | undefined): Set<string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.schemaVersion !== 1) return new Set();
+  const ids = value.riskDecisionEvidenceIds;
+  return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []);
+}

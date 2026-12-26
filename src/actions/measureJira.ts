@@ -1,14 +1,16 @@
 'use server';
 
-import { assertProjectWriteAccess, assignableProjectMember } from '@/lib/access';
+import { assertProjectWriteAccess, findProjectAssignee } from '@/lib/access';
 import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { fetchJiraIssue, jiraConfig, jiraLinkSelect, presentJiraLink } from '@/lib/measureJira';
-import { readBufferedDiagramPatches } from '@/lib/redis';
+import { readWorkingDiagram } from '@/lib/releaseDiagrams';
 import { withProjectReleaseLock } from '@/lib/releaseLock';
+import { readLockedWorkingDiagram } from '@/lib/workingDiagramEdit';
 import type { Prisma } from '@/generated/prisma/client';
 import { jiraIssueKey, readMeasureJiraTarget, type MeasureJiraTarget } from '@/utils/measureJira';
 import { collectMeasureEntries } from '@/utils/measureWorklist';
+import { isRecordId } from '@/utils/validation';
 
 type JiraChange = { issueKey: string | null; expected: string | null };
 
@@ -16,20 +18,16 @@ async function availableMeasure(db: Prisma.TransactionClient, target: MeasureJir
   const { projectId, versionId, diagramId, componentId, measureId } = target;
   const version = await db.projectVersion.findUnique({ where: { id: versionId, projectId, status: 'active' }, select: { id: true } });
   if (!version) return false;
-  if (lock) {
-    // Keep acknowledged canvas edits and diagram deletion in the same order as the Jira update.
-    const rows = await db.$queryRaw<{ id: string }[]>`SELECT id FROM diagrams WHERE id = ${diagramId} AND "projectId" = ${projectId} AND "deletedAt" IS NULL FOR UPDATE`;
-    if (!rows.length) return false;
-  }
-  const pending = (await readBufferedDiagramPatches([diagramId])).get(diagramId);
-  const diagram = await db.diagram.findUnique({ where: { id: diagramId, projectId, deletedAt: null }, select: { id: true, name: true, nodes: true } });
-  return !!diagram && collectMeasureEntries([{ ...diagram, nodes: pending?.nodes ?? diagram.nodes }]).some(({ measure, location }) =>
+  const diagram = lock
+    ? await readLockedWorkingDiagram(db, { projectId, diagramId })
+    : await readWorkingDiagram(diagramId, projectId, db);
+  return !!diagram && collectMeasureEntries([diagram]).some(({ measure, location }) =>
     location.componentId === componentId && measure.id === measureId);
 }
 
 export async function saveMeasureJira(target: MeasureJiraTarget, change: JiraChange) {
   const scope = readMeasureJiraTarget(target);
-  if (!scope || !change || (change.expected !== null && (typeof change.expected !== 'string' || !change.expected || change.expected.length > 200))) {
+  if (!scope || !change || (change.expected !== null && !isRecordId(change.expected))) {
     return { status: 'invalid' } as const;
   }
   const { user } = await requireSession();
@@ -52,7 +50,7 @@ export async function saveMeasureJira(target: MeasureJiraTarget, change: JiraCha
   }
 
   return withProjectReleaseLock(scope.projectId, async (tx) => {
-    const actor = await tx.user.findFirst({ where: { ...assignableProjectMember(scope.projectId), id: user.id }, select: { id: true } });
+    const actor = await findProjectAssignee(scope.projectId, user.id, tx);
     if (!actor || !await availableMeasure(tx, scope, true)) return { status: 'unavailable' } as const;
     const current = await tx.measureJiraLink.findUnique({ where, select: jiraLinkSelect });
     if ((current?.revision ?? null) !== change.expected) return { status: 'conflict', link: presentJiraLink(current) } as const;

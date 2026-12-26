@@ -5,11 +5,8 @@ import { bufferDiagram, discardDiagramBuffer, readBufferedDiagramPatches, withDi
 import { assertDiagramAccess, assertDiagramWriteAccess, assertProjectWriteAccess } from '@/lib/access';
 import { prisma } from '@/lib/db';
 import type { DiagramEdge, DiagramNode } from '@/types';
+import { preserveDiagramNodeEdits } from '@/utils/diagramNodes';
 import { preserveIecConduits } from '@/utils/iecConduits';
-import { preserveTraceabilityState } from '@/utils/measureVerification';
-import { preserveRiskEdits } from '@/utils/riskAssessment';
-import { preserveThreatReviews } from '@/utils/threatSuggestionReview';
-import { preserveCanvasLibraryUpdates } from '@/utils/componentLibraryUpdates';
 
 export async function getDiagram(id: string) {
   const session = await requireSession();
@@ -33,18 +30,6 @@ export async function saveDiagram(
   const session = await requireSession();
   await assertDiagramWriteAccess(id, session.user.id);
 
-  const diagram = await prisma.diagram.findUnique({ where: { id, deletedAt: null }, select: { projectId: true } });
-  if (diagram) {
-    const activeVersion = await prisma.projectVersion.findFirst({
-      where: { projectId: diagram.projectId, status: 'active' },
-      orderBy: { number: 'desc' },
-      select: { status: true, label: true, number: true },
-    });
-    if (activeVersion?.status === 'frozen') {
-      throw new Error(`Version ${activeVersion.number}${activeVersion.label ? ` (${activeVersion.label})` : ''} is frozen. Create a new version to make changes.`);
-    }
-  }
-
   const patch: Record<string, unknown> = {};
   if (data.nodes !== undefined) patch.nodes = data.nodes;
   if (data.edges !== undefined) patch.edges = data.edges;
@@ -57,9 +42,7 @@ export async function saveDiagram(
       const saved = await tx.diagram.findUniqueOrThrow({ where: { id }, select: { nodes: true, edges: true } });
       const current = pending?.nodes ?? saved.nodes;
       if (Array.isArray(data.nodes) && Array.isArray(current)) {
-        const savedNodes = current as unknown as DiagramNode[];
-        const reviewed = preserveThreatReviews(preserveCanvasLibraryUpdates(data.nodes as DiagramNode[], savedNodes), savedNodes);
-        patch.nodes = preserveTraceabilityState(preserveRiskEdits(reviewed, savedNodes), savedNodes);
+        patch.nodes = preserveDiagramNodeEdits(data.nodes as DiagramNode[], current as unknown as DiagramNode[]);
       }
       const currentEdges = pending?.edges ?? saved.edges;
       if (Array.isArray(data.edges) && Array.isArray(currentEdges)) {

@@ -1,14 +1,16 @@
 'use server';
 
-import { assertProjectAccess, assertProjectWriteAccess, assignableProjectMember, canWriteProject } from '@/lib/access';
+import { assertProjectAccess, assertProjectWriteAccess, assignableProjectMember, canWriteProject, findProjectAssignee, listProjectAssignees } from '@/lib/access';
 import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
-import { readBufferedDiagramPatches } from '@/lib/redis';
+import { isVersionActive, readWorkingDiagram } from '@/lib/releaseDiagrams';
 import { withProjectReleaseLock } from '@/lib/releaseLock';
+import { readLockedWorkingDiagram } from '@/lib/workingDiagramEdit';
 import type { Prisma } from '@/generated/prisma/client';
 import type { DiagramNode } from '@/types';
 import { isDiscussionId, isMeasureCommentId, parseMeasureComment, type DiscussionCursor, type MeasureDiscussionTarget } from '@/utils/measureDiscussion';
 import { measureWorklistHref } from '@/utils/measurePlanning';
+import { parseTimestampCursor } from '@/utils/validation';
 import { visibleProjectIds } from './projects';
 
 const commentSelect = {
@@ -35,12 +37,9 @@ function hasMeasure(nodes: unknown, { componentId, measureId }: MeasureDiscussio
 
 function olderComments(before: DiscussionCursor | null): Prisma.MeasureCommentWhereInput {
   if (before === null) return {};
-  if (!isMeasureCommentId(before.id) || typeof before.createdAt !== 'string' || before.createdAt.length !== 24) {
-    throw new Error('Invalid discussion cursor');
-  }
-  const date = new Date(before.createdAt);
-  if (!Number.isFinite(date.getTime()) || date.toISOString() !== before.createdAt) throw new Error('Invalid discussion cursor');
-  return { OR: [{ createdAt: { lt: date } }, { createdAt: date, id: { lt: before.id } }] };
+  const parsed = parseTimestampCursor(before);
+  if (!parsed || !isMeasureCommentId(parsed.id)) throw new Error('Invalid discussion cursor');
+  return { OR: [{ createdAt: { lt: parsed.date } }, { createdAt: parsed.date, id: { lt: parsed.id } }] };
 }
 
 function presentComment({ createdAt, ...record }: Prisma.MeasureCommentGetPayload<{ select: typeof commentSelect }>) {
@@ -60,10 +59,9 @@ export async function getMeasureDiscussion(target: MeasureDiscussionTarget, befo
     });
     if (!hasMeasure(snapshot?.nodes, target)) return null;
   } else if (version?.status === 'active') {
-    const pending = (await readBufferedDiagramPatches([diagramId])).get(diagramId);
-    const diagram = await prisma.diagram.findUnique({ where: { id: diagramId, projectId, deletedAt: null }, select: { nodes: true } });
-    if (!diagram || !hasMeasure(pending?.nodes ?? diagram.nodes, target)) return null;
-    if (!await prisma.projectVersion.findUnique({ where: { id: versionId, projectId, status: 'active' }, select: { id: true } })) return null;
+    const diagram = await readWorkingDiagram(diagramId, projectId);
+    if (!diagram || !hasMeasure(diagram.nodes, target)) return null;
+    if (!await isVersionActive(projectId, versionId)) return null;
   } else return null;
 
   const canPost = version.status === 'active' && await canWriteProject(projectId, user.id);
@@ -72,10 +70,7 @@ export async function getMeasureDiscussion(target: MeasureDiscussionTarget, befo
       where: { ...where, ...olderComments(before) }, select: commentSelect, orderBy: commentOrder, take: discussionPageSize + 1,
     }),
     isMeasureCommentId(focusId) && !before ? prisma.measureComment.findUnique({ where: { id: focusId, ...where }, select: commentSelect }) : null,
-    canPost && !before ? prisma.user.findMany({
-      where: { ...assignableProjectMember(projectId), id: { not: user.id } }, select: { id: true, name: true, email: true },
-      orderBy: [{ name: 'asc' }, { email: 'asc' }],
-    }) : [],
+    canPost && !before ? listProjectAssignees(projectId, { excludeUserId: user.id }) : [],
   ]);
   const entries = records.slice(0, discussionPageSize).map(presentComment);
   const last = entries.at(-1);
@@ -101,18 +96,15 @@ export async function postMeasureComment(target: MeasureDiscussionTarget, id: st
   await assertProjectWriteAccess(projectId, user.id);
 
   return withProjectReleaseLock(projectId, async (tx) => {
-    const author = await tx.user.findFirst({ where: { ...assignableProjectMember(projectId), id: user.id }, select: { name: true } });
+    const author = await findProjectAssignee(projectId, user.id, tx);
     if (!author) throw new Error('Project not found');
     const existing = await tx.measureComment.findUnique({ where: { id, ...where, authorUserId: user.id }, select: commentSelect });
     if (existing) return { status: 'saved', entry: presentComment(existing) } as const;
     const active = await tx.projectVersion.findUnique({ where: { id: versionId, projectId, status: 'active' }, select: { id: true } });
     if (!active) return { status: 'version-changed' } as const;
 
-    // Serialize the target check with canvas saves and diagram deletion in the release transaction.
-    const [diagram] = await tx.$queryRaw<{ nodes: unknown }[]>`SELECT nodes FROM diagrams WHERE id = ${diagramId} AND "projectId" = ${projectId} AND "deletedAt" IS NULL FOR UPDATE`;
-    if (!diagram) return { status: 'missing' } as const;
-    const pending = (await readBufferedDiagramPatches([diagramId])).get(diagramId);
-    if (!hasMeasure(pending?.nodes ?? diagram.nodes, target)) return { status: 'missing' } as const;
+    const diagram = await readLockedWorkingDiagram(tx, { projectId, diagramId });
+    if (!diagram || !hasMeasure(diagram.nodes, target)) return { status: 'missing' } as const;
 
     const recipients = draft.mentionIds.length ? await tx.user.findMany({
       where: { ...assignableProjectMember(projectId), id: { in: draft.mentionIds, not: user.id } }, select: { id: true, name: true },

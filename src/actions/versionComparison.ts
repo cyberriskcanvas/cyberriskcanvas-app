@@ -5,11 +5,12 @@ import { requireSession } from '@/lib/auth';
 import { readCiTestRuns } from '@/lib/ciTestRuns';
 import { readFrozenCiTestRuns } from '@/lib/ciTestStatus';
 import { prisma } from '@/lib/db';
-import { readFrozenDiagramSnapshots, readReleaseDiagrams } from '@/lib/releaseDiagrams';
+import { isVersionActive, readFrozenDiagramSnapshots, readReleaseDiagrams } from '@/lib/releaseDiagrams';
 import { readRequirementEvidenceRecords } from '@/lib/requirementEvidence';
 import type { DiagramEdge, DiagramNode } from '@/types';
 import { compareVersionSnapshots, type VersionComparison, type VersionDiagram } from '@/utils/projectVersionDiff';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
+import { isRecordId } from '@/utils/validation';
 
 type VersionLabel = { id: string; number: number; label: string; status: string };
 type Result = { status: 'ok'; comparison: VersionComparison; base: VersionLabel; target: VersionLabel } |
@@ -24,7 +25,7 @@ function toDiagram(id: string, name: string, nodes: unknown, edges: unknown): Ve
 }
 
 export async function compareProjectVersions(projectId: string, baseId: string, targetId: string): Promise<Result> {
-  if ([projectId, baseId, targetId].some((id) => typeof id !== 'string' || id.length === 0 || id.length > 200) || baseId === targetId) {
+  if (![projectId, baseId, targetId].every((id) => isRecordId(id)) || baseId === targetId) {
     return { status: 'invalid' };
   }
   const session = await requireSession();
@@ -54,7 +55,7 @@ export async function compareProjectVersions(projectId: string, baseId: string, 
     active ? readCiTestRuns(projectId, active.id) : [],
     readRequirementEvidenceRecords(projectId, requirementEvidenceIds),
   ]);
-  if (active && !await prisma.projectVersion.findFirst({ where: { id: active.id, projectId, status: 'active' }, select: { id: true } })) {
+  if (active && !await isVersionActive(projectId, active.id)) {
     return { status: 'version-changed' };
   }
 

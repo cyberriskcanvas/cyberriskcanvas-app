@@ -2,11 +2,11 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { canAccessProject, assertProjectWriteAccess } from '@/lib/access';
-import { resolveStoragePath, sanitizeFilename } from '@/lib/documentsStorage';
+import { resolveStoragePath, serveStoredFile, unlinkStoredFile } from '@/lib/documentsStorage';
 import { audit } from '@/lib/audit';
 import { hasReleasedDocument } from '@/lib/releaseDocumentation';
 import { withProjectReleaseLock } from '@/lib/releaseLock';
-import fs from 'fs/promises';
+import { isRecordId } from '@/utils/validation';
 
 interface Params {
   params: Promise<{ id: string }>;
@@ -22,7 +22,7 @@ export async function GET(req: NextRequest, { params }: Params) {
 
   const { id } = await params;
   const versionId = req.nextUrl.searchParams.get('version') ?? undefined;
-  if (versionId !== undefined && (!versionId || versionId.length > 200)) {
+  if (versionId !== undefined && !isRecordId(versionId)) {
     return NextResponse.json({ error: 'Invalid version' }, { status: 400 });
   }
 
@@ -40,35 +40,12 @@ export async function GET(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: 'Document not found' }, { status: 404 });
   }
 
-  let absPath: string;
-  try {
-    absPath = resolveStoragePath(doc.storagePath);
-  } catch {
-    return NextResponse.json({ error: 'Invalid document path' }, { status: 500 });
-  }
-
-  let fileBuffer: Buffer;
-  try {
-    fileBuffer = await fs.readFile(absPath);
-  } catch {
-    return NextResponse.json({ error: 'Document file not found on server' }, { status: 404 });
-  }
-
-  // RFC 5987 encoded filename for Content-Disposition
-  const encodedName = encodeURIComponent(sanitizeFilename(doc.name));
-  const disposition = req.nextUrl.searchParams.get('download') === '1'
-    ? `attachment; filename*=UTF-8''${encodedName}`
-    : `inline; filename*=UTF-8''${encodedName}`;
-
-  return new NextResponse(new Uint8Array(fileBuffer), {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/pdf',
-      'Content-Disposition': disposition,
-      'Content-Length': String(fileBuffer.length),
-      'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': 'private, no-store',
-    },
+  return serveStoredFile(resolveStoragePath, doc.storagePath, {
+    filename: doc.name,
+    contentType: 'application/pdf',
+    download: req.nextUrl.searchParams.get('download') === '1',
+    invalidPathError: 'Invalid document path',
+    notFoundError: 'Document file not found on server',
   });
 }
 
@@ -117,11 +94,7 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
   });
 
   // Best-effort file deletion - don't fail the request if file is already gone
-  if (!result.retained) {
-    try { await fs.unlink(resolveStoragePath(doc.storagePath)); } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error('Document cleanup failed', error);
-    }
-  }
+  if (!result.retained) await unlinkStoredFile(resolveStoragePath(doc.storagePath), 'Document');
 
   return new NextResponse(null, { status: 204 });
 }

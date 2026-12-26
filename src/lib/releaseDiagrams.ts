@@ -62,3 +62,29 @@ export async function readFrozenDiagramSnapshots(projectId: string, versionIds: 
     id: diagramId, name: diagramName ?? diagram.name, nameRecorded: diagramName !== null, ...row,
   }));
 }
+
+/** Reads a single live diagram with any buffered Redis edits overlaid. */
+export async function readWorkingDiagram(
+  diagramId: string,
+  projectId?: string,
+  database: Pick<Prisma.TransactionClient, 'diagram'> = prisma,
+) {
+  const pending = (await readBufferedDiagramPatches([diagramId])).get(diagramId);
+  const diagram = await database.diagram.findUnique({
+    where: { id: diagramId, ...(projectId ? { projectId } : {}), deletedAt: null },
+    select: { id: true, name: true, nodes: true, edges: true },
+  });
+  return diagram && {
+    id: diagram.id,
+    name: pending?.name ?? diagram.name,
+    nodes: pending?.nodes ?? diagram.nodes,
+    edges: pending?.edges ?? diagram.edges,
+  };
+}
+
+/** Re-checks after an unlocked read that a working version was not frozen concurrently. */
+export async function isVersionActive(projectId: string, versionId: string): Promise<boolean> {
+  return Boolean(await prisma.projectVersion.findFirst({
+    where: { id: versionId, projectId, status: 'active' }, select: { id: true },
+  }));
+}

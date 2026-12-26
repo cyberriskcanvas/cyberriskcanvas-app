@@ -1,14 +1,15 @@
 'use server';
 
 import { createHash, randomUUID } from 'node:crypto';
-import type { Server } from 'socket.io';
 import { assignableProjectMember } from '@/lib/access';
+import { emitDiagramEvent } from '@/lib/diagramEvents';
 import { editWorkingDiagram, parseWorkingDiagramTarget } from '@/lib/workingDiagramEdit';
 import {
   applyImportedRisks, parseRiskImportRows, planRiskImport, type ImportedRiskChange, type RiskImportPreviewRow,
 } from '@/utils/riskSpreadsheet';
 import { riskPlanningSnapshot } from '@/utils/bulkRiskPlanning';
 import { evaluateThreatReview } from '@/utils/threatSuggestionReview';
+import { isSha256Hex } from '@/utils/validation';
 
 type Result = { status: 'preview'; rows: RiskImportPreviewRow[]; token: string | null }
   | { status: 'saved'; changes: ImportedRiskChange[] }
@@ -19,7 +20,7 @@ export async function importRiskSpreadsheet(input: unknown): Promise<Result> {
   if (!target) return { status: 'invalid' };
   const { rows, token } = input as Record<string, unknown>;
   const entries = parseRiskImportRows(rows);
-  if (!entries || (token !== undefined && (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)))) {
+  if (!entries || (token !== undefined && !isSha256Hex(token))) {
     return { status: 'invalid' };
   }
 
@@ -59,7 +60,7 @@ export async function importRiskSpreadsheet(input: unknown): Promise<Result> {
   });
 
   if (result.status === 'saved') {
-    (globalThis as { io?: Server }).io?.to(target.diagramId).emit('risks-imported', { changes: result.changes });
+    emitDiagramEvent(target.diagramId, 'risks-imported', { changes: result.changes });
   }
   return result;
 }

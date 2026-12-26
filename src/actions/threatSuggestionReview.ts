@@ -1,14 +1,15 @@
 'use server';
 
 import { randomUUID } from 'node:crypto';
-import type { Server } from 'socket.io';
 import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeComponentEdit';
+import { emitDiagramEvent } from '@/lib/diagramEvents';
 import { applyThreatReview, evaluateThreatReview, parseThreatReviewRequest, type ThreatReviewResult } from '@/utils/threatSuggestionReview';
+import { isRecordId } from '@/utils/validation';
 
 export async function reviewThreatSuggestion(input: ComponentEditTarget & { threatId: string; review: unknown }) {
-  if (!input || [input.diagramId, input.versionId, input.componentId, input.threatId].some(
-    (id) => typeof id !== 'string' || id.length === 0 || id.length > 200,
-  )) return { status: 'invalid' } as const;
+  if (!input || ![input.diagramId, input.versionId, input.componentId, input.threatId].every((id) => isRecordId(id))) {
+    return { status: 'invalid' } as const;
+  }
   const request = parseThreatReviewRequest(input.review);
   if (!request) return { status: 'invalid' } as const;
 
@@ -33,7 +34,7 @@ export async function reviewThreatSuggestion(input: ComponentEditTarget & { thre
     return { result, patch: { threats, risks, threatSuggestionReviews } };
   });
   if (result.status === 'saved') {
-    (globalThis as { io?: Server }).io?.to(input.diagramId).emit('threat-reviewed', {
+    emitDiagramEvent(input.diagramId, 'threat-reviewed', {
       componentId: input.componentId, change: result.change,
     });
   }

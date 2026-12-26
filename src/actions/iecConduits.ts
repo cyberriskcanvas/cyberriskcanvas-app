@@ -1,11 +1,11 @@
 'use server';
 
-import type { Server } from 'socket.io';
-import { assertDiagramWriteAccess, assignableProjectMember } from '@/lib/access';
+import { assertDiagramWriteAccess, findProjectAssignee } from '@/lib/access';
 import { requireSession } from '@/lib/auth';
-import { prisma } from '@/lib/db';
-import { bufferDiagram, readBufferedDiagramPatches } from '@/lib/redis';
+import { emitDiagramEvent } from '@/lib/diagramEvents';
+import { bufferDiagram } from '@/lib/redis';
 import { withProjectReleaseLock } from '@/lib/releaseLock';
+import { readLockedWorkingDiagram } from '@/lib/workingDiagramEdit';
 import type { DiagramEdge, DiagramNode, IecConduitAssessment } from '@/types';
 import { conduitContexts, conduitTestKey, readIecConduitDraft, validConduitId } from '@/utils/iecConduits';
 
@@ -20,25 +20,18 @@ export async function saveIecConduit(input: Input) {
   if (!draft) return { status: 'invalid' } as const;
   const { user } = await requireSession();
   const { diagramId, versionId, edgeId } = input;
-  await assertDiagramWriteAccess(diagramId, user.id);
-  const diagram = await prisma.diagram.findUnique({ where: { id: diagramId, deletedAt: null }, select: { projectId: true } });
-  if (!diagram) return { status: 'unavailable' } as const;
-  const { projectId } = diagram;
+  const projectId = await assertDiagramWriteAccess(diagramId, user.id);
 
   const result = await withProjectReleaseLock(projectId, async (tx) => {
-    const actor = await tx.user.findFirst({ where: { ...assignableProjectMember(projectId), id: user.id }, select: { id: true } });
+    const actor = await findProjectAssignee(projectId, user.id, tx);
     if (!actor) return { status: 'unavailable' } as const;
     const active = await tx.projectVersion.findUnique({
       where: { id: versionId, projectId, status: 'active', project: { iec62443: true } }, select: { id: true },
     });
     if (!active) return { status: 'unavailable' } as const;
-    // Coordinate scoped saves with canvas writes, diagram deletion and release freeze.
-    const [stored] = await tx.$queryRaw<{ nodes: unknown; edges: unknown }[]>`SELECT nodes, edges FROM diagrams WHERE id = ${diagramId} AND "projectId" = ${projectId} AND "deletedAt" IS NULL FOR UPDATE`;
-    if (!stored) return { status: 'unavailable' } as const;
-    const pending = (await readBufferedDiagramPatches([diagramId])).get(diagramId);
-    const nodes = pending?.nodes ?? stored.nodes;
-    const edges = pending?.edges ?? stored.edges;
-    if (!Array.isArray(nodes) || !Array.isArray(edges)) return { status: 'unavailable' } as const;
+    const stored = await readLockedWorkingDiagram(tx, { projectId, diagramId });
+    if (!stored || !Array.isArray(stored.nodes) || !Array.isArray(stored.edges)) return { status: 'unavailable' } as const;
+    const { nodes, edges } = stored;
     const edge = (edges as DiagramEdge[]).find((candidate) => candidate?.id === edgeId);
     const [context] = edge ? conduitContexts(nodes as DiagramNode[], [edge]) : [];
     if (!context) return { status: 'unavailable' } as const;
@@ -54,6 +47,6 @@ export async function saveIecConduit(input: Input) {
       ? { ...current, data: { ...current.data, iecConduit: assessment } } : current) }, user.id, tx, { strict: true });
     return { status: 'saved', assessment } as const;
   });
-  if (result.status === 'saved') (globalThis as { io?: Server }).io?.to(diagramId).emit('iec-conduit-saved', { edgeId, assessment: result.assessment });
+  if (result.status === 'saved') emitDiagramEvent(diagramId, 'iec-conduit-saved', { edgeId, assessment: result.assessment });
   return result;
 }

@@ -1,13 +1,15 @@
 'use server';
 
-import type { Server } from 'socket.io';
-import { assignableProjectMember } from '@/lib/access';
+import { findProjectAssignee } from '@/lib/access';
 import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeComponentEdit';
+import { emitDiagramEvent } from '@/lib/diagramEvents';
+import { hasActiveEvidenceFiles } from '@/lib/requirementEvidence';
 import type { Measure, Risk } from '@/types';
 import { applyRiskEdit, parseRiskEdit, parseRiskMeasureDraft, riskEditValues } from '@/utils/riskAssessment';
 import { hasRiskAcceptance } from '@/utils/riskPlanning';
 import { readRiskDecisionEvidence } from '@/utils/riskDecisionEvidence';
 import { linkableRequirements, readSecurityRequirements } from '@/utils/productSecurityRequirements';
+import { isRecordId } from '@/utils/validation';
 
 type Result = { status: 'saved'; risk: Risk; measure?: Measure } | { status: 'conflict'; risk: Risk } |
   { status: 'invalid' | 'invalid-assignee' | 'missing' | 'version-changed' | 'requirements-changed' | 'assets-changed' | 'evidence-changed' };
@@ -18,9 +20,9 @@ export async function saveRiskAssessment(input: ComponentEditTarget & {
   edit: unknown;
   newMeasure?: unknown;
 }): Promise<Result> {
-  if (!input || [input.diagramId, input.versionId, input.componentId, input.riskId].some(
-    (id) => typeof id !== 'string' || id.length === 0 || id.length > 200,
-  )) return { status: 'invalid' };
+  if (!input || ![input.diagramId, input.versionId, input.componentId, input.riskId].every((id) => isRecordId(id))) {
+    return { status: 'invalid' };
+  }
   const edit = parseRiskEdit(input.edit);
   const expected = parseRiskEdit(input.expected);
   const draft = parseRiskMeasureDraft(input.newMeasure);
@@ -63,10 +65,7 @@ export async function saveRiskAssessment(input: ComponentEditTarget & {
     const { ownerUserId } = next.planning;
     let owner = current.owner;
     if (ownerUserId && ownerUserId !== currentEdit.planning.ownerUserId) {
-      const assignee = await tx.user.findFirst({
-        where: { ...assignableProjectMember(projectId), id: ownerUserId },
-        select: { name: true, email: true },
-      });
+      const assignee = await findProjectAssignee(projectId, ownerUserId, tx);
       if (!assignee) return { result: { status: 'invalid-assignee' } };
       owner = assignee.name || assignee.email;
     }
@@ -79,9 +78,7 @@ export async function saveRiskAssessment(input: ComponentEditTarget & {
       ...evidence.residual.filter((id) => !currentEdit.decisionEvidence.residual.includes(id)),
       ...evidence.acceptance.filter((id) => !currentEdit.decisionEvidence.acceptance.includes(id)),
     ]);
-    if (added.size > 0 && await tx.measureEvidence.count({
-      where: { id: { in: [...added] }, projectId, diagram: { projectId }, removedAt: null },
-    }) !== added.size) return { result: { status: 'evidence-changed' } };
+    if (!await hasActiveEvidenceFiles(tx, projectId, [...added])) return { result: { status: 'evidence-changed' } };
     const measure: Measure | undefined = draft ? {
       ...draft, status: 'open', riskId: risk.id, riskCreationRevision: (data.riskMeasureRevision ?? 0) + 1,
     } : undefined;
@@ -95,7 +92,7 @@ export async function saveRiskAssessment(input: ComponentEditTarget & {
   });
 
   if (result.status === 'saved') {
-    (globalThis as { io?: Server }).io?.to(input.diagramId).emit('risk-saved', {
+    emitDiagramEvent(input.diagramId, 'risk-saved', {
       componentId: input.componentId, risk: result.risk, measure: result.measure,
     });
   }

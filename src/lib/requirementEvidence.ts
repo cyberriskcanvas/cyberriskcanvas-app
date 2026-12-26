@@ -1,4 +1,14 @@
+import type { Prisma } from '@/generated/prisma/client';
 import { prisma } from './db';
+
+export async function hasActiveEvidenceFiles(
+  db: Pick<Prisma.TransactionClient, 'measureEvidence'>, projectId: string, ids: readonly string[],
+): Promise<boolean> {
+  if (!ids.length) return true;
+  return await db.measureEvidence.count({
+    where: { id: { in: [...ids] }, projectId, diagram: { projectId }, removedAt: null },
+  }) === ids.length;
+}
 
 export async function readRequirementEvidenceRecords(projectId: string, ids?: string[], activeOnly = false) {
   if (ids?.length === 0) return [];

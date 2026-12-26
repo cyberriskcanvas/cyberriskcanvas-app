@@ -1,16 +1,17 @@
 'use server';
 
-import { assertProjectAccess, assertProjectWriteAccess, assignableProjectMember } from '@/lib/access';
+import { assertProjectAccess, assertProjectWriteAccess, findProjectAssignee } from '@/lib/access';
 import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { readCiTestRuns } from '@/lib/ciTestRuns';
 import { readFrozenCiTestRuns } from '@/lib/ciTestStatus';
-import { readFrozenDiagramSnapshots, readMeasureDiagrams } from '@/lib/releaseDiagrams';
-import { readRequirementEvidenceRecords } from '@/lib/requirementEvidence';
+import { isVersionActive, readFrozenDiagramSnapshots, readMeasureDiagrams } from '@/lib/releaseDiagrams';
+import { hasActiveEvidenceFiles, readRequirementEvidenceRecords } from '@/lib/requirementEvidence';
 import { withProjectReleaseLock } from '@/lib/releaseLock';
 import { nextRequirementNumber, parseRequirementDraft, readSecurityRequirements, type ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 import { collectRequirementTests, requirementTestKey } from '@/utils/requirementVerification';
 import { collectRequirementRiskReferences } from '@/utils/requirementRiskReferences';
+import { isRecordId } from '@/utils/validation';
 
 type Result = { status: 'saved' | 'conflict'; requirements: ProductSecurityRequirement[] } |
   { status: 'invalid' | 'invalid-assignee' | 'version-changed' | 'links-changed' };
@@ -37,7 +38,7 @@ export async function getRequirementVerification(projectId: string, versionId: s
     frozen ? readFrozenCiTestRuns(selected.frozenCiTestRuns) : readCiTestRuns(projectId, versionId),
     readRequirementEvidenceRecords(projectId, frozen ? evidenceIds : undefined, !frozen),
   ]);
-  if (!frozen && !await prisma.projectVersion.findFirst({ where: { id: versionId, projectId, status: 'active' }, select: { id: true } })) {
+  if (!frozen && !await isVersionActive(projectId, versionId)) {
     return { versions, catalogue: null };
   }
   const names = new Map(diagrams.map(({ id, name }) => [id, name]));
@@ -59,13 +60,13 @@ export async function saveProductSecurityRequirement(input: {
   expected: { id: string; revision: number } | null;
   draft: unknown;
 }): Promise<Result> {
-  if (!input || [input.projectId, input.versionId].some((id) => typeof id !== 'string' || !id || id.length > 200)) {
+  if (!input || !isRecordId(input.projectId) || !isRecordId(input.versionId)) {
     return { status: 'invalid' };
   }
   const { projectId, versionId, expected } = input;
   const draft = parseRequirementDraft(input.draft);
-  if (!draft || (expected !== null && (!expected || typeof expected.id !== 'string' ||
-    expected.id.length > 200 || !Number.isSafeInteger(expected.revision) || expected.revision < 1))) {
+  if (!draft || (expected !== null && (!expected || !isRecordId(expected.id) ||
+    !Number.isSafeInteger(expected.revision) || expected.revision < 1))) {
     return { status: 'invalid' };
   }
   const session = await requireSession();
@@ -90,16 +91,11 @@ export async function saveProductSecurityRequirement(input: {
     }
     const previousFiles = new Set(current?.evidenceIds ?? []);
     const addedFiles = (draft.evidenceIds ?? []).filter((id) => !previousFiles.has(id));
-    if (addedFiles.length && await tx.measureEvidence.count({
-      where: { id: { in: addedFiles }, projectId, diagram: { projectId }, removedAt: null },
-    }) !== addedFiles.length) return { status: 'links-changed' };
+    if (!await hasActiveEvidenceFiles(tx, projectId, addedFiles)) return { status: 'links-changed' };
     const ownerUserId = draft.ownerUserId === undefined ? current?.ownerUserId ?? null : draft.ownerUserId;
     let owner = ownerUserId ? current?.owner ?? '' : '';
     if (ownerUserId && ownerUserId !== current?.ownerUserId) {
-      const assignee = await tx.user.findFirst({
-        where: { ...assignableProjectMember(projectId), id: ownerUserId },
-        select: { name: true, email: true },
-      });
+      const assignee = await findProjectAssignee(projectId, ownerUserId, tx);
       if (!assignee) return { status: 'invalid-assignee' };
       owner = assignee.name || assignee.email;
     }

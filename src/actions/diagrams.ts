@@ -1,7 +1,7 @@
 'use server';
 
 import { requireSession } from '@/lib/auth';
-import { bufferDiagram, discardDiagramBuffer, readBufferedDiagramPatches, withDiagramWriteLock } from '@/lib/redis';
+import { bufferDiagram, discardDiagramBuffer, readBufferedDiagramPatches, retainBufferedRiskHistory, withDiagramWriteLock } from '@/lib/redis';
 import { assertDiagramAccess, assertDiagramWriteAccess, assertProjectWriteAccess } from '@/lib/access';
 import { prisma } from '@/lib/db';
 import type { DiagramEdge, DiagramNode } from '@/types';
@@ -68,7 +68,7 @@ export async function saveDiagram(
       await bufferDiagram(id, patch, session.user.id, tx, { strict: true });
     });
   } else {
-    await bufferDiagram(id, patch, session.user.id);
+    await bufferDiagram(id, patch, session.user.id, undefined, { strict: Array.isArray(data.nodes) });
   }
   return { id };
 }
@@ -83,6 +83,9 @@ export async function deleteDiagram(id: string) {
   const session = await requireSession();
   await assertDiagramWriteAccess(id, session.user.id);
   // Soft delete keeps the diagram's freeze snapshots (audit records). Pending edits are dropped, not flushed.
-  await prisma.diagram.update({ where: { id, deletedAt: null }, data: { deletedAt: new Date() } });
+  await withDiagramWriteLock(id, async (tx) => {
+    await retainBufferedRiskHistory(id, tx);
+    await tx.diagram.update({ where: { id, deletedAt: null }, data: { deletedAt: new Date() } });
+  });
   await discardDiagramBuffer(id);
 }

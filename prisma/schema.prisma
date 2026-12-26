@@ -291,6 +291,7 @@ model Diagram {
   measureComments  MeasureComment[]
   measureReviews   MeasureReview[]
   residualRiskReviews ResidualRiskReview[]
+  riskAssessmentHistory RiskAssessmentHistory[]
   measureJiraLinks MeasureJiraLink[]
   iecLevelAssessments IecLevelAssessment[]
 
@@ -407,6 +408,26 @@ model MeasureReview {
   @@index([projectId])
   @@index([diagramId])
   @@map("measure_reviews")
+}
+
+model RiskAssessmentHistory {
+  sequence      BigInt   @id @default(autoincrement())
+  eventId       String   @unique
+  diagramId     String
+  diagram       Diagram  @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  componentId   String
+  riskId        String
+  componentName String
+  riskName      String
+  versionNumber Int?
+  actorId       String
+  actorName     String
+  recordedAt    DateTime
+  before        Json?
+  after         Json?
+
+  @@index([diagramId, componentId, riskId, sequence])
+  @@map("risk_assessment_history")
 }
 
 model ResidualRiskReview {

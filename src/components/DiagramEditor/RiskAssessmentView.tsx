@@ -34,6 +34,8 @@ import { ProductRequirementsPanel } from './ProductRequirementsPanel';
 import { AssessmentTableFilters } from './AssessmentTableFilters';
 import { AssessmentSavedViews } from './AssessmentSavedViews';
 import { ThreatReviewForm, type ThreatReviewFormInput } from './ThreatReviewForm';
+import { RiskAssessmentHistory } from './RiskAssessmentHistory';
+import { useRiskAssessmentHistoryT } from '@/i18n/riskAssessmentHistory';
 import { ResidualRiskReviewPanel } from './ResidualRiskReviewPanel';
 
 const views = [...assessmentTableViews, 'requirements'] as const;
@@ -89,6 +91,8 @@ export function RiskAssessmentView({
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState(defaultAssessmentFilters);
   const [editing, setEditing] = useState<string | null>(null);
+  const [historyRisk, setHistoryRisk] = useState<string | null>(null);
+  const { t: historyT } = useRiskAssessmentHistoryT();
   const [reviewingRisk, setReviewingRisk] = useState<string | null>(null);
   const residualReviewT = useResidualReviewT();
   const [threatForm, setThreatForm] = useState<{ key: string; action: ThreatReviewFormInput['action']; revision: number } | null>(null);
@@ -232,6 +236,7 @@ export function RiskAssessmentView({
     setSelectedRiskKey(null);
     setEditing(null);
     setReviewingRisk(null);
+    setHistoryRisk(null);
     setThreatForm(null);
     setFeedback(null);
   }
@@ -484,9 +489,15 @@ export function RiskAssessmentView({
                             <Pencil size={14} /> {t.edit}
                           </button>
                         )}
+                        {risk && (
+                          <button type="button" aria-expanded={historyRisk === key} disabled={editing !== null}
+                            className={reviewButton} onClick={() => { setReviewingRisk(null); setHistoryRisk(historyRisk === key ? null : key); }}>
+                            {historyT.open}
+                          </button>
+                        )}
                         {risk?.residualRisk && currentVersionId && (
                           <button type="button" aria-expanded={reviewingRisk === key} disabled={editing !== null}
-                            className={reviewButton} onClick={() => setReviewingRisk(reviewingRisk === key ? null : key)}>
+                            className={reviewButton} onClick={() => { setHistoryRisk(null); setReviewingRisk(reviewingRisk === key ? null : key); }}>
                             {residualReviewT.title}
                           </button>
                         )}
@@ -540,6 +551,13 @@ export function RiskAssessmentView({
                           </div>
                         </td>
                       </tr>
+                    )}
+                    {risk && historyRisk === key && !editing && (
+                      <tr><td colSpan={columns.length + 2}>
+                        <div className="sticky left-0 max-w-[calc(100vw-2rem)] sm:max-w-none">
+                          <RiskAssessmentHistory diagramId={diagramId} target={{ componentId: risk.componentId, riskId: risk.id }} />
+                        </div>
+                      </td></tr>
                     )}
                     {risk && reviewingRisk === key && !editing && currentVersionId && (
                       <tr><td colSpan={columns.length + 2}>

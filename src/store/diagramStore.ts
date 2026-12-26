@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { applyNodeChanges, applyEdgeChanges, type NodeChange, type EdgeChange, type Viewport } from '@xyflow/react';
 import type { DiagramNode, DiagramEdge, CollabUser, CollabCursor, NodeData, EdgeData, Risk, Measure } from '@/types';
 import { readMeasurePlanning, type MeasurePlanningState } from '@/utils/measurePlanning';
+import { applyRiskPlanningUpdates, type RiskPlanningUpdate } from '@/utils/bulkRiskPlanning';
 import { preserveScopedRisk } from '@/utils/riskAssessment';
 import { applyThreatReview, type ThreatReviewChange } from '@/utils/threatSuggestionReview';
 
@@ -29,6 +30,7 @@ interface DiagramStore {
   addNode: (node: DiagramNode) => void;
   updateNodeData: (id: string, data: Partial<NodeData>, options?: { measureEdit?: boolean }) => void;
   replaceRisk: (componentId: string, risk: Risk, measure?: Measure) => void;
+  applyRiskPlans: (updates: RiskPlanningUpdate[]) => void;
   applyThreatReview: (componentId: string, change: ThreatReviewChange) => void;
   setMeasureLinks: (componentId: string, measureId: string, testIds: string[], requirementIds: string[]) => void;
   setMeasurePlan: (componentId: string, measureId: string, plan: MeasurePlanningState) => void;
@@ -108,6 +110,8 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
         } };
       }),
     })),
+
+  applyRiskPlans: (updates) => set((state) => ({ nodes: applyRiskPlanningUpdates(state.nodes, updates) })),
 
   applyThreatReview: (componentId, change) =>
     set((state) => ({

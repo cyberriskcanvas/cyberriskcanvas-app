@@ -59,14 +59,14 @@ export async function assertProjectAccess(projectId: string, userId: string): Pr
  * Returns whether the user can write to the project.
  * Review-team members have read-only cross-project visibility and are explicitly excluded.
  */
-export async function canWriteProject(projectId: string, userId: string): Promise<boolean> {
-  const memberships = await prisma.teamMember.findMany({
+export async function canWriteProject(projectId: string, userId: string, db: Prisma.TransactionClient = prisma): Promise<boolean> {
+  const memberships = await db.teamMember.findMany({
     where: { userId, team: { type: { not: 'review' } } },
     select: { teamId: true },
   });
   const teamIds = memberships.map((m) => m.teamId);
 
-  const p = await prisma.project.findFirst({
+  const p = await db.project.findFirst({
     where: {
       id: projectId,
       OR: [{ teamId: { in: teamIds } }, { ownerId: userId, teamId: null }],

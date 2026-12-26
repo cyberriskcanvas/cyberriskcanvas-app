@@ -1,5 +1,50 @@
 // One product's row in the overview of all products.
 import type { Station, StationId } from './deriveJourney';
+import type { DiagramNode } from '@/types';
+import type { CiLatest } from '@/lib/ciTestStatus';
+import { collectMeasureEntries, measureWorkItems } from './measureWorklist';
+import { addCalendarDays, isOpenMeasure, measureDueFilter } from './measurePlanning';
+import { readRiskPlanning, riskAcceptanceState } from './riskPlanning';
+
+export type PortfolioIndicators = {
+  critical: number;
+  overdue: number;
+  verified: number;
+  applicable: number;
+  expiring: number;
+  docsReady: boolean;
+  hasSbom: boolean;
+};
+
+export function portfolioIndicators(
+  diagrams: { id: string; name: string; nodes: unknown }[], ci: CiLatest[] | null, today: string,
+  docsReady: boolean, hasSbom: boolean,
+): PortfolioIndicators {
+  const until = addCalendarDays(today, 30);
+  const measures = measureWorkItems(collectMeasureEntries(diagrams), ci);
+  const risks = diagrams.flatMap(({ nodes }) => Array.isArray(nodes)
+    ? (nodes as DiagramNode[]).flatMap((node) => node?.data?.risks ?? []) : []);
+  return {
+    critical: risks.filter((risk) => risk.level === 'critical' && risk.status !== 'mitigated' && riskAcceptanceState(risk, today) !== 'accepted').length,
+    overdue: measures.filter(({ plan }) => isOpenMeasure(plan) && measureDueFilter(plan.dueDate, today, today) === 'overdue').length,
+    verified: measures.filter(({ verification }) => verification === 'verified').length,
+    applicable: measures.filter(({ verification }) => verification !== 'not-applicable').length,
+    expiring: risks.filter((risk) => {
+      const expiry = readRiskPlanning(risk).acceptanceExpiresOn;
+      return expiry !== null && expiry >= today && expiry <= until;
+    }).length,
+    docsReady, hasSbom,
+  };
+}
+
+export function totalPortfolioIndicators(rows: readonly PortfolioIndicators[]) {
+  return rows.reduce((total, row) => ({
+    critical: total.critical + row.critical, overdue: total.overdue + row.overdue,
+    verified: total.verified + row.verified, applicable: total.applicable + row.applicable,
+    expiring: total.expiring + row.expiring, docsReady: total.docsReady + Number(row.docsReady),
+    hasSbom: total.hasSbom + Number(row.hasSbom),
+  }), { critical: 0, overdue: 0, verified: 0, applicable: 0, expiring: 0, docsReady: 0, hasSbom: 0 });
+}
 
 export type GateState = 'pass' | 'fail' | 'unknown';
 

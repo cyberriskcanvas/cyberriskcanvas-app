@@ -4,6 +4,8 @@
 
 ## Product security workflow
 
+The dashboard's **Portfolio** section summarises the visible products. Use the team filter to narrow the figures and the product list. Working diagrams contribute open critical risks, overdue measures, verification and acceptances expiring within 30 days. The SBOM figure counts products with an SBOM in their working version. The CRA document figure checks Annex II and the declaration of conformity for open points.
+
 1. **Model the product.** Draw architecture components, data flows, and zones and conduits. Use STRIDE for threat analysis and risk assessment (TARA). The editor includes the BSI TR-03183-1 asset catalog and the BSI Annex D likelihood calculator.
 2. **Plan risk treatment.** Record the initial risk, planned target risk, and assessed residual risk. Assign owners and track acceptance dates and reviews. Save filtered assessments in the browser or export them as CSV. In the risk editor, link uploaded files to a residual assessment or risk acceptance. In **Reports & exports → Risks → Evidence for risk decisions**, choose a release to retrieve its recorded evidence.
 3. **Link requirements to evidence.** Connect product security requirements to measures and security tests. A measure needs at least one linked test to be verified. Mark the measure implemented and pass every linked test to complete verification. In **Reports & exports → Risks**, switch traceability coverage and gaps between the current diagram and the entire product. The coverage summary shows how many entries meet each check. **How coverage is counted** explains what makes a chain complete. Use the measure worklist for assignments, verification details, and evidence downloads.

@@ -15,7 +15,9 @@ import { TR03185_REQUIREMENTS } from '@/data/tr03185';
 import { applyDismissals, checkModel } from '@/utils/modelCheck';
 import { daysUntilSupportEnd, deriveJourney } from '@/utils/deriveJourney';
 import { deriveOrgStations, type OrgStation } from '@/utils/orgJourney';
-import { summarizeProduct, type ProductSummary } from '@/utils/portfolio';
+import { portfolioIndicators, summarizeProduct, type PortfolioIndicators, type ProductSummary } from '@/utils/portfolio';
+import { readMeasureDiagrams } from '@/lib/releaseDiagrams';
+import { riskPlanningDate } from '@/utils/riskPlanning';
 import type { DiagramEdge, DiagramNode } from '@/types';
 import { visibleProjectIds } from './projects';
 
@@ -29,6 +31,7 @@ export interface PortfolioRow {
   /** Label of the newest frozen version, i.e. the last release. */
   lastRelease: string | null;
   summary: ProductSummary;
+  indicators: PortfolioIndicators | null;
 }
 
 export interface Portfolio {
@@ -65,6 +68,14 @@ export async function getPortfolio(): Promise<Portfolio> {
     sdlTotal: TR03185_REQUIREMENTS.length, readiness: sanitizeReadiness(orgReadiness?.answers), readinessQuestionIds: ORG_QUESTION_IDS,
   });
 
+  const diagramsByProject = new Map<string, Awaited<ReturnType<typeof readMeasureDiagrams>>>();
+  const today = riskPlanningDate();
+  for (const diagram of await readMeasureDiagrams(projects.map(({ id }) => id))) {
+    const diagrams = diagramsByProject.get(diagram.projectId);
+    if (diagrams) diagrams.push(diagram);
+    else diagramsByProject.set(diagram.projectId, [diagram]);
+  }
+
   // ponytail: one query set per product, fine for small teams; cache or materialise when lists grow to hundreds
   const rows = await Promise.all(projects.map(async (p): Promise<PortfolioRow> => {
     const active = p.versions.find((v) => v.status === 'active');
@@ -93,6 +104,8 @@ export async function getPortfolio(): Promise<Portfolio> {
       craClass: p.craClass,
       versionNumber: active?.number ?? null,
       lastRelease: p.versions.find((v) => v.status === 'frozen')?.label || null,
+      indicators: active ? portfolioIndicators(diagramsByProject.get(p.id) ?? [], ciLatest, today,
+        !!data.docsReady?.annexII && !!data.docsReady.declaration, !!data.hasSbom) : null,
       summary: summarizeProduct({
         stations, gatePass, openHigh, incidents: data.incidents ?? { open: 0, overdue: 0 },
         supportDays: daysUntilSupportEnd(data.supportPeriodEnd), assessment: data.assessment ?? 'none',

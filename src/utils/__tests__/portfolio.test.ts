@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { summarizeProduct } from '../portfolio';
+import { portfolioIndicators, summarizeProduct, totalPortfolioIndicators } from '../portfolio';
 import type { Station, StationId } from '../deriveJourney';
 
 const st = (id: StationId, status: Station['status']): Station => ({ id, status, checks: [], next: [] });
@@ -22,4 +22,20 @@ describe('summarizeProduct', () => {
     const s = summarizeProduct({ ...base, stations: [], gatePass: null, openHigh: null, incidents: { open: 2, overdue: 1 }, supportDays: -3 });
     expect(s).toMatchObject({ openHigh: null, art14: { open: 2, overdue: 1 }, supportDays: -3 });
   });
+});
+
+it('counts all working diagrams and distinguishes current acceptance, expired acceptance and verification', () => {
+  const diagram = (id: string, data: unknown) => ({ id, name: id, nodes: [{ id, type: 'software', data }] });
+  const today = '2026-01-01';
+  const metrics = portfolioIndicators([
+    diagram('first', { risks: [{ level: 'critical', status: 'open', acceptedBy: 'Owner', acceptanceExpiresOn: '2026-01-31' }],
+      measures: [{ id: 'm', status: 'mitigated', dueDate: '2025-12-01', securityTestIds: ['t'] },
+        { id: 'acceptance', status: 'risk-accepted' }], securityTests: [{ id: 't', status: 'passed' }] }),
+    diagram('second', { risks: [{ level: 'critical', status: 'open', acceptedBy: 'Owner', acceptanceExpiresOn: '2025-12-31' },
+      { level: 'critical', status: 'mitigated' }, { level: 'high', acceptedBy: 'Owner', acceptanceExpiresOn: '2026-02-01' }],
+    measures: [{ id: 'overdue', status: 'in-progress', dueDate: '2025-12-31' }, { id: 'today', status: 'open', dueDate: today }] }),
+  ], null, today, true, false);
+  expect(metrics).toEqual({ critical: 1, overdue: 1, verified: 1, applicable: 3, expiring: 1, docsReady: true, hasSbom: false });
+  expect(totalPortfolioIndicators([metrics, { ...metrics, verified: 0, applicable: 1, hasSbom: true }]))
+    .toMatchObject({ verified: 1, applicable: 4, docsReady: 2, hasSbom: 1 });
 });

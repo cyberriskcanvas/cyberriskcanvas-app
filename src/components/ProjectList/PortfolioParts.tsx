@@ -7,6 +7,7 @@ import { usePortfolioT } from '@/i18n/portfolio';
 import { useOrganisationT } from '@/i18n/organisation';
 import { useJourneyT } from '@/i18n/journey';
 import { cn } from '@/utils/cn';
+import { totalPortfolioIndicators } from '@/utils/portfolio';
 
 const CLASS_LABEL: Record<string, string> = { default: 'Default', 'class-i': 'I', 'class-ii': 'II', critical: 'Critical' };
 
@@ -18,6 +19,40 @@ function Chip({ tone, children }: { tone: 'ok' | 'bad' | 'warn' | 'muted'; child
 function gateChip(row: PortfolioRow, t: ReturnType<typeof usePortfolioT>['t']) {
   const g = row.summary.gate;
   return <Chip tone={g === 'pass' ? 'ok' : g === 'fail' ? 'bad' : 'muted'}>{t.gate[g]}</Chip>;
+}
+
+export function PortfolioOverview({ rows, products }: { rows: PortfolioRow[]; products: number }) {
+  const { t } = usePortfolioT();
+  const indicators = rows.flatMap(({ indicators }) => indicators ? [indicators] : []);
+  const totals = totalPortfolioIndicators(indicators);
+  const active = indicators.length;
+  const metrics = [
+    [t.products, products], [t.critical, totals.critical], [t.overdue, totals.overdue],
+    [t.verified, totals.applicable ? `${totals.verified}/${totals.applicable}` : t.none],
+    [t.docs, active ? `${totals.docsReady}/${active}` : t.none],
+    [t.sbom, active ? `${totals.hasSbom}/${active}` : t.none], [t.expiring, totals.expiring],
+  ];
+  return <section aria-labelledby="portfolio-heading" className="mb-6">
+    <h2 id="portfolio-heading" className="mb-3 text-base font-semibold">{t.portfolio}</h2>
+    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      {metrics.map(([label, value], index) => <div key={label} className="rounded-lg border border-[#e5e1d8] bg-white px-3 py-2.5">
+        <dt className="text-xs text-[#6b6460]">{label}</dt>
+        <dd className="mt-1 text-lg font-semibold tabular-nums text-[#1a1917]">{index === 0 || active ? value : t.none}</dd>
+      </div>)}
+    </dl>
+    <p className="mt-2 text-xs text-[#6b6460]">{t.basis}</p>
+  </section>;
+}
+
+function ProductIndicators({ row }: { row: PortfolioRow }) {
+  const { t } = usePortfolioT();
+  const s = row.indicators;
+  if (!s) return null;
+  const entries = [[t.critical, s.critical], [t.overdue, s.overdue], [t.expiring, s.expiring]] as const;
+  return <ul className="flex flex-wrap gap-1.5">
+    {entries.filter(([, count]) => count > 0).map(([label, count]) => <li key={label}><Chip tone="warn">{label} · {count}</Chip></li>)}
+    {s.applicable > 0 && <li><Chip tone="muted">{t.verified} · {s.verified}/{s.applicable}</Chip></li>}
+  </ul>;
 }
 
 /** The organisation next to the products: its own five stations, one click to the area. */
@@ -75,6 +110,7 @@ export function ProductStatus({ row }: { row: PortfolioRow }) {
         {s.supportDays !== null && <Chip tone={s.supportDays < 0 ? 'bad' : s.supportDays < 180 ? 'warn' : 'muted'}>{t.support(s.supportDays)}</Chip>}
         {s.assessment !== 'none' && <Chip tone={s.assessment === 'approved' ? 'ok' : s.assessment === 'rejected' ? 'bad' : 'muted'}>{t.assessment[s.assessment]}</Chip>}
       </div>
+      <ProductIndicators row={row} />
     </div>
   );
 }
@@ -87,16 +123,21 @@ export function ProductTable({ rows, onOpen }: { rows: PortfolioRow[]; onOpen: (
     <div className="overflow-x-auto rounded-xl border border-[#e5e1d8] bg-white">
       <table className="min-w-full text-left text-sm">
         <thead className="border-b border-[#e5e1d8] bg-[#faf9f7] text-[11px] font-semibold uppercase tracking-wide text-[#9b9590]">
-          <tr>{[c.product, c.cls, c.version, c.roadmap, c.gate, c.high, c.art14, c.support, c.assessment].map((h) => <th key={h} className="px-3 py-2.5">{h}</th>)}</tr>
+          <tr>{[c.product, c.cls, c.version, t.productIndicators, c.roadmap, c.gate, c.high, c.art14, c.support, c.assessment].map((h) => <th key={h} scope="col" className="px-3 py-2.5">{h}</th>)}</tr>
         </thead>
         <tbody>
           {rows.map((r) => {
             const s = r.summary;
             return (
               <tr key={r.projectId} onClick={() => onOpen(r)} className="cursor-pointer border-b border-[#f4f1ec] last:border-0 hover:bg-[#faf9f7]">
-                <td className="px-3 py-2.5"><span className="font-medium text-[#1a1917]">{r.name}</span>{r.teamName && <span className="ml-2 text-[11px] text-[#9b9590]">{r.teamName}</span>}</td>
+                <td className="px-3 py-2.5">
+                  {r.diagramId ? <Link href={`/diagram/${encodeURIComponent(r.diagramId)}`} onClick={(event) => event.stopPropagation()}
+                    className="font-medium text-[#1a1917] hover:underline">{r.name}</Link> : <span className="font-medium">{r.name}</span>}
+                  {r.teamName && <span className="ml-2 text-[11px] text-[#9b9590]">{r.teamName}</span>}
+                </td>
                 <td className="px-3 py-2.5 text-xs text-[#6b6460]">{r.craClass ? CLASS_LABEL[r.craClass] ?? r.craClass : t.none}</td>
                 <td className="px-3 py-2.5 text-xs text-[#6b6460]">{r.versionNumber ? `v${r.versionNumber}` : t.none}{r.lastRelease ? ` · ${r.lastRelease}` : ''}</td>
+                <td className="min-w-40 px-3 py-2.5"><ProductIndicators row={r} /></td>
                 <td className="min-w-40 px-3 py-2.5">
                   <div className="flex items-center gap-2">
                     <div className="h-1.5 w-20 overflow-hidden rounded-full bg-[#f0ede6]"><div className="h-full bg-[#1e293b]" style={{ width: `${s.stationsTotal ? (s.stationsDone / s.stationsTotal) * 100 : 0}%` }} /></div>

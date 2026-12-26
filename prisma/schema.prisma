@@ -267,7 +267,8 @@ model ProjectVersion {
   residualRiskReviews ResidualRiskReview[]
   measureJiraLinks MeasureJiraLink[]
   iecLevelAssessments IecLevelAssessment[]
-  releaseImpact    ReleaseImpact?
+  releaseImpact        ReleaseImpact?
+  requirementAiReviews RequirementAiReview[]
 
   @@unique([projectId, number])
   @@index([projectId])
@@ -283,6 +284,24 @@ model ReleaseImpact {
   reviews        Json           @default("[]")
 
   @@map("release_impacts")
+}
+
+model RequirementAiReview {
+  id            String         @id @default(cuid())
+  versionId     String
+  version       ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  requirementId String
+  basis         String
+  model         String
+  content       Json
+  createdAt     DateTime       @default(now())
+  decision      String?
+  decisionNote  String?
+  reviewedBy    String?
+  reviewedAt    DateTime?
+
+  @@index([versionId, requirementId, createdAt])
+  @@map("requirement_ai_reviews")
 }
 
 model Diagram {

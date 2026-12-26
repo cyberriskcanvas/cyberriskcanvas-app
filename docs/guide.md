@@ -87,6 +87,8 @@ For a self-hosted model such as Ollama, set the server variables `CRC_AI_PROVIDE
 
 Before requesting suggestions, the interface shows the model and the product context included in the request. CWE and architecture suggestions can be saved as threat drafts. Review them in the **Threats** view of the risk assessment, then confirm or reject them. Confirmation records the reviewer and time. Risk scoring is a separate step. IEC 62443 suggestions provide guidance for manual review.
 
+In **Risk assessment → Requirements**, open **AI review** on a saved requirement. The model reviews the acceptance criteria and verification method against the titles and effective states of linked tests and the availability of linked attachments. Its suggestions cite the data used in that review. Team members can accept suggestions for follow-up or dismiss them with a comment. A changed requirement or changed verification data requires a new check before acceptance. The decision records the reviewer and time alongside the original context. The requirement, test results and evidence links keep their existing status.
+
 When using offline mode, set `CRC_AI_OFFLINE_ORIGIN` to the exact origin of your trusted internal endpoint, for example `http://ollama:11434`, to enable the OpenAI-compatible integration. Keep that origin reachable within the isolated network. [AI data flow and offline operation](data-flows.md)
 
 ### Jira Cloud work items

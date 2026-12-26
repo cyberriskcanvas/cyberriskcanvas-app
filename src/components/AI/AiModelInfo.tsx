@@ -13,9 +13,9 @@ export function useAiAvailability() {
   return config;
 }
 
-export function AiModelInfo({ config, context }: { config: ReturnType<typeof useAiAvailability>; context: string }) {
+export function AiModelInfo({ config, context, light = false }: { config: ReturnType<typeof useAiAvailability>; context: string; light?: boolean }) {
   const t = useAiT();
-  return <div className="space-y-1 break-words text-xs text-gray-400">
+  return <div className={`space-y-1 break-words text-xs ${light ? 'text-[#6b6460]' : 'text-gray-400'}`}>
     <p>{config
       ? t.model(config.provider === 'anthropic' ? t.provider : t.privateModel, config.model)
       : config === null ? t.unavailable : t.checking}</p>

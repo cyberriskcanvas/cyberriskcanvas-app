@@ -1,7 +1,8 @@
 import type { DiagramNode, Risk } from '@/types';
 import { isDateKey } from './measurePlanning';
+import { isRecordId } from './validation';
 
-export type BulkRiskTarget = { componentId: string; riskId: string };
+type BulkRiskTarget = { componentId: string; riskId: string };
 export type BulkRiskSelection = BulkRiskTarget & { expected: string };
 export type RiskPlanningChanges = { ownerUserId?: string | null; reviewDueOn?: string | null };
 export type RiskPlanningUpdate = BulkRiskTarget & {
@@ -9,7 +10,7 @@ export type RiskPlanningUpdate = BulkRiskTarget & {
 };
 
 function isId(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0 && value.length <= 200 && !value.includes('\0');
+  return isRecordId(value, { nonBlank: true });
 }
 
 export function parseBulkRiskPlanning(input: unknown) {

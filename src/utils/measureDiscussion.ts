@@ -1,12 +1,13 @@
-import type { MeasureTarget } from './measurePlanning';
+import type { ScopedMeasureTarget } from './measurePlanning';
+import { isRecordId } from './validation';
 
-export type MeasureDiscussionTarget = MeasureTarget & { projectId: string; versionId: string };
+export type MeasureDiscussionTarget = ScopedMeasureTarget;
 export type DiscussionCursor = { id: string; createdAt: string };
 export const measureCommentMaxLength = 4000;
 export const measureCommentMentionLimit = 20;
 
 export function isDiscussionId(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && value.length <= 200 && !value.includes('\0');
+  return isRecordId(value);
 }
 
 export function isMeasureCommentId(value: unknown): value is string {

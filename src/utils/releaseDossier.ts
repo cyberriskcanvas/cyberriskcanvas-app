@@ -6,7 +6,7 @@ import type { DiagramNode } from '@/types';
 import { aggregateDiagram } from './aggregateDiagram';
 import { generateAnnexII, generateDeclaration, type DocLang } from './docGenerators';
 import { declarationDocument, markdownDocument } from './docPdf';
-import { BRAND, dataTable, pdfDocument, renderPdfBytes } from './pdf';
+import { BRAND, dataTable, pdfDocument, renderPdfBytes, subHeading } from './pdf';
 import { requirementCode } from './productSecurityRequirements';
 import { buildReleaseArchive, releaseJson } from './releaseArchive';
 
@@ -64,7 +64,7 @@ export async function buildDossierArchive(
       };
       const coverageCounts = { available: 0, partial: 0, missing: 0 };
       for (const { state } of coverage) coverageCounts[state] += 1;
-      const heading = (text: string): Content => ({ text, color: BRAND, fontSize: 13, bold: true, margin: [0, 12, 0, 5] });
+      const heading = (text: string): Content => subHeading(text);
       const content: Content[] = [
         { text: t.title, fontSize: 22, bold: true, color: BRAND },
         { text: facts?.productName ?? dossier.projectId, fontSize: 15, margin: [0, 4, 0, 5] },

@@ -1,4 +1,5 @@
 import type { Measure, MeasureDeputy } from '@/types';
+import { isRecordId } from './validation';
 import type { VerificationStatus, VerificationTest } from './measureVerification';
 import type { MeasureReviewStatus } from './measureReview';
 
@@ -53,7 +54,7 @@ export function isDateKey(value: unknown): value is string {
 export function readMeasureDeputy(value: unknown): MeasureDeputy | null {
   if (!value || typeof value !== 'object') return null;
   const { userId, name, startsOn, endsOn } = value as Record<string, unknown>;
-  if (typeof userId !== 'string' || !userId.trim() || userId.length > 200 || userId.includes('\0') ||
+  if (!isRecordId(userId, { nonBlank: true }) ||
       typeof name !== 'string' || name.length > 200 ||
       !isDateKey(startsOn) || !isDateKey(endsOn) || endsOn < startsOn) return null;
   return { userId, name: name.trim(), startsOn, endsOn };
@@ -73,7 +74,7 @@ export function parseMeasurePlanning(value: unknown): MeasurePlanning | null {
   if (!value || typeof value !== 'object') return null;
   const { owner, ownerUserId, deputy, dueDate, status } = value as Record<string, unknown>;
   if (typeof owner !== 'string' || owner.length > 200 ||
-      (ownerUserId !== null && (typeof ownerUserId !== 'string' || !ownerUserId || ownerUserId.length > 200)) ||
+      (ownerUserId !== null && !isRecordId(ownerUserId)) ||
       (dueDate !== null && !isDateKey(dueDate)) || !isStatus(status)) return null;
   const coverage = readMeasureDeputy(deputy);
   if (deputy != null && (!coverage || !ownerUserId || coverage.userId === ownerUserId)) return null;
@@ -133,7 +134,7 @@ export function addCalendarDays(day: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-export function isOpenMeasure(plan: MeasurePlanningState) {
+function isOpenMeasure(plan: MeasurePlanningState) {
   return !plan.riskAccepted && (plan.status === 'open' || plan.status === 'in-progress');
 }
 
@@ -149,10 +150,19 @@ export function measureDueFilter(dueDate: string | null, today: string, upcoming
   return dueDate <= upcoming ? 'dueSoon' : null;
 }
 
+export type ScopedMeasureTarget = MeasureTarget & { projectId: string; versionId: string };
+
 export function readMeasureTarget(diagramId: unknown, componentId: unknown, measureId: unknown): MeasureTarget | null {
-  if (typeof diagramId !== 'string' || typeof componentId !== 'string' || typeof measureId !== 'string' ||
-      !diagramId || !componentId || !measureId || diagramId.length > 200 || componentId.length > 200 || measureId.length > 200) return null;
+  if (!isRecordId(diagramId) || !isRecordId(componentId) || !isRecordId(measureId)) return null;
   return { diagramId, componentId, measureId };
+}
+
+export function readScopedMeasureTarget(value: ScopedMeasureTarget | null | undefined): ScopedMeasureTarget | null {
+  if (!value) return null;
+  const { projectId, versionId, diagramId, componentId, measureId } = value;
+  const measure = readMeasureTarget(diagramId, componentId, measureId);
+  if (!measure || !isRecordId(projectId) || !isRecordId(versionId)) return null;
+  return { ...measure, projectId, versionId };
 }
 
 export function measureTargetKey({ diagramId, componentId, measureId }: MeasureTarget) {

@@ -2,8 +2,9 @@ import type { Content } from 'pdfmake/interfaces';
 import type { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { formatVerificationTest, type useVerificationT } from '@/i18n/verification';
 import type { Lang } from '@/store/languageStore';
+import { formatUtcDate } from './dateFormat';
 import type { MeasureExportRow } from './measureExport';
-import { BRAND, dataTable, pdfDocument } from './pdf';
+import { BRAND, dataTable, pdfDocument, pdfFooter } from './pdf';
 import type { VerificationTest } from './measureVerification';
 
 type MeasureLabels = ReturnType<typeof useMeasurePlanningT>['t'];
@@ -32,9 +33,7 @@ export function measureReleaseDocument(
   verification: VerificationLabels,
 ) {
   const { projectName, number, label, frozenAt, diagramNamesMissing } = release;
-  const date = frozenAt && new Intl.DateTimeFormat(language === 'de' ? 'de-DE' : 'en-GB', {
-    dateStyle: 'medium', timeZone: 'UTC',
-  }).format(frozenAt);
+  const date = frozenAt && formatUtcDate(frozenAt, language);
   const releaseLabel = t.archive.release(number, label);
   const content: Content[] = [
     { text: t.archive.pdf.title, fontSize: 22, bold: true, color: BRAND, margin: [0, 0, 0, 8] },
@@ -76,11 +75,6 @@ export function measureReleaseDocument(
 
   return pdfDocument(content, {
     info: { title: `${projectName} · ${releaseLabel} · ${t.archive.pdf.title}`, author: 'CyberRisk Canvas' },
-    footer: (page, pages) => ({
-      columns: [{ text: `CyberRisk Canvas · v${number}` }, { text: t.archive.pdf.page(page, pages), alignment: 'right' }],
-      margin: [40, 10, 40, 0],
-      fontSize: 8,
-      color: '#52525b',
-    }),
+    footer: pdfFooter(`CyberRisk Canvas · v${number}`, t.archive.pdf.page),
   });
 }

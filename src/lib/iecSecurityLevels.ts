@@ -7,7 +7,7 @@ import { conduitContexts, conduitControlResults } from '@/utils/iecConduits';
 import { iecLevelKey, iecLevels, type IecLevelScope } from '@/utils/iecSecurityLevels';
 import { zonesOf } from '@/utils/modelCheck';
 
-export type IecLevelBasisScope = Omit<IecLevelScope, 'rows'> & { rows: Omit<IecLevelScope['rows'][number], 'record'>[] };
+type IecLevelBasisScope = Omit<IecLevelScope, 'rows'> & { rows: Omit<IecLevelScope['rows'][number], 'record'>[] };
 
 function basis(common: unknown, controls: unknown) {
   return createHash('sha256').update(JSON.stringify([1, common, controls])).digest('hex');

@@ -1,18 +1,13 @@
-import { readMeasureTarget, type MeasureTarget } from './measurePlanning';
+import { readScopedMeasureTarget, type ScopedMeasureTarget } from './measurePlanning';
 
-export type MeasureJiraTarget = MeasureTarget & { projectId: string; versionId: string };
+export type MeasureJiraTarget = ScopedMeasureTarget;
 export type MeasureJiraLink = { issueKey: string; issueStatus: string; href: string; syncedAt: string; revision: string };
 
 const projectPattern = /^[A-Z][A-Z0-9_]{1,39}$/;
 const issuePattern = /^[A-Z][A-Z0-9_]{1,39}-[1-9][0-9]{0,17}$/;
 
 export function readMeasureJiraTarget(value: MeasureJiraTarget): MeasureJiraTarget | null {
-  if (!value) return null;
-  const { projectId, versionId, diagramId, componentId, measureId } = value;
-  const measure = readMeasureTarget(diagramId, componentId, measureId);
-  if (!measure || ![projectId, versionId, diagramId, componentId, measureId].every((id) =>
-    typeof id === 'string' && id.length > 0 && id.length <= 200 && !id.includes('\0'))) return null;
-  return { ...measure, projectId, versionId };
+  return readScopedMeasureTarget(value);
 }
 
 export function jiraCloudOrigin(value: unknown): string | null {

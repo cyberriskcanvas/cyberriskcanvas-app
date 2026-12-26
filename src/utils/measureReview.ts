@@ -1,9 +1,9 @@
-import type { MeasureTarget } from './measurePlanning';
+import { readScopedMeasureTarget, type ScopedMeasureTarget } from './measurePlanning';
 import type { MeasureEvidenceFile } from './measureEvidence';
 import type { VerificationStatus, VerificationTest } from './measureVerification';
 
-export type MeasureReviewTarget = MeasureTarget & { projectId: string; versionId: string };
-export type MeasureReviewDecision = 'approved' | 'changes-requested';
+export type MeasureReviewTarget = ScopedMeasureTarget;
+type MeasureReviewDecision = 'approved' | 'changes-requested';
 export type MeasureReviewStatus = 'none' | 'pending' | 'stale' | MeasureReviewDecision;
 export type MeasureReviewEntry = {
   id: string;
@@ -37,11 +37,7 @@ export type MeasureReviewState = {
 export const measureReviewNoteLimit = 2000;
 
 export function readMeasureReviewTarget(value: MeasureReviewTarget): MeasureReviewTarget | null {
-  if (!value) return null;
-  const { projectId, versionId, diagramId, componentId, measureId } = value;
-  if (![projectId, versionId, diagramId, componentId, measureId].every((id) =>
-    typeof id === 'string' && id.length > 0 && id.length <= 200 && !id.includes('\0'))) return null;
-  return { projectId, versionId, diagramId, componentId, measureId };
+  return readScopedMeasureTarget(value);
 }
 
 export function measureReviewDecision(value: unknown): MeasureReviewDecision | null {

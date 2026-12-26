@@ -1,19 +1,21 @@
 import { getRequirementsForSL, type SLLevel } from '@/data/iec62443';
 import { effectiveTestStatus, type CiLatest } from '@/lib/ciTestStatus';
 import type { DiagramEdge, DiagramNode, IecConduitAssessment, IecConduitControl, IecConduitDraft } from '@/types';
+import { iecLevels } from './iecSecurityLevels';
 import { iecFoundationalRequirements } from './iecZoneGaps';
 import { zonesOf } from './modelCheck';
+import { isRecordId } from './validation';
 
 export const conduitExclusionLimit = 500;
-export const conduitLevels = [1, 2, 3, 4] as const;
+export const conduitLevels = iecLevels;
 export const emptyConduitDraft: IecConduitDraft = { target: null, controls: [] };
 
-export function readConduitLevel(value: unknown): SLLevel | null {
+function readConduitLevel(value: unknown): SLLevel | null {
   return conduitLevels.find((level) => level === value) ?? null;
 }
 
 export function validConduitId(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && value.length <= 200 && !value.includes('\0');
+  return isRecordId(value);
 }
 
 export function readIecConduitDraft(value: unknown): IecConduitDraft | null {
@@ -38,7 +40,7 @@ export function readIecConduitDraft(value: unknown): IecConduitDraft | null {
   return { target, controls };
 }
 
-export function readIecConduitAssessment(value: unknown): IecConduitAssessment | null {
+function readIecConduitAssessment(value: unknown): IecConduitAssessment | null {
   const draft = readIecConduitDraft(value);
   if (!draft) return null;
   const { basis, revision } = value as Record<string, unknown>;

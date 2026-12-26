@@ -1,8 +1,9 @@
 import { parseLinkedIds } from './measureVerification';
 import { parseRequirementTestLinks, type RequirementTestLink } from './requirementVerification';
+import { isRecordId } from './validation';
 
 export const requirementImplementationStatuses = ['open', 'in-progress', 'implemented'] as const;
-export type RequirementImplementationStatus = (typeof requirementImplementationStatuses)[number];
+type RequirementImplementationStatus = (typeof requirementImplementationStatuses)[number];
 
 export function readRequirementImplementationStatus(value: unknown): RequirementImplementationStatus | undefined {
   return requirementImplementationStatuses.find((status) => status === value);
@@ -39,7 +40,7 @@ export interface ProductSecurityRequirement extends SecurityRequirementDraft {
 export const requirementLimits = { title: 180, rationale: 2500, acceptanceCriteria: 2500, references: 500, verificationMethod: 1000 } as const;
 
 function readLibrarySource(value: unknown): RequirementLibrarySource | undefined {
-  const validId = (id: unknown): id is string => typeof id === 'string' && id.length > 0 && id.length <= 200 && !id.includes('\0');
+  const validId = isRecordId;
   if (!value || typeof value !== 'object') return undefined;
   const { entryId, templateId, version, name, components } = value as Record<string, unknown>;
   if (!validId(entryId) || !validId(templateId) || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1 ||

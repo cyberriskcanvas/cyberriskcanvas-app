@@ -1,4 +1,5 @@
-import type { DiagramNode, Measure, SecurityTest } from '@/types';
+import type { Measure, SecurityTest } from '@/types';
+import { iterDiagramComponents } from './diagramNodes';
 import { isMeasureDeputyOn, readMeasurePlanning, type MeasureWorkItem } from '@/utils/measurePlanning';
 import { measureVerificationStatus, readLinkedVerificationTests } from '@/utils/measureVerification';
 import type { CiLatest } from '@/lib/ciTestStatus';
@@ -12,19 +13,16 @@ type MeasureEntry = {
 };
 
 export function collectMeasureEntries(diagrams: MeasureDiagram[], assigneeId?: string, coverageDay?: string): MeasureEntry[] {
-  return diagrams.flatMap((diagram) => {
-    const nodes = Array.isArray(diagram.nodes) ? diagram.nodes as DiagramNode[] : [];
-    return nodes.flatMap((node) => {
-      if (!node.data || node.type === 'boundary' || node.type === 'note') return [];
-      const location = {
-        diagramId: diagram.id, diagramName: diagram.name,
-        componentId: node.id, componentLabel: node.data.label || node.id,
-      };
-      return (node.data.measures ?? [])
-        .filter((measure) => assigneeId === undefined || measure.ownerUserId === assigneeId ||
-          (coverageDay !== undefined && measure.deputy?.userId === assigneeId && isMeasureDeputyOn(measure.deputy, coverageDay)))
-        .map((measure) => ({ measure, tests: node.data.securityTests ?? [], location }));
-    });
+  return iterDiagramComponents(diagrams).flatMap(({ diagram, node, label }) => {
+    if (!node.data) return [];
+    const location = {
+      diagramId: diagram.id, diagramName: diagram.name,
+      componentId: node.id, componentLabel: label,
+    };
+    return (node.data.measures ?? [])
+      .filter((measure) => assigneeId === undefined || measure.ownerUserId === assigneeId ||
+        (coverageDay !== undefined && measure.deputy?.userId === assigneeId && isMeasureDeputyOn(measure.deputy, coverageDay)))
+      .map((measure) => ({ measure, tests: node.data.securityTests ?? [], location }));
   });
 }
 

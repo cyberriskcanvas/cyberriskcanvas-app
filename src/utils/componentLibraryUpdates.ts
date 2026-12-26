@@ -30,13 +30,14 @@ export function additionsThrough(pin: NonNullable<NodeData['componentLibrary']>)
   return libraryVersion(pin.additionsThrough) ? Math.max(pin.version, pin.additionsThrough) : pin.version;
 }
 
-const titleOf = ({ name, title }: LibraryItem) => typeof name === 'string' ? name : typeof title === 'string' ? title : '';
-const titleKey = (row: LibraryItem) => titleOf(row).normalize('NFKC').trim().toLowerCase();
-const titlesById = (rows: LibraryItem[] = []) => new Map(rows.map((row) => [row.id, titleKey(row)]));
+export const libraryItemTitle = ({ name, title }: LibraryItem) => typeof name === 'string' ? name : typeof title === 'string' ? title : '';
+export const libraryTitleKey = (row: LibraryItem) => libraryItemTitle(row).normalize('NFKC').trim().toLowerCase();
+export const formatLibraryValue = (value: unknown) => Array.isArray(value) ? value.map((item, index) => `${index + 1}. ${item}`).join('\n') : String(value ?? '');
+const titlesById = (rows: LibraryItem[] = []) => new Map(rows.map((row) => [row.id, libraryTitleKey(row)]));
 function groupByTitle(rows: LibraryItem[]) {
   const grouped = new Map<string, LibraryItem[]>();
   for (const row of rows) {
-    const key = titleKey(row);
+    const key = libraryTitleKey(row);
     const group = grouped.get(key);
     if (group) group.push(row);
     else grouped.set(key, [row]);
@@ -58,10 +59,9 @@ function definition(row: LibraryItem, references: ReturnType<typeof referenceTit
 }
 
 function fieldChanges(fields: readonly LibraryFieldChange['field'][], before: Record<string, unknown>, after: Record<string, unknown>) {
-  const display = (value: unknown) => Array.isArray(value) ? value.map((item, index) => `${index + 1}. ${item}`).join('\n') : String(value ?? '');
   return fields.flatMap((field): LibraryFieldChange[] => {
-    const oldValue = display(before[field]);
-    const newValue = display(after[field]);
+    const oldValue = formatLibraryValue(before[field]);
+    const newValue = formatLibraryValue(after[field]);
     return oldValue === newValue ? [] : [{ field, before: oldValue, after: newValue }];
   });
 }
@@ -78,7 +78,7 @@ export function compareLibraryUpdate(before: LibraryComponentSnapshot, after: Li
     const oldById = new Map(oldRows.map((row) => [row.id, row]));
     const oldByName = groupByTitle(oldRows);
     const newByName = groupByTitle(newRows);
-    const currentNames = new Set(currentRows.filter((row) => typeof row?.name === 'string' || typeof row?.title === 'string').map(titleKey));
+    const currentNames = new Set(currentRows.filter((row) => typeof row?.name === 'string' || typeof row?.title === 'string').map(libraryTitleKey));
     const paired = new Set<string>();
     const matched = new Map(newRows.flatMap((row) => {
       const previous = oldById.get(row.id);
@@ -87,8 +87,8 @@ export function compareLibraryUpdate(before: LibraryComponentSnapshot, after: Li
       return [[row.id, previous]];
     }));
     for (const row of newRows) {
-      const title = titleOf(row);
-      const key = titleKey(row);
+      const title = libraryItemTitle(row);
+      const key = libraryTitleKey(row);
       const candidates = oldByName.get(key) ?? [];
       const uniqueTitle = newByName.get(key)?.length === 1;
       const previous = matched.get(row.id) ?? (uniqueTitle && candidates.length === 1 && !paired.has(candidates[0].id) ? candidates[0] : undefined);
@@ -102,7 +102,7 @@ export function compareLibraryUpdate(before: LibraryComponentSnapshot, after: Li
       }
     }
     for (const row of oldRows) {
-      if (!paired.has(row.id)) differences.push({ collection, id: row.id, title: titleOf(row), kind: 'removed' });
+      if (!paired.has(row.id)) differences.push({ collection, id: row.id, title: libraryItemTitle(row), kind: 'removed' });
     }
   }
   return { differences, metadata: fieldChanges(metadataFields, before.data, after.data) };

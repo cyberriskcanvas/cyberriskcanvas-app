@@ -5,6 +5,7 @@ import type { MeasureEvidenceFile } from '@/utils/measureEvidence';
 import { readMeasurePlanning } from '@/utils/measurePlanning';
 import { measureReviewDecision, type MeasureReviewEntry } from '@/utils/measureReview';
 import type { VerificationStatus, VerificationTest } from '@/utils/measureVerification';
+import { parseHttpUrl } from '@/utils/validation';
 
 export const measureReviewOrder = { attempt: 'desc' } as const;
 export const measureReviewPageSize = 10;
@@ -21,16 +22,6 @@ export function presentMeasureReview(record: Prisma.MeasureReviewGetPayload<{ se
   };
 }
 
-function reviewableLink(value: string | undefined) {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
-  } catch {
-    return null;
-  }
-}
-
 export function measureReviewBasis(
   measure: Measure,
   tests: SecurityTest[],
@@ -39,7 +30,7 @@ export function measureReviewBasis(
   files: MeasureEvidenceFile[],
 ) {
   const plan = readMeasurePlanning(measure);
-  const evidenceLink = reviewableLink(measure.evidenceLink);
+  const evidenceLink = parseHttpUrl(measure.evidenceLink);
   const testSpecs = new Map(tests.map((test) => [test.id, test]));
   const testsById = [...results].sort((a, b) => a.id.localeCompare(b.id));
   const proofs = [...files].sort((a, b) => a.id.localeCompare(b.id));

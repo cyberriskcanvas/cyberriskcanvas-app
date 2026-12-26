@@ -7,7 +7,7 @@ export const iecFoundationalRequirements = ['IAC', 'UC', 'SI', 'DC', 'RDF', 'TRE
 export type IecFoundationalRequirement = (typeof iecFoundationalRequirements)[number];
 
 type ComponentReference = { id: string; label: string };
-export type IecZoneControl = {
+type IecZoneControl = {
   component: ComponentReference;
   requirementId: string;
   title: string;

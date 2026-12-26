@@ -2,7 +2,8 @@ import type { Content, ContentStack } from 'pdfmake/interfaces';
 import type { useVerificationT } from '@/i18n/verification';
 import type { VersionComparisonT } from '@/i18n/versionComparison';
 import type { Lang } from '@/store/languageStore';
-import { BRAND, dataTable, pdfDocument } from './pdf';
+import { formatUtcDate } from './dateFormat';
+import { BRAND, dataTable, pdfDocument, pdfFooter, subHeading } from './pdf';
 import { changeCategories } from './projectVersionDiff';
 import type { ComparisonReport } from './versionComparisonExport';
 import { comparisonVersionLabel, comparisonWarnings, filterVersionChanges, presentVersionField } from './versionComparisonPresentation';
@@ -14,14 +15,10 @@ export function versionComparisonDocument(
   verification: ReturnType<typeof useVerificationT>,
 ) {
   const { projectName, base, target, comparison, filters, comparedAt } = report;
-  const date = new Intl.DateTimeFormat(language === 'de' ? 'de-DE' : 'en-GB', {
-    dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
-  }).format(comparedAt);
+  const date = formatUtcDate(comparedAt, language, true);
   const changes = filterVersionChanges(comparison.changes, filters, t, verification);
   const warnings = comparisonWarnings(comparison, base, target, t);
-  const heading = (text: string): Content => ({
-    text, fontSize: 13, bold: true, color: BRAND, margin: [0, 14, 0, 6], headlineLevel: 1,
-  });
+  const heading = (text: string): Content => subHeading(text, { margin: [0, 14, 0, 6], headlineLevel: 1 });
   const fact = (name: string, value: string): ContentStack => ({
     stack: [{ text: name, bold: true }, { text: value }],
   });
@@ -70,12 +67,7 @@ export function versionComparisonDocument(
 
   return pdfDocument(content, {
     info: { title: `${projectName} · ${t.title} · v${base.number} - v${target.number}`, author: 'CyberRisk Canvas' },
-    footer: (page, pages) => ({
-      columns: [{ text: `CyberRisk Canvas · v${base.number} - v${target.number}` }, { text: t.pdf.page(page, pages), alignment: 'right' }],
-      margin: [40, 10, 40, 0],
-      fontSize: 8,
-      color: '#52525b',
-    }),
+    footer: pdfFooter(`CyberRisk Canvas · v${base.number} - v${target.number}`, t.pdf.page),
     pageBreakBefore(current, container) {
       return current.headlineLevel === 1 && container.getFollowingNodesOnPage().length === 0;
     },

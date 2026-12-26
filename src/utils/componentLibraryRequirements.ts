@@ -3,6 +3,7 @@ import { parseLinkedIds } from './measureVerification';
 import { nextRequirementNumber, parseRequirementDraft, type ProductSecurityRequirement, type RequirementLibraryComponent,
   type RequirementLibrarySource, type SecurityRequirementDraft } from './productSecurityRequirements';
 import { parseRequirementTestLinks, type RequirementTestLink } from './requirementVerification';
+import { isRecordId } from './validation';
 
 type PortableFields = Pick<SecurityRequirementDraft, 'title' | 'rationale' | 'acceptanceCriteria' | 'references' | 'verificationMethod'>;
 export type LibraryRequirement = PortableFields & { id: string; testIds: string[] };
@@ -32,7 +33,7 @@ export function readLibraryRequirements(value: unknown): LibraryRequirement[] {
   if (!Array.isArray(value)) return [];
   const ids = new Set<string>();
   return value.flatMap((item) => {
-    if (!item || typeof item !== 'object' || typeof item.id !== 'string' || !item.id || item.id.length > 200 || item.id.includes('\0') || ids.has(item.id)) return [];
+    if (!item || typeof item !== 'object' || !isRecordId(item.id) || ids.has(item.id)) return [];
     const fields = portableFields(item);
     const parsed = parseRequirementDraft({ ...fields, archived: false });
     const testIds = parseLinkedIds(item.testIds);

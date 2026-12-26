@@ -2,6 +2,7 @@ import type { DiagramNode, NodeData, Asset, Threat, Risk, Measure, IEC62443Mappi
 import { getRequirementsForSL, calculateCompliance, type SLLevel, type IECPart } from '@/data/iec62443';
 import { CRA_REQUIREMENTS, calculateCRACompliance } from '@/data/cra';
 import type { CiLatest } from '@/lib/ciTestStatus';
+import { isComponentNode } from './diagramNodes';
 import { getMeasureVerification } from './measureVerification';
 import type { ProductSecurityRequirement } from './productSecurityRequirements';
 import { riskTreatmentIndex, riskTreatmentLinks, type RiskTreatmentLinks } from './riskTreatment';
@@ -71,7 +72,7 @@ export function aggregateDiagram(
   const components: DiagramSummary['components'] = [];
 
   for (const node of nodes) {
-    if (node.type === 'boundary') continue;
+    if (!isComponentNode(node)) continue;
     const data = node.data as NodeData;
     const label = String(data.label ?? node.id);
     const type = node.type ?? 'hardware';

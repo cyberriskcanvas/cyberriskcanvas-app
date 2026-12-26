@@ -17,7 +17,7 @@ export const changeCategories = ['components', 'connections', 'threats', 'risks'
 export type ChangeCategory = (typeof changeCategories)[number];
 export const changeKinds = ['added', 'removed', 'modified'] as const;
 export type ChangeKind = (typeof changeKinds)[number];
-export type ReviewReason = 'environment' | 'connections' | 'assessment';
+type ReviewReason = 'environment' | 'connections' | 'assessment';
 
 export interface VersionDiagram {
   id: string;

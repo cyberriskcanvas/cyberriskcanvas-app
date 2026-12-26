@@ -1,5 +1,6 @@
 import type { Risk } from '@/types';
 import { isDateKey } from './measurePlanning';
+import { isRecordId } from './validation';
 
 export type RiskPlanning = {
   ownerUserId: string | null;
@@ -10,7 +11,7 @@ export type RiskPlanning = {
 export function parseRiskPlanning(value: unknown): RiskPlanning | null {
   if (!value || typeof value !== 'object') return null;
   const { ownerUserId, acceptanceExpiresOn, reviewDueOn } = value as Record<string, unknown>;
-  if (ownerUserId !== null && (typeof ownerUserId !== 'string' || !ownerUserId || ownerUserId.length > 200)) return null;
+  if (ownerUserId !== null && !isRecordId(ownerUserId)) return null;
   if (acceptanceExpiresOn !== null && !isDateKey(acceptanceExpiresOn)) return null;
   if (reviewDueOn !== null && !isDateKey(reviewDueOn)) return null;
   return { ownerUserId, acceptanceExpiresOn, reviewDueOn };

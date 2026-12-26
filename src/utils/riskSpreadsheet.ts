@@ -35,7 +35,7 @@ type PlannedRow = {
   expected: string;
 };
 type Outcome = { row: Extract<RiskImportPreviewRow, { issues: RiskImportIssue[] }> } | PlannedRow;
-export type RiskImportAssignee = { id: string; name: string | null; email: string };
+type RiskImportAssignee = { id: string; name: string | null; email: string };
 
 export function readRiskImportSheet(sheet: readonly (readonly unknown[])[]) {
   const [header, ...records] = sheet;

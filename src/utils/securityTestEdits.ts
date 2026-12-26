@@ -1,4 +1,5 @@
 import type { NodeData, SecurityTest } from '@/types';
+import { isRecordId } from './validation';
 
 const ciSources: ReadonlySet<unknown> = new Set(['sbom', 'sast', 'secrets', 'vulnscan', 'dast', 'tls', 'ports']);
 const testStatuses: ReadonlySet<unknown> = new Set(['passed', 'failed', 'untested']);
@@ -18,12 +19,12 @@ export function parseSecurityTests(value: unknown): SecurityTest[] | null {
   for (const entry of value) {
     if (typeof entry !== 'object' || entry === null) return null;
     const { id, title, targetComponent, precondition, testSteps, expectedResult, status, threatId, requirementId, source, ciSource } = entry;
-    if (!validText(id, 200) || !id || ids.has(id) || !validText(title, 1000) || !title.trim()) return null;
+    if (!isRecordId(id) || ids.has(id) || !validText(title, 1000) || !title.trim()) return null;
     if (!validText(targetComponent, 1000) || !validText(precondition, 10000) || !validText(expectedResult, 10000)) return null;
     if (!Array.isArray(testSteps) || testSteps.length > 250 || testSteps.some((step) => !validText(step, 10000))) return null;
     if (!testStatuses.has(status) || (source !== 'auto' && source !== 'manual')) return null;
-    if (threatId !== undefined && !validText(threatId, 200)) return null;
-    if (requirementId !== undefined && !validText(requirementId, 200)) return null;
+    if (threatId !== undefined && (!validText(threatId, 200) || threatId.includes('\0'))) return null;
+    if (requirementId !== undefined && (!validText(requirementId, 200) || requirementId.includes('\0'))) return null;
     if (ciSource !== undefined && !ciSources.has(ciSource)) return null;
     ids.add(id);
     parsed.push({ id, title, targetComponent, precondition, testSteps, expectedResult, status, threatId, requirementId, source, ciSource });

@@ -1,7 +1,7 @@
 import type { useVerificationT } from '@/i18n/verification';
 import type { VersionComparisonT } from '@/i18n/versionComparison';
 import type { Lang } from '@/store/languageStore';
-import { formatCsv } from './csv';
+import { filenameSlug, formatCsv } from './csv';
 import type { VersionComparison } from './projectVersionDiff';
 import {
   comparisonVersionLabel, filterVersionChanges, presentVersionField, type ComparisonVersion, type VersionComparisonFilters,
@@ -17,9 +17,9 @@ export type ComparisonReport = {
 };
 
 export function versionComparisonFilename(report: ComparisonReport, language: Lang, format: 'pdf' | 'csv') {
-  const project = report.projectName.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 72);
+  const project = filenameSlug(report.projectName, 'product');
   const label = language === 'de' ? 'versionsvergleich' : 'version-comparison';
-  return `${project || 'product'}-${label}-v${report.base.number}-v${report.target.number}-${report.comparedAt.toISOString().slice(0, 10)}.${format}`;
+  return `${project}-${label}-v${report.base.number}-v${report.target.number}-${report.comparedAt.toISOString().slice(0, 10)}.${format}`;
 }
 
 export function formatVersionComparisonCsv(

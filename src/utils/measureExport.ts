@@ -1,4 +1,5 @@
 import type { Lang } from '@/store/languageStore';
+import { filenameSlug } from './csv';
 import { measurePlanStatus, type MeasureWorkItem, type PersonalMeasure } from './measurePlanning';
 
 export type MeasureExportRow = Pick<PersonalMeasure, 'projectName' | 'versionNumber' | 'diagramName' | 'componentLabel' |
@@ -19,8 +20,8 @@ export function measureExportFilename(
   format: 'csv' | 'pdf' | 'zip' = 'csv',
 ) {
   if (!product) return `${language === 'de' ? 'meine-massnahmen' : 'my-measures'}-${day}.${format}`;
-  const slug = product.name.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 72);
+  const slug = filenameSlug(product.name, 'product');
   const label = language === 'de' ? 'massnahmen' : 'measures';
   const release = product.frozen ? (language === 'de' ? '-freigabe' : '-release') : '';
-  return `${slug || 'product'}-${label}${release}-v${product.versionNumber}-${day}.${format}`;
+  return `${slug}-${label}${release}-v${product.versionNumber}-${day}.${format}`;
 }

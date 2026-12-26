@@ -1,5 +1,5 @@
 import type { Lang } from '@/store/languageStore';
-import { formatCsv } from './csv';
+import { filenameSlug, formatCsv } from './csv';
 import type { AssessmentRow } from './riskAssessmentTable';
 
 type AssessmentCsvContext = { productName: string; diagramName: string; versionNumber: number | null };
@@ -26,7 +26,6 @@ export function formatAssessmentCsv(
 export function assessmentCsvFilename(
   { diagramName, versionNumber }: AssessmentCsvContext, table: string, day: string, extension: 'csv' | 'xlsx' = 'csv',
 ) {
-  const slug = (value: string) => value.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 72);
   const version = versionNumber === null ? '' : `v${versionNumber}`;
-  return [slug(diagramName) || 'diagram', slug(table) || 'assessment', version, day].filter(Boolean).join('-') + `.${extension}`;
+  return [filenameSlug(diagramName, 'diagram'), filenameSlug(table, 'assessment'), version, day].filter(Boolean).join('-') + `.${extension}`;
 }

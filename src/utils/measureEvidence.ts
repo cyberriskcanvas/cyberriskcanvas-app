@@ -1,7 +1,7 @@
 import type { Measure } from '@/types';
 
 export type MeasureEvidenceFile = { id: string; name: string; available: boolean; size: number | null };
-export type EvidenceRecord = { id: string; name: string; size: number; diagramId: string; measureId: string; removedAt: Date | null };
+type EvidenceRecord = { id: string; name: string; size: number; diagramId: string; measureId: string; removedAt: Date | null };
 
 export function measureEvidenceFiles(
   measure: Pick<Measure, 'id' | 'evidenceFiles'>,

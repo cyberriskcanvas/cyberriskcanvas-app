@@ -3,8 +3,9 @@ import type { Asset, DiagramNode, HardwareComponentType, Measure, NodeData, Secu
 import { parseSecurityTests } from './securityTestEdits';
 import { readComponentLifecycle } from './componentLifecycle';
 import type { LibraryRequirement } from './componentLibraryRequirements';
+import { isRecordId } from './validation';
 
-export type LibraryNodeType = 'hardware' | 'software';
+type LibraryNodeType = 'hardware' | 'software';
 export type LibraryComponentSnapshot = { nodeType: LibraryNodeType; data: Pick<NodeData, 'label' | 'componentType' | 'description' | 'version' |
   'assets' | 'threats' | 'measures' | 'securityTests' | 'componentLifecycle'>; requirements?: LibraryRequirement[] };
 export type ComponentLibraryEntrySummary = { id: string; name: string; nodeType: LibraryNodeType; latestVersion: number; versions: number[] };
@@ -19,7 +20,7 @@ export const libraryNameLimit = 120;
 export const librarySnapshotLimit = 500000;
 
 export function libraryRecordId(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && value.length <= 200 && !value.includes('\0');
+  return isRecordId(value);
 }
 
 export function libraryVersion(value: unknown): value is number {

@@ -66,6 +66,26 @@ export function inline(text: string): { text: Array<string | { text: string; bol
 export const topBand = (height: number) => (page: number): Content | null =>
   page === 1 ? { canvas: [{ type: 'rect', x: 0, y: 0, w: PAGE_WIDTH, h: height, color: BRAND }] } : null;
 
+export function subHeading(text: string, opts: { margin?: [number, number, number, number]; headlineLevel?: number } = {}): Content {
+  return {
+    text,
+    fontSize: 13,
+    bold: true,
+    color: BRAND,
+    margin: opts.margin ?? [0, 12, 0, 5],
+    ...(opts.headlineLevel !== undefined && { headlineLevel: opts.headlineLevel }),
+  };
+}
+
+export function pdfFooter(left: string, formatPage: (page: number, pages: number) => string): TDocumentDefinitions['footer'] {
+  return (page, pages) => ({
+    columns: [{ text: left }, { text: formatPage(page, pages), alignment: 'right' }],
+    margin: [MARGIN, 10, MARGIN, 0],
+    fontSize: 8,
+    color: '#52525b',
+  });
+}
+
 export function pdfDocument(content: Content, extra: Partial<TDocumentDefinitions> = {}): TDocumentDefinitions {
   return {
     pageSize: 'A4',

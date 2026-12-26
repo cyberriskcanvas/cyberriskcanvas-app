@@ -20,7 +20,7 @@ export class ActiveVersionChanged extends Error {
   }
 }
 
-export interface FreezeActiveVersionOptions {
+interface FreezeActiveVersionOptions {
   projectId: string;
   label: string;
   frozenByName: string;

@@ -162,7 +162,7 @@ export interface SecurityTest {
 }
 
 export type LibraryCollection = 'assets' | 'threats' | 'measures' | 'securityTests';
-export type LibraryDefinitionUpdate = {
+type LibraryDefinitionUpdate = {
   version: number;
   sourceId: string;
   fields: Record<string, number>;

@@ -1,5 +1,6 @@
 import type { ComponentLifecycle, NodeData } from '@/types';
 import { isDateKey } from './measurePlanning';
+import { parseHttpUrl } from './validation';
 
 export const lifecycleFields = ['manufacturer', 'supportEnd', 'endOfLife', 'lifecycleSource'] as const;
 export const manufacturerMaxLength = 160;
@@ -13,13 +14,7 @@ function cleanField(field: LifecycleField, value: unknown): string | undefined |
   if (!text) return undefined;
   if (field === 'supportEnd' || field === 'endOfLife') return isDateKey(text) && !text.startsWith('0000-') ? text : null;
   if (field === 'manufacturer') return text.length <= manufacturerMaxLength ? text : null;
-  if (text.length > lifecycleSourceMaxLength || !/^https?:\/\//i.test(text)) return null;
-  try {
-    const url = new URL(text);
-    return url.username || url.password || url.href.length > lifecycleSourceMaxLength ? null : url.href;
-  } catch {
-    return null;
-  }
+  return parseHttpUrl(text, lifecycleSourceMaxLength);
 }
 
 export function parseComponentLifecycle(value: unknown): ComponentLifecycle | null {

@@ -2,6 +2,7 @@ import type { DiagramNode, Measure, Risk, RiskLevel, Threat } from '@/types';
 import { clearRiskAcceptance, hasRiskAcceptance, parseRiskPlanning, readRiskPlanning, type RiskPlanning } from './riskPlanning';
 import { parseLinkedIds } from './measureVerification';
 import { parseRiskDecisionEvidence, readRiskDecisionEvidence, type RiskDecisionEvidence } from './riskDecisionEvidence';
+import { isRecordId } from './validation';
 
 export const riskRatings = [1, 2, 3, 4, 5] as const;
 export const riskAssessmentMethod = {
@@ -25,7 +26,7 @@ export type RiskTarget = { diagramId: string; componentId: string; riskId: strin
 export type RiskAssessmentTarget = Omit<RiskTarget, 'diagramId'> & { versionId: string };
 
 function isTargetId(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && value.length <= 200;
+  return isRecordId(value);
 }
 
 export function readRiskAssessmentTarget(componentId: unknown, riskId: unknown, versionId: unknown): RiskAssessmentTarget | null {

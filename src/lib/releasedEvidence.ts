@@ -1,5 +1,6 @@
 import { Prisma } from '@/generated/prisma/client';
 import type { DiagramNode } from '@/types';
+import { measureEvidenceFiles } from '@/utils/measureEvidence';
 import { collectRiskDecisionEvidence, readRiskDecisionEvidence } from '@/utils/riskDecisionEvidence';
 import type { ReleaseDiagrams } from './releaseDiagrams';
 
@@ -38,7 +39,7 @@ export async function readReleaseEvidence(
   if (!fileIds.length) return { snapshots: diagrams, riskDecisionEvidenceIds: [] };
   const records = await tx.measureEvidence.findMany({
     where: { projectId, diagram: { projectId }, id: { in: fileIds }, removedAt: null },
-    select: { id: true, name: true, diagramId: true, measureId: true },
+    select: { id: true, name: true, size: true, diagramId: true, measureId: true, removedAt: true },
   });
   const byId = new Map(records.map((record) => [record.id, record]));
   const snapshots = diagrams.map((diagram) => {
@@ -50,10 +51,9 @@ export async function readReleaseEvidence(
       if (!hasMeasureFiles && !hasDecisions) return node;
       const measures = hasMeasureFiles ? data.measures?.map((measure) => {
         if (!measure.evidenceFiles?.length) return measure;
-        const evidenceFiles = [...new Set(measure.evidenceFiles.map(({ id }) => id))].flatMap((id) => {
-          const record = byId.get(id);
-          return record?.diagramId === diagram.id && record.measureId === measure.id ? [{ id, name: record.name }] : [];
-        });
+        const evidenceFiles = measureEvidenceFiles(measure, diagram.id, byId, false)
+          .filter(({ available }) => available)
+          .map(({ id, name }) => ({ id, name }));
         return { ...measure, evidenceFiles };
       }) : data.measures;
       const risks = hasDecisions ? data.risks?.map((risk) => {

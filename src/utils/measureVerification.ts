@@ -1,6 +1,7 @@
 import { effectiveTestStatus, type CiLatest } from '@/lib/ciTestStatus';
 import type { DiagramNode, Measure, SecurityTest, SecurityTestStatus } from '@/types';
 import { preserveMeasurePlanning } from './measurePlanning';
+import { isRecordId } from './validation';
 
 export type VerificationStatus = 'not-applicable' | 'unlinked' | 'pending' | 'verified' | 'failed' | 'missing' | 'unknown';
 export type VerificationTest = Pick<SecurityTest, 'id' | 'title' | 'requirementId' | 'ciSource'> & {
@@ -43,7 +44,7 @@ export function getMeasureVerification(
 
 export function parseLinkedIds(value: unknown): string[] | null {
   if (!Array.isArray(value) || value.length > 1000) return null;
-  if (value.some((id) => typeof id !== 'string' || id.length === 0 || id.length > 200)) return null;
+  if (value.some((id) => !isRecordId(id))) return null;
   return [...new Set<string>(value)].sort();
 }
 

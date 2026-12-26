@@ -7,7 +7,7 @@ export const documentProductFields = {
   supportPeriodEnd: true, supportPeriodRationale: true, docData: true,
 } as const;
 
-export const documentOrganisationFields = { name: true, publisherName: true, contactDetails: true } as const;
+const documentOrganisationFields = { name: true, publisherName: true, contactDetails: true } as const;
 
 export function productDocuments(
   project: Prisma.ProjectGetPayload<{ select: typeof documentProductFields }>,
@@ -48,7 +48,7 @@ export async function captureReleaseDocumentation(tx: Prisma.TransactionClient, 
   return { schemaVersion: 1 as const, data, facts, description: project.description, originals };
 }
 
-export type ReleaseDocumentation = Awaited<ReturnType<typeof captureReleaseDocumentation>>;
+type ReleaseDocumentation = Awaited<ReturnType<typeof captureReleaseDocumentation>>;
 export function readReleaseDocumentation(snapshot: Prisma.JsonValue | undefined): ReleaseDocumentation | null {
   if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null;
   const doc = snapshot.craDossier;

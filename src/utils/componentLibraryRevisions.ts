@@ -1,6 +1,8 @@
 import type { LibraryCollection, LibraryReviewNotice, NodeData } from '@/types';
 import { libraryVersion, type LibraryComponentSnapshot } from './componentLibrary';
-import { additionsThrough, libraryCollections, type LibraryFieldChange } from './componentLibraryUpdates';
+import {
+  additionsThrough, formatLibraryValue, libraryCollections, libraryItemTitle, libraryTitleKey, type LibraryFieldChange,
+} from './componentLibraryUpdates';
 import { componentLifecycleRevision, lifecycleFields, lifecyclePatch, readComponentLifecycle, type LifecycleField } from './componentLifecycle';
 
 type Pin = NonNullable<NodeData['componentLibrary']>;
@@ -18,10 +20,7 @@ type LifecycleRevision = { key: string; collection: 'componentLifecycle'; id: Li
   fields: LibraryFieldChange[]; values: Partial<Record<LifecycleField, string | undefined>> };
 export type LibraryRevision = ItemRevision | LifecycleRevision;
 
-const titleOf = ({ name, title }: Item) => name ?? title ?? '';
-const normalized = (row: Item) => titleOf(row).normalize('NFKC').trim().toLowerCase();
 const sameValue = (left: unknown, right: unknown) => JSON.stringify(left ?? '') === JSON.stringify(right ?? '');
-const display = (value: unknown) => Array.isArray(value) ? value.map((item, index) => `${index + 1}. ${item}`).join('\n') : String(value ?? '');
 
 export function latestLibraryRevision(pin: Pin) {
   const revisions = [...Object.values(pin.lifecycleVersions ?? {}),
@@ -44,7 +43,7 @@ export function libraryRevisionVersions(pin: Pin) {
 function itemsByTitle(items: Item[]) {
   const result = new Map<string, Item | null>();
   for (const item of items) {
-    const title = normalized(item);
+    const title = libraryTitleKey(item);
     result.set(title, result.has(title) ? null : item);
   }
   return result;
@@ -69,14 +68,14 @@ export function planLibraryRevisions(data: NodeData, pin: Pin, snapshots: Map<nu
       const before = snapshots.get(base);
       if (!before) continue;
       const rows: Item[] = before.data[collection] ?? [];
-      const title = normalized(item);
+      const title = libraryTitleKey(item);
       if (!originalNames.has(base)) originalNames.set(base, itemsByTitle(rows));
       const previous = adopted?.sourceId ? rows.find(({ id }) => id === adopted.sourceId)
         : localNames.get(title) === item ? originalNames.get(base)?.get(title) : undefined;
       if (!previous) continue;
-      const replacement = targetIds.get(previous.id) ?? targetNames.get(normalized(previous));
+      const replacement = targetIds.get(previous.id) ?? targetNames.get(libraryTitleKey(previous));
       if (!replacement) continue;
-      const replacementName = normalized(replacement);
+      const replacementName = libraryTitleKey(replacement);
       if (replacementName !== title && localNames.has(replacementName)) continue;
       const original = previous as unknown as Record<string, unknown>;
       const next = replacement as unknown as Record<string, unknown>;
@@ -85,11 +84,11 @@ export function planLibraryRevisions(data: NodeData, pin: Pin, snapshots: Map<nu
       const values: Record<string, unknown> = {};
       for (const field of editableFields[collection]) {
         if (sameValue(original[field], next[field]) || sameValue(current[field], next[field]) || !sameValue(current[field], original[field])) continue;
-        fields.push({ field, before: display(current[field]), after: display(next[field]) });
+        fields.push({ field, before: formatLibraryValue(current[field]), after: formatLibraryValue(next[field]) });
         values[field] = next[field];
       }
       if (fields.length) revisions.push({ key: `${collection}:${item.id}`, collection, id: item.id,
-        sourceId: replacement.id, title: titleOf(item), fields, values });
+        sourceId: replacement.id, title: libraryItemTitle(item), fields, values });
     }
   }
   return revisions;

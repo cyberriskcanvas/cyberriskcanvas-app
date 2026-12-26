@@ -2,11 +2,12 @@ import { useState, useRef, useEffect, useTransition } from 'react';
 import { Plus, Trash2, AlertTriangle, Search, Pencil, X, Sparkles, Info, BookMarked, Bookmark, Library, ChevronDown, Globe } from 'lucide-react';
 import { useDiagramStore } from '@/store/diagramStore';
 import { useProjectStore } from '@/store/projectStore';
-import type { NodeData, Threat, Risk, RiskLevel } from '@/types';
+import type { NodeData, Threat, Risk } from '@/types';
 import { useT } from '@/hooks/useT';
 import { AISuggestCwe } from '@/features/ui';
 import { searchCwe, type CweEntry } from '@/data/cwe';
 import { cn } from '@/utils/cn';
+import { calcRiskLevel, STRIDE_RISK_DEFAULTS } from '@/utils/riskAssessment';
 import {
   getLibraryEntries,
   saveToLibrary,
@@ -43,26 +44,6 @@ const STRIDE_TOOLTIPS: Record<Threat['stride'], string> = {
 };
 
 const inputClass = 'w-full rounded border border-[#e5e1d8] bg-white px-2 py-1.5 text-sm text-[#1a1917] placeholder-[#c8c0b0] focus:border-[#1e293b] focus:outline-none';
-
-// ─── Risk auto-suggest ────────────────────────────────────────────────────────
-
-export const STRIDE_RISK_DEFAULTS: Record<Threat['stride'], { likelihood: 1|2|3|4|5; impact: 1|2|3|4|5 }> = {
-  S: { likelihood: 3, impact: 4 }, // Spoofing      → HIGH
-  T: { likelihood: 3, impact: 4 }, // Tampering     → HIGH
-  R: { likelihood: 2, impact: 3 }, // Repudiation   → MEDIUM
-  I: { likelihood: 3, impact: 3 }, // Info Disc.    → MEDIUM
-  D: { likelihood: 4, impact: 3 }, // DoS           → HIGH
-  E: { likelihood: 2, impact: 5 }, // EoP           → HIGH
-};
-
-function calcRiskLevel(likelihood: number, impact: number): RiskLevel {
-  const score = likelihood * impact;
-  if (score >= 20) return 'critical';
-  if (score >= 12) return 'high';
-  if (score >= 6) return 'medium';
-  if (score >= 2) return 'low';
-  return 'negligible';
-}
 
 interface Props {
   nodeId: string;

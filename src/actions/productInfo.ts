@@ -5,25 +5,27 @@ import { prisma } from '@/lib/db';
 import { assertProjectAccess, assertProjectWriteAccess } from '@/lib/access';
 import { sanitizeCraChecklist, sanitizeCraChecklistEntry, type CraChecklist } from '@/lib/craChecklist';
 import { mergeChecklist } from '@/lib/organisation';
-import { loadJourneyData } from '@/lib/journeyData';
+import { loadJourneyData, type JourneyLoaded } from '@/lib/journeyData';
 import { getOrg } from '@/lib/organisationStore';
 import { isCraClass } from '@/data/conformity';
 import { CRA_REQUIREMENTS } from '@/data/cra';
-import type { JourneyData } from '@/utils/deriveJourney';
 import { sanitizeDocData, type DocData } from '@/lib/docData';
 import { sanitizeOperatingProfile, type OperatingProfile } from '@/lib/protectionProfile';
 import type { ProductFacts } from '@/utils/docGenerators';
+import { documentProductFields, productDocuments, resolveDocumentReferences } from '@/lib/releaseDocumentation';
+import { normalizeProductFamily, PRODUCT_FAMILY_MAX_LENGTH } from '@/utils/productFamily';
 
 export interface ProductInfo {
   craClass: string | null;
   intendedPurpose: string | null;
+  productFamily: string | null;
   supportPeriodEnd: string | null;
   supportPeriodRationale: string | null;
   operatingProfile?: OperatingProfile | null;
 }
 
 /** Everything the CRA roadmap needs besides the diagram and the CI runs. */
-export async function getJourneyData(projectId: string): Promise<JourneyData & { sdl: { done: number }; projectName: string; orgChecklist: CraChecklist }> {
+export async function getJourneyData(projectId: string): Promise<JourneyLoaded> {
   const session = await requireSession();
   await assertProjectAccess(projectId, session.user.id);
   return loadJourneyData(projectId);
@@ -36,6 +38,12 @@ export async function saveProductInfo(projectId: string, patch: Partial<ProductI
   const data: Record<string, unknown> = {};
   if ('craClass' in patch) data.craClass = patch.craClass === null || isCraClass(patch.craClass) ? patch.craClass : undefined;
   if (typeof patch.intendedPurpose === 'string') data.intendedPurpose = patch.intendedPurpose.trim().slice(0, 4000) || null;
+  if ('productFamily' in patch) {
+    if (patch.productFamily !== null && typeof patch.productFamily !== 'string') throw new Error('Invalid product family');
+    const family = patch.productFamily === null ? null : normalizeProductFamily(patch.productFamily);
+    if (family && (family.length > PRODUCT_FAMILY_MAX_LENGTH || family.includes('\0'))) throw new Error('Invalid product family');
+    data.productFamily = family;
+  }
   if (typeof patch.supportPeriodRationale === 'string') data.supportPeriodRationale = patch.supportPeriodRationale.trim().slice(0, 4000) || null;
   if ('supportPeriodEnd' in patch) {
     const d = patch.supportPeriodEnd ? new Date(patch.supportPeriodEnd) : null;
@@ -79,30 +87,18 @@ export async function getDocContext(projectId: string): Promise<DocContext> {
   const session = await requireSession();
   await assertProjectAccess(projectId, session.user.id);
   const [project, org, version, documents] = await Promise.all([
-    prisma.project.findUnique({ where: { id: projectId }, select: { name: true, craClass: true, intendedPurpose: true, supportPeriodEnd: true, supportPeriodRationale: true, docData: true, operatingProfile: true } }),
+    prisma.project.findUnique({ where: { id: projectId }, select: { ...documentProductFields, operatingProfile: true } }),
     getOrg(),
     prisma.projectVersion.findFirst({ where: { projectId }, orderBy: { number: 'desc' }, select: { number: true, label: true } }),
-    prisma.projectDocument.findMany({ where: { projectId }, select: { id: true, name: true }, orderBy: { createdAt: 'desc' } }),
+    prisma.projectDocument.findMany({ where: { projectId, removedAt: null }, select: { id: true, name: true }, orderBy: { createdAt: 'desc' } }),
   ]);
   if (!project) throw new Error('Project not found');
-  const data = sanitizeDocData(project.docData);
-  const operatingProfile = sanitizeOperatingProfile(project.operatingProfile);
-  // sensible defaults so the forms start filled
-  const orgName = org.name || org.publisherName;
-  if (!data.manufacturer.name && orgName) data.manufacturer.name = orgName;
+  const context = productDocuments(project, org, version ? version.label || `Version ${version.number}` : null);
+  resolveDocumentReferences(context.data, documents);
   return {
-    data,
+    ...context,
     documents,
-    operatingProfile,
-    facts: {
-      productName: project.name,
-      version: version ? version.label || `Version ${version.number}` : null,
-      intendedPurpose: project.intendedPurpose,
-      supportPeriodEnd: project.supportPeriodEnd?.toISOString() ?? null,
-      supportPeriodRationale: project.supportPeriodRationale,
-      vulnerabilityContact: org.contactDetails?.trim() || null,
-      craClass: project.craClass,
-    },
+    operatingProfile: sanitizeOperatingProfile(project.operatingProfile),
   };
 }
 
@@ -114,13 +110,8 @@ export async function saveDocData(projectId: string, input: unknown): Promise<Do
   // attached documents must belong to this project; the name is taken from the database
   const ids = Object.values(data.annexVII).map((e) => e?.documentId).filter((x): x is string => !!x);
   if (ids.length > 0) {
-    const docs = await prisma.projectDocument.findMany({ where: { projectId, id: { in: ids } }, select: { id: true, name: true } });
-    const names = new Map(docs.map((d) => [d.id, d.name]));
-    for (const e of Object.values(data.annexVII)) {
-      if (!e?.documentId) continue;
-      if (names.has(e.documentId)) e.documentName = names.get(e.documentId);
-      else { delete e.documentId; delete e.documentName; }
-    }
+    const docs = await prisma.projectDocument.findMany({ where: { projectId, id: { in: ids }, removedAt: null }, select: { id: true, name: true } });
+    resolveDocumentReferences(data, docs);
   }
   await prisma.project.update({ where: { id: projectId }, data: { docData: data as object } });
   return data;

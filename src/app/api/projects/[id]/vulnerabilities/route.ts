@@ -59,6 +59,7 @@ export async function GET(req: NextRequest, ctx: RouteContext) {
       componentName: v.componentName,
       componentVersion: v.componentVersion,
       componentPurl: v.componentPurl,
+      componentKey: v.componentKey,
       status: v.status,
       suppressed: v.suppressed,
       exploited: v.kevAddedAt !== null,

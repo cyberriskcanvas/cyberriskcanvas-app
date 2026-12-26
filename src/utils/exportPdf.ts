@@ -6,8 +6,17 @@ import { renderOperatingProfileText, type OperatingProfile } from '@/lib/protect
 import { modelCheckTranslations } from '@/i18n/modelCheck';
 import type { Finding } from './modelCheck';
 import type { DiagramSummary } from './aggregateDiagram';
+import type { Measure } from '@/types';
 import { generateStatementOfApplicability } from '@/data/tr03183h';
 import { BRAND, MM, PAGE_WIDTH, WHITE, dataTable, downloadPdf, note, pdfDocument, section, type Cell } from './pdf';
+import { calcRiskLevel } from './riskAssessment';
+import { riskAcceptanceState } from './riskPlanning';
+import { riskTreatmentLinkLabel } from './riskTreatment';
+import { riskAssessmentEnglish } from '@/i18n/riskAssessment';
+import { verificationEnglish } from '@/i18n/verification';
+import { securityRequirementsEnglish } from '@/i18n/securityRequirements';
+import { requirementCode, risksByRequirement, type ProductSecurityRequirement } from './productSecurityRequirements';
+import { requirementVerificationIndex, requirementVerificationLinks, type RequirementVerificationData } from './requirementVerification';
 
 export interface PdfMethod {
   /** The project is also assessed against IEC 62443: scores, the IEC page and the SL column are part of the report. */
@@ -28,6 +37,10 @@ const RISK_COLOR: Record<string, string> = { critical: '#dc2626', high: '#f97316
 const pct = (v: number | null, empty = 'N/A') => (v !== null ? `${v}%` : empty);
 const count = (v: unknown) => String((v as unknown[] | undefined)?.length ?? 0);
 
+function evidenceSummary({ evidenceLink, evidenceFiles }: Pick<Measure, 'evidenceLink' | 'evidenceFiles'>): string {
+  return [evidenceLink?.trim(), ...(evidenceFiles ?? []).map((file) => file.name)].filter(Boolean).join('\n') || '-';
+}
+
 export async function exportPdf(
   diagramName: string,
   summary: DiagramSummary,
@@ -36,6 +49,8 @@ export async function exportPdf(
   modelCheck?: PdfModelCheck,
   annexVii?: AnnexViiRow[],
   operatingProfile?: OperatingProfile | null,
+  requirements: ProductSecurityRequirement[] = [],
+  requirementVerification: RequirementVerificationData = { tests: [], evidence: [] },
 ): Promise<void> {
   const iec = method?.iec62443 === true;
   const date = new Date().toLocaleDateString('en', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -111,18 +126,51 @@ export async function exportPdf(
       ? note('No risks defined.')
       : dataTable(
           ['Component', 'Linked Threat', 'Likelihood', 'Impact', 'Score', 'Level', 'Status'],
-          summary.risks.map((r): Cell[] => [
-            r.componentLabel, r.threatName ?? '-', String(r.likelihood), String(r.impact), String(r.likelihood * r.impact),
-            { text: r.level.toUpperCase(), color: RISK_COLOR[r.level.toLowerCase()], bold: RISK_COLOR[r.level.toLowerCase()] !== undefined },
-            r.acceptedByProfile
-              ? (r.acceptanceReason ? `Accepted (protection zone): ${r.acceptanceReason}` : 'Accepted (protection zone)')
-              : r.acceptedBy
-                ? (r.acceptanceReason ? `Accepted (${r.acceptedBy}): ${r.acceptanceReason}` : `Accepted (${r.acceptedBy})`)
-                : r.status,
-          ]),
+          summary.risks.map((r): Cell[] => {
+            const acceptance = riskAcceptanceState(r);
+            const source = r.acceptedByProfile ? 'protection zone' : r.acceptedBy;
+            const decision = acceptance === 'expired' ? `Acceptance expired (valid until ${r.acceptanceExpiresOn})` : `Accepted (${source})`;
+            const status = acceptance === 'none' ? r.status : [decision, r.acceptanceReason].filter(Boolean).join(' · ');
+            return [
+              r.componentLabel, r.threatName ?? '-', String(r.likelihood), String(r.impact), String(r.likelihood * r.impact),
+              { text: r.level.toUpperCase(), color: RISK_COLOR[r.level.toLowerCase()], bold: RISK_COLOR[r.level.toLowerCase()] !== undefined },
+              status,
+            ];
+          }),
           { fontSize: 7.5 },
         ),
   ];
+
+  const linkedRisksForReport = summary.risks.filter(({ treatment }) => treatment.assets.length || treatment.measures.length);
+  if (linkedRisksForReport.length > 0) {
+    risks.push(
+      { text: riskAssessmentEnglish.treatment.links, fontSize: 10, bold: true, margin: [0, 12, 0, 4] },
+      dataTable(
+        ['Component', 'Linked Threat', riskAssessmentEnglish.views.assets, riskAssessmentEnglish.views.measures],
+        linkedRisksForReport.map(({ id, componentLabel, threatName, treatment }) => [
+          componentLabel, threatName ?? id,
+          ...(['assets', 'measures'] as const).map((kind) =>
+            treatment[kind].map((link) => riskTreatmentLinkLabel(link, riskAssessmentEnglish.treatment.missingAsset)).join('\n') || '—'),
+        ]),
+        { fontSize: 7.5, allowRowBreaks: true },
+      ),
+    );
+  }
+
+  const assessedResidualRisks = summary.risks.flatMap((risk) => risk.residualRisk
+    ? [{ risk, assessment: risk.residualRisk }]
+    : []);
+  if (assessedResidualRisks.length) {
+    risks.push(...heading('Residual Risk'), dataTable(
+      ['Component', 'Linked Threat', 'Rating', 'Justification', 'Assessment'],
+      assessedResidualRisks.map(({ risk, assessment }) => [
+        risk.componentLabel, risk.threatName ?? '-',
+        `${calcRiskLevel(assessment.likelihood, assessment.impact).toUpperCase()} (L${assessment.likelihood} × I${assessment.impact})`,
+        assessment.rationale, `${assessment.assessedBy}\n${assessment.assessedAt.slice(0, 10)}`,
+      ]),
+      { fontSize: 7.5, widths: { 3: 150 } },
+    ));
+  }
 
   const iecSection: Content[] = iec ? [
     ...heading('IEC 62443 Compliance'),
@@ -144,13 +192,60 @@ export async function exportPdf(
         ),
   ];
 
+  const linkedRisks = risksByRequirement(summary.risks);
+  const verificationIndex = requirementVerificationIndex(requirementVerification);
+  const requirementLinks = requirements.flatMap((requirement) => {
+    const code = requirementCode(requirement.number);
+    const links = requirementVerificationLinks(requirement, verificationIndex);
+    return [
+      ...links.tests.map(({ label, status }) => [
+        code, securityRequirementsEnglish.linkedTests, label, status ? verificationEnglish.testStatuses[status] : '-',
+      ]),
+      ...links.evidence.map(({ label, status }) => [
+        code, securityRequirementsEnglish.linkedEvidence, label,
+        status === 'missing' ? securityRequirementsEnglish.missingLinkedEvidence : securityRequirementsEnglish.availableEvidence,
+      ]),
+    ];
+  });
+  const requirementRegister: Content[] = requirements.length ? [
+    ...heading('Product Security Requirements'),
+    dataTable(
+      ['ID', 'Requirement', 'Rationale and References', 'Acceptance Criteria', securityRequirementsEnglish.verificationMethod],
+      requirements.map((requirement) => [
+        requirementCode(requirement.number),
+        [
+          requirement.title,
+          `${securityRequirementsEnglish.owner} · ${requirement.owner || securityRequirementsEnglish.unassigned}`,
+          securityRequirementsEnglish.implementationStatuses[requirement.implementationStatus],
+          requirement.archived ? 'Archived' : 'Active',
+          ...(linkedRisks.has(requirement.id) ? [
+            securityRequirementsEnglish.diagramRisks,
+            ...(linkedRisks.get(requirement.id) ?? []).map((risk) => `${risk.componentLabel} · ${risk.threatName ?? risk.id}`),
+          ] : []),
+        ].join('\n'),
+        [requirement.rationale, requirement.references].filter(Boolean).join('\n') || '-',
+        requirement.acceptanceCriteria,
+        requirement.verificationMethod || '-',
+      ]),
+      { fontSize: 7.5, widths: { 0: 14, 1: 34, 3: 46 }, allowRowBreaks: true },
+    ),
+    ...(requirementLinks.length ? [
+      { text: securityRequirementsEnglish.verificationLinks, fontSize: 10, bold: true, margin: [0, 12, 0, 4] as [number, number, number, number] },
+      dataTable(
+        ['ID', securityRequirementsEnglish.linkType, securityRequirementsEnglish.linkedItem, securityRequirementsEnglish.linkStatus],
+        requirementLinks,
+        { fontSize: 7.5, widths: { 0: 14, 1: 33, 3: 42 }, allowRowBreaks: true },
+      ),
+    ] : []),
+  ] : [];
+
   const measures: Content[] = [
     ...heading('Security Measures'),
     summary.measures.length === 0
       ? note('No measures defined.')
       : dataTable(
           ['Component', 'Measure', 'Status', 'Owner', 'Due Date', 'Evidence / Accepted By'],
-          summary.measures.map((m) => [m.componentLabel, m.title, m.status, m.owner ?? '-', m.dueDate ?? '-', m.riskAccepted ? `Accepted by: ${m.acceptedBy ?? '-'}` : (m.evidenceLink ?? '-')]),
+          summary.measures.map((m) => [m.componentLabel, m.title, m.status, m.owner ?? '-', m.dueDate ?? '-', m.riskAccepted ? `Accepted by: ${m.acceptedBy ?? '-'}` : evidenceSummary(m)]),
           { fontSize: 7.5, widths: { 5: 50 } },
         ),
   ];
@@ -160,14 +255,24 @@ export async function exportPdf(
     summary.traceabilityRows.length === 0
       ? note('No measures defined.')
       : dataTable(
-          ['Component', 'Threat', 'Risk Level', 'Measure', 'Resolution', 'Evidence / Accepted By', 'Complete'],
+          ['Component', 'Threat', 'Risk Level', 'Measure', 'Evidence / Accepted By', 'Verification', 'Complete'],
           summary.traceabilityRows.map((r): Cell[] => [
-            r.componentLabel, r.threatName, r.riskLevel.toUpperCase(), r.measureTitle,
-            r.riskAccepted ? 'Risk Accepted' : 'Measure',
-            r.riskAccepted ? (r.acceptedBy ?? '-') : (r.evidenceLink ?? '-'),
+            r.componentLabel, r.threatName, r.riskLevel.toUpperCase(),
+            [r.measureTitle, ...r.requirements.map(({ requirement }) => requirement
+              ? `${requirementCode(requirement.number)}${requirement.archived ? ' (archived)' : ''}`
+              : 'Unknown requirement')].join('\n'),
+            r.riskAccepted ? `Risk accepted by ${r.acceptedBy ?? '-'}` : evidenceSummary(r),
+            [
+              verificationEnglish.statuses[r.verification.status],
+              ...r.verification.tests.map((test) => [
+                test.status === 'missing' ? verificationEnglish.deletedTest : test.title,
+                verificationEnglish.testStatuses[test.status],
+                test.requirementId, test.ciSource ? `CI ${test.ciSource.toUpperCase()}` : undefined,
+              ].filter(Boolean).join(' · ')),
+            ].join('\n'),
             { text: r.complete ? 'Yes' : 'No', color: r.complete ? '#22c55e' : '#ef4444', bold: true, alignment: 'center' },
           ]),
-          { fontSize: 7, widths: { 5: 40 } },
+          { fontSize: 7, widths: { 4: 75, 5: 110, 6: 33 } },
         ),
   ];
 
@@ -237,7 +342,7 @@ export async function exportPdf(
   }
 
   const definition = pdfDocument(
-    [...cover, ...envSection, ...components, ...threats, ...risks, ...iecSection, ...cra, ...measures, ...traceability, ...assets, ...soa, ...annex, ...archCheck],
+    [...cover, ...envSection, ...components, ...threats, ...risks, ...iecSection, ...cra, ...requirementRegister, ...measures, ...traceability, ...assets, ...soa, ...annex, ...archCheck],
     {
       pageMargins: [40, 56, 40, 40],
       defaultStyle: { font: 'Roboto', fontSize: 10, color: '#111827' },

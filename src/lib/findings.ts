@@ -61,7 +61,10 @@ export interface FindingFilter {
 
 type Row = Omit<Finding, 'id' | 'osvId'> & { vulnId: string };
 
-export async function loadFindings(f: FindingFilter = {}): Promise<Finding[]> {
+export async function loadFindings(
+  f: FindingFilter = {},
+  database: Pick<Prisma.TransactionClient, '$queryRaw'> = prisma,
+): Promise<Finding[]> {
   if (f.versionIds?.length === 0 || f.projectIds?.length === 0) return [];
   const inner: Prisma.Sql[] = [];
   if (f.versionIds) inner.push(Prisma.sql`"versionId" IN (${Prisma.join(f.versionIds)})`);
@@ -73,7 +76,7 @@ export async function loadFindings(f: FindingFilter = {}): Promise<Finding[]> {
   const outer = outerWhere.length ? Prisma.sql`WHERE ${Prisma.join(outerWhere, ' AND ')}` : Prisma.empty;
 
   // a component listed in several parts of one version counts once
-  const rows = await prisma.$queryRaw<Row[]>`
+  const rows = await database.$queryRaw<Row[]>`
     SELECT c."versionId", c."projectId", c."key" AS "componentKey", c."name" AS "componentName",
            c."version" AS "componentVersion", c."purl" AS "componentPurl",
            v."id" AS "vulnId", v."cveId", v."summary", v."severity", v."cvssScore", v."cvssVector", v."cwes", v."epss",

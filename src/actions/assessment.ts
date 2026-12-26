@@ -5,9 +5,10 @@ import { prisma } from '@/lib/db';
 import { audit } from '@/lib/audit';
 import { assertProjectWriteAccess, canAccessProject, isReviewerOrAdmin } from '@/lib/access';
 import { sanitizeCraChecklist, type CraChecklist } from '@/lib/craChecklist';
-import { mergeChecklist } from '@/lib/organisation';
-import { getOrg } from '@/lib/organisationStore';
 import { canApprove, isAssessedRequirement, isVerdict, type ApprovalCheck, type Verdict } from '@/lib/assessment';
+import { readReleaseCompliance } from '@/lib/releaseCompliance';
+import { readProductCompliance } from '@/lib/releaseComplianceStore';
+import type { OperatingProfile } from '@/lib/protectionProfile';
 
 export interface AssessmentSummary { id: string; status: string; assessorName: string; decidedAt: string | null }
 export interface VersionAssessment { versionId: string; number: number; label: string; assessment: AssessmentSummary | null }
@@ -17,6 +18,7 @@ export interface AssessmentItemDto { requirementId: string; verdict: Verdict; co
 export interface AssessmentDetail {
   id: string; projectId: string; versionNumber: number; versionLabel: string; status: string; assessorName: string;
   summary: string | null; decidedAt: string | null; checklist: CraChecklist; items: AssessmentItemDto[];
+  releaseBasis: { operatingProfile: OperatingProfile | null } | null;
   canAssess: boolean; canRespond: boolean; approval: ApprovalCheck;
 }
 
@@ -56,12 +58,17 @@ export async function startAssessment(projectId: string, versionId: string): Pro
   if (!assessor) throw new Error('Only members of a review team or administrators can start an assessment');
   await assertCanRead(projectId, userId, admin);
 
-  const version = await prisma.projectVersion.findFirst({ where: { id: versionId, projectId, status: 'frozen' }, select: { id: true } });
+  const version = await prisma.projectVersion.findFirst({
+    where: { id: versionId, projectId, status: 'frozen' }, select: { complianceSnapshot: true },
+  });
   if (!version) throw new Error('Only frozen versions can be assessed');
-  const [project, org] = await Promise.all([prisma.project.findUnique({ where: { id: projectId }, select: { craChecklist: true } }), getOrg()]);
+  const basis = readReleaseCompliance(version.complianceSnapshot) ?? await readProductCompliance(projectId);
 
   const a = await prisma.assessment.create({
-    data: { projectId, versionId, assessorId: userId, assessorName: session.user.name ?? session.user.email ?? 'Assessor', checklistSnapshot: mergeChecklist(org.craChecklist, project?.craChecklist) as object },
+    data: {
+      projectId, versionId, assessorId: userId, assessorName: session.user.name ?? session.user.email ?? 'Assessor',
+      checklistSnapshot: basis.checklist as object,
+    },
   });
   audit({ action: 'assessment.start', actorId: userId, actorEmail: session.user.email, targetType: 'assessment', targetId: a.id, details: { projectId, versionId } });
   return a.id;
@@ -70,7 +77,10 @@ export async function startAssessment(projectId: string, versionId: string): Pro
 export async function getAssessment(assessmentId: string): Promise<AssessmentDetail> {
   const session = await requireSession();
   const { assessor, admin } = await roleOf(session.user.id);
-  const a = await prisma.assessment.findUnique({ where: { id: assessmentId }, include: { items: true, version: { select: { number: true, label: true } } } });
+  const a = await prisma.assessment.findUnique({
+    where: { id: assessmentId },
+    include: { items: true, version: { select: { number: true, label: true, complianceSnapshot: true } } },
+  });
   if (!a) throw new Error('Assessment not found');
   await assertCanRead(a.projectId, session.user.id, admin);
 
@@ -80,9 +90,11 @@ export async function getAssessment(assessmentId: string): Promise<AssessmentDet
   const items: AssessmentItemDto[] = a.items.map((i) => ({
     requirementId: i.requirementId, verdict: i.verdict as Verdict, comment: i.comment, dueDate: i.dueDate?.toISOString() ?? null, response: i.response, resolved: i.resolved,
   }));
+  const snapshot = readReleaseCompliance(a.version.complianceSnapshot);
   return {
     id: a.id, projectId: a.projectId, versionNumber: a.version.number, versionLabel: a.version.label, status: a.status, assessorName: a.assessorName,
     summary: a.summary, decidedAt: a.decidedAt?.toISOString() ?? null, checklist: sanitizeCraChecklist(a.checklistSnapshot), items,
+    releaseBasis: snapshot ? { operatingProfile: snapshot.operatingProfile } : null,
     canAssess: assessor && a.status !== 'approved', canRespond: canRespond && a.status !== 'approved',
     approval: canApprove(items.map((i) => ({ requirementId: i.requirementId, verdict: i.verdict, resolved: i.resolved }))),
   };

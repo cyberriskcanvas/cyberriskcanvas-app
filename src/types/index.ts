@@ -1,4 +1,5 @@
 import type { Node, Edge, Viewport } from '@xyflow/react';
+import type { SLLevel } from '@/data/iec62443';
 
 // ─── Component Catalogue ─────────────────────────────────────────────────────
 
@@ -42,6 +43,16 @@ export interface Threat {
   draft?: boolean;
 }
 
+export interface ThreatSuggestionReview {
+  threat: Threat;
+  action: 'confirm' | 'reject' | 'restore' | 'assess';
+  revision: number;
+  reviewedBy: string;
+  reviewedAt: string;
+  rejection?: { reason: string; reviewedBy: string; reviewedAt: string };
+  riskId?: string;
+}
+
 export type RiskLevel = 'critical' | 'high' | 'medium' | 'low' | 'negligible';
 
 export interface BSIEnvironmentParameters {
@@ -59,10 +70,35 @@ export interface Risk {
   level: RiskLevel;
   mitigation?: string;
   status: 'open' | 'in-progress' | 'mitigated';
+  assessmentRevision?: number;
+  statusRevision?: number;
   bsiEnvironment?: BSIEnvironmentParameters;
+  targetRisk?: {
+    likelihood: Risk['likelihood'];
+    impact: Risk['impact'];
+    rationale: string;
+  };
+  targetRiskRevision?: number;
+  securityRequirementIds?: string[];
+  requirementLinksRevision?: number;
+  assetIds?: string[];
+  assetLinksRevision?: number;
+  ownerUserId?: string;
+  owner?: string;
+  acceptanceExpiresOn?: string;
+  reviewDueOn?: string;
+  planningRevision?: number;
+  residualRisk?: {
+    likelihood: Risk['likelihood'];
+    impact: Risk['impact'];
+    rationale: string;
+    assessedBy: string;
+    assessedAt: string;
+  };
   acceptanceReason?: string;
   acceptedBy?: string;
   acceptanceDate?: string;
+  decisionEvidence?: { residual: string[]; acceptance: string[]; revision: number };
   /** True when acceptance was applied automatically by the product/zone protection profile. */
   acceptedByProfile?: boolean;
 }
@@ -79,17 +115,28 @@ export interface CRAMapping {
   notes?: string;
 }
 
+export type MeasureDeputy = { userId: string; name: string; startsOn: string; endsOn: string };
+
 export interface Measure {
   id: string;
   title: string;
   description?: string;
   status: 'open' | 'in-progress' | 'mitigated' | 'risk-accepted';
   riskId?: string;
+  /** Component revision at the time the assessment table added the measure. */
+  riskCreationRevision?: number;
   cweId?: string;
   owner?: string;
+  ownerUserId?: string;
+  deputy?: MeasureDeputy;
+  /** Protects planning updates from canvas autosaves based on an older copy. */
+  planningRevision?: number;
   dueDate?: string;
   evidenceLink?: string;
   evidenceFiles?: { id: string; name: string }[];
+  /** Explicit links to security tests on the same component. */
+  securityTestIds?: string[];
+  securityRequirementIds?: string[];
   riskAccepted?: boolean;
   acceptanceReason?: string;
   acceptedBy?: string;
@@ -114,11 +161,26 @@ export interface SecurityTest {
   ciSource?: 'sbom' | 'sast' | 'secrets' | 'vulnscan' | 'dast' | 'tls' | 'ports';
 }
 
+export type LibraryCollection = 'assets' | 'threats' | 'measures' | 'securityTests';
+type LibraryDefinitionUpdate = {
+  version: number;
+  sourceId: string;
+  fields: Record<string, number>;
+};
+export type LibraryReviewNotice = { kind: 'risk' | 'measure' | 'test'; id: string; version: number; revision: number;
+  previousStatus?: SecurityTestStatus; reviewedAt?: string; reviewedBy?: string };
+
 // ─── Single flexible node data type ──────────────────────────────────────────
 // Using a single interface avoids discriminated-union issues with React Flow's
 // applyNodeChanges() which re-creates node objects generically.
 
 export type ComponentScope = 'placed_component' | 'rdps_backend' | 'external_3rd_party';
+export type ComponentLifecycle = {
+  manufacturer?: string;
+  supportEnd?: string;
+  endOfLife?: string;
+  lifecycleSource?: string;
+};
 
 export interface NodeData extends Record<string, unknown> {
   label: string;
@@ -152,13 +214,31 @@ export interface NodeData extends Record<string, unknown> {
   // Assessment fields
   assets?: Asset[];
   threats?: Threat[];
+  threatSuggestionReviews?: ThreatSuggestionReview[];
   risks?: Risk[];
   securityLevel?: 'SL-1' | 'SL-2' | 'SL-3' | 'SL-4';
   iec62443?: IEC62443Mapping[];
   cra?: CRAMapping[];
   measures?: Measure[];
+  riskMeasureRevision?: number;
   iecPart?: '4-2' | '3-3';
   securityTests?: SecurityTest[];
+  /** Exact package identities from the SBOM inventory, including version. */
+  sbomComponentKeys?: string[];
+  componentLifecycle?: ComponentLifecycle;
+  componentLifecycleRevision?: number;
+  componentLibrary?: {
+    entryId: string;
+    version: number;
+    name: string;
+    additionsThrough?: number;
+    addedIn?: Partial<Record<LibraryCollection, Record<string, number>>>;
+    updateRevision?: number;
+    updated?: Partial<Record<LibraryCollection, Record<string, LibraryDefinitionUpdate>>>;
+    lifecycleVersions?: Partial<Record<keyof ComponentLifecycle, number>>;
+    requirementTests?: Record<string, string>;
+    reviewNotices?: LibraryReviewNotice[];
+  };
   // Security facts for the architecture check (src/utils/modelCheck.ts); unset = not stated yet
   exposure?: 'internet' | 'local-network' | 'physical' | 'none';
   authentication?: 'none' | 'password' | 'mfa' | 'certificate';
@@ -189,11 +269,19 @@ export type SoftwareNode = Node<SoftwareNodeData, 'software'>;
 export type BoundaryNode = Node<BoundaryNodeData, 'boundary'>;
 export type NoteNode = Node<NoteNodeData, 'note'>;
 
+export type IecConduitControl = { requirementId: string } & (
+  { kind: 'test'; componentId: string; testId: string } |
+  { kind: 'excluded'; reason: string }
+);
+export type IecConduitDraft = { target: SLLevel | null; controls: IecConduitControl[] };
+export type IecConduitAssessment = IecConduitDraft & { basis: string; revision: number };
+
 export interface EdgeData {
   protocol?: string;
   port?: number;
   encrypted?: boolean;
   description?: string;
+  iecConduit?: IecConduitAssessment;
   [key: string]: unknown;
 }
 

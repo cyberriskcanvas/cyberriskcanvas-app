@@ -1,6 +1,11 @@
 import type { DiagramNode, NodeData, Asset, Threat, Risk, Measure, IEC62443Mapping, CRAMapping } from '@/types';
 import { getRequirementsForSL, calculateCompliance, type SLLevel, type IECPart } from '@/data/iec62443';
 import { CRA_REQUIREMENTS, calculateCRACompliance } from '@/data/cra';
+import type { CiLatest } from '@/lib/ciTestStatus';
+import { isComponentNode } from './diagramNodes';
+import { getMeasureVerification } from './measureVerification';
+import type { ProductSecurityRequirement } from './productSecurityRequirements';
+import { riskTreatmentIndex, riskTreatmentLinks, type RiskTreatmentLinks } from './riskTreatment';
 
 // ─── Flat record types enriched with component context ───────────────────────
 
@@ -9,6 +14,7 @@ export interface FlatThreat extends Threat { componentId: string; componentLabel
 export interface FlatRisk extends Risk {
   componentId: string; componentLabel: string; componentType: string;
   threatName?: string; threatStride?: Threat['stride'];
+  treatment: RiskTreatmentLinks;
 }
 export interface FlatMeasure extends Measure { componentId: string; componentLabel: string }
 export interface ComponentCompliance {
@@ -23,16 +29,20 @@ export interface ComponentCRACompliance {
 }
 
 export interface TraceabilityRow {
+  componentId: string;
   measureId: string;
   componentLabel: string;
   threatName: string;
   riskLevel: string;
   measureTitle: string;
   evidenceLink?: string;
+  evidenceFiles?: Measure['evidenceFiles'];
   riskAccepted: boolean;
   acceptanceReason?: string;
   acceptedBy?: string;
   complete: boolean;
+  verification: ReturnType<typeof getMeasureVerification>;
+  requirements: { id: string; requirement?: ProductSecurityRequirement }[];
 }
 
 export interface DiagramSummary {
@@ -50,7 +60,9 @@ export interface DiagramSummary {
   measureCounts: Record<string, number>;
 }
 
-export function aggregateDiagram(nodes: DiagramNode[]): DiagramSummary {
+export function aggregateDiagram(
+  nodes: DiagramNode[], ciLatest: CiLatest[] = [], requirements: ProductSecurityRequirement[] = [],
+): DiagramSummary {
   const assets: FlatAsset[] = [];
   const threats: FlatThreat[] = [];
   const risks: FlatRisk[] = [];
@@ -60,7 +72,7 @@ export function aggregateDiagram(nodes: DiagramNode[]): DiagramSummary {
   const components: DiagramSummary['components'] = [];
 
   for (const node of nodes) {
-    if (node.type === 'boundary') continue;
+    if (!isComponentNode(node)) continue;
     const data = node.data as NodeData;
     const label = String(data.label ?? node.id);
     const type = node.type ?? 'hardware';
@@ -74,9 +86,15 @@ export function aggregateDiagram(nodes: DiagramNode[]): DiagramSummary {
     for (const t of ((data.threats ?? []) as Threat[]).filter((x) => !x.draft)) {
       threats.push({ ...t, componentId: node.id, componentLabel: label, componentType: type });
     }
-    for (const r of (data.risks ?? []) as Risk[]) {
-      const threat = ((data.threats ?? []) as Threat[]).find((t) => t.id === r.threatId);
-      risks.push({ ...r, componentId: node.id, componentLabel: label, componentType: type, threatName: threat?.name, threatStride: threat?.stride });
+    if (data.risks?.length) {
+      const treatmentIndex = riskTreatmentIndex(data);
+      for (const r of data.risks) {
+        const threat = data.threats?.find((t) => t.id === r.threatId);
+        risks.push({
+          ...r, componentId: node.id, componentLabel: label, componentType: type, threatName: threat?.name, threatStride: threat?.stride,
+          treatment: riskTreatmentLinks(r, treatmentIndex),
+        });
+      }
     }
     for (const m of (data.measures ?? []) as Measure[]) {
       measures.push({ ...m, componentId: node.id, componentLabel: label });
@@ -119,23 +137,30 @@ export function aggregateDiagram(nodes: DiagramNode[]): DiagramSummary {
   const measureCounts = { open: 0, 'in-progress': 0, mitigated: 0, 'risk-accepted': 0 };
   for (const m of measures) measureCounts[m.status] = (measureCounts[m.status] ?? 0) + 1;
 
+  const componentsById = new Map(components.map((component) => [component.id, component.data]));
+  const requirementsById = new Map(requirements.map((requirement) => [requirement.id, requirement]));
   const traceabilityRows: TraceabilityRow[] = measures.map((m) => {
-    const linkedRisk = risks.find((r) => r.id === m.riskId);
-    const linkedThreat = linkedRisk ? threats.find((t) => t.id === linkedRisk.threatId) : undefined;
+    const data = componentsById.get(m.componentId);
+    const linkedRisk = data?.risks?.find((r) => r.id === m.riskId);
+    const linkedThreat = linkedRisk ? data?.threats?.find((t) => !t.draft && t.id === linkedRisk.threatId) : undefined;
     const complete = m.riskAccepted
       ? !!(m.acceptanceReason?.trim() && m.acceptedBy?.trim())
-      : !!(m.title.trim() && m.evidenceLink?.trim());
+      : !!(m.title.trim() && (m.evidenceLink?.trim() || m.evidenceFiles?.length));
     return {
+      componentId: m.componentId,
       measureId: m.id,
       componentLabel: m.componentLabel,
       threatName: linkedThreat?.name ?? '-',
       riskLevel: linkedRisk?.level ?? '-',
       measureTitle: m.title,
       evidenceLink: m.evidenceLink,
+      evidenceFiles: m.evidenceFiles,
       riskAccepted: m.riskAccepted ?? false,
       acceptanceReason: m.acceptanceReason,
       acceptedBy: m.acceptedBy,
       complete,
+      verification: getMeasureVerification(m, data?.securityTests ?? [], ciLatest),
+      requirements: [...new Set(m.securityRequirementIds)].map((id) => ({ id, requirement: requirementsById.get(id) })),
     };
   });
 

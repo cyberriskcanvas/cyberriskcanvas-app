@@ -5,11 +5,13 @@ import { ChevronDown, ChevronRight, Pencil, Trash2, Bookmark, BookMarked, Globe,
 import { useDiagramStore } from '@/store/diagramStore';
 import { useProjectStore } from '@/store/projectStore';
 import { usePanelsT } from '@/i18n/panels';
+import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { buildFlow, type FlowCard, type FlowStep } from '@/utils/riskFlow';
 import type { Measure, NodeData, Risk, Threat } from '@/types';
 import { saveToLibrary, saveToTeamLibrary } from '@/actions/threatLibrary';
 import { cn } from '@/utils/cn';
-import { ThreatsTab, STRIDE_COLORS, STRIDE_LABELS, STRIDE_RISK_DEFAULTS } from './ThreatsTab';
+import { ThreatsTab, STRIDE_COLORS, STRIDE_LABELS } from './ThreatsTab';
+import { STRIDE_RISK_DEFAULTS } from '@/utils/riskAssessment';
 import { RisksTab, LEVEL_COLORS } from './RisksTab';
 import { MeasuresTab } from './MeasuresTab';
 
@@ -36,19 +38,24 @@ interface Props {
  */
 export function RiskFlowTab({ nodeId, nodeType, data, readOnly = false }: Props) {
   const { t } = usePanelsT();
+  const { t: measureT } = useMeasurePlanningT();
   const f = t.flow;
   const { updateNodeData } = useDiagramStore();
+  const focusedMeasureId = useDiagramStore((s) => s.focusedMeasureId);
   const threats = (data.threats ?? []) as Threat[];
   const risks = (data.risks ?? []) as Risk[];
   const measures = (data.measures ?? []) as Measure[];
   const flow = useMemo(() => buildFlow(threats, risks, measures), [threats, risks, measures]);
-  const { orphanRisks } = flow;
+  const { ungroupedRisks } = flow;
   const looseMeasures = measures.filter((m) => !m.riskId || !risks.some((r) => r.id === m.riskId));
+  const focusedMeasure = measures.find((measure) => measure.id === focusedMeasureId);
+  const linkedThreatId = flow.cards.find((card) => card.measures.some((measure) => measure.id === focusedMeasureId))?.threat.id;
 
   // The cards that need a person come first and the first of them starts open. The order is fixed while
   // the tab is open, so the card being worked on does not jump when its step changes.
   const [order, setOrder] = useState<string[]>(() => flow.cards.map((c) => c.threat.id));
-  const [open, setOpenId] = useState<string | null>(() => flow.cards.find((c) => c.step !== 'done')?.threat.id ?? null);
+  const [open, setOpenId] = useState<string | null>(() => focusedMeasure
+    ? linkedThreatId ?? null : flow.cards.find((c) => c.step !== 'done')?.threat.id ?? null);
   const knownIds = useRef(order);
   const idKey = flow.cards.map((c) => c.threat.id).join('|');
   useEffect(() => {
@@ -58,6 +65,9 @@ export function RiskFlowTab({ nodeId, nodeType, data, readOnly = false }: Props)
     setOrder((o) => [...added, ...o.filter((id) => now.includes(id))]);
     if (added.length > 0) setOpenId(added[0]);
   }, [idKey]);
+  useEffect(() => {
+    if (linkedThreatId) setOpenId(linkedThreatId);
+  }, [linkedThreatId, focusedMeasureId]);
   const cards = order.map((id) => flow.cards.find((c) => c.threat.id === id)).filter((c): c is FlowCard => !!c);
   const [showAdd, setShowAdd] = useState(false);
   const drafts = threats.filter((th) => th.draft);
@@ -67,6 +77,7 @@ export function RiskFlowTab({ nodeId, nodeType, data, readOnly = false }: Props)
 
   return (
     <div className="flex flex-col gap-3 p-4">
+      {focusedMeasureId && !focusedMeasure && <p role="status" className="text-sm text-[#6b6460]">{measureT.linkedMissing}</p>}
       {drafts.length > 1 && !readOnly && (
         <button onClick={confirmAll} className="self-start rounded border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100">
           {f.confirmAll(drafts.length)}
@@ -81,14 +92,15 @@ export function RiskFlowTab({ nodeId, nodeType, data, readOnly = false }: Props)
           data={data}
           readOnly={readOnly}
           open={open === card.threat.id}
+          includesLinkedMeasure={linkedThreatId === card.threat.id}
           onToggle={() => setOpenId(open === card.threat.id ? null : card.threat.id)}
         />
       ))}
 
-      {orphanRisks.length > 0 && (
+      {ungroupedRisks.length > 0 && (
         <section className="space-y-2">
-          <p className="text-[10px] font-bold uppercase tracking-wide text-[#6b6460]">{f.orphanRisks}</p>
-          {orphanRisks.map((r) => (
+          <p className="text-[10px] font-bold uppercase tracking-wide text-[#6b6460]">{f.ungroupedRisks}</p>
+          {ungroupedRisks.map((r) => (
             <div key={r.id} className="space-y-2 rounded-lg border border-[#e5e1d8] bg-white p-3">
               <div className="flex items-center gap-2 text-xs">
                 <span className={cn('rounded border px-1.5 py-0.5 text-[10px] font-bold', LEVEL_COLORS[r.level])}>{r.level.toUpperCase()}</span>
@@ -126,7 +138,15 @@ export function RiskFlowTab({ nodeId, nodeType, data, readOnly = false }: Props)
   );
 }
 
-function ThreatCard({ card, nodeId, data, readOnly, open, onToggle }: { card: FlowCard; nodeId: string; data: NodeData; readOnly: boolean; open: boolean; onToggle: () => void }) {
+function ThreatCard({ card, nodeId, data, readOnly, open, includesLinkedMeasure, onToggle }: {
+  card: FlowCard;
+  nodeId: string;
+  data: NodeData;
+  readOnly: boolean;
+  open: boolean;
+  includesLinkedMeasure: boolean;
+  onToggle: () => void;
+}) {
   const { t } = usePanelsT();
   const f = t.flow;
   const { updateNodeData } = useDiagramStore();
@@ -162,7 +182,7 @@ function ThreatCard({ card, nodeId, data, readOnly, open, onToggle }: { card: Fl
 
   return (
     <div className={cn('rounded-lg border bg-white', open ? 'border-indigo-300' : 'border-[#e5e1d8]')}>
-      <button onClick={onToggle} className="flex w-full items-center gap-2 px-3 py-2.5 text-left">
+      <button onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-2 px-3 py-2.5 text-left">
         {open ? <ChevronDown size={14} className="shrink-0 text-[#6b6460]" /> : <ChevronRight size={14} className="shrink-0 text-[#6b6460]" />}
         <span className={cn('shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold', STRIDE_COLORS[threat.stride])}>{threat.stride}</span>
         <span className="min-w-0 flex-1 truncate text-sm font-medium text-[#1a1917]">{threat.name}</span>
@@ -217,21 +237,17 @@ function ThreatCard({ card, nodeId, data, readOnly, open, onToggle }: { card: Fl
                 <button onClick={remove} className="rounded border border-[#e5e1d8] px-3 py-1.5 text-xs text-[#6b6460] hover:border-red-300 hover:text-red-600">{f.delete}</button>
               </div>
             )
-          ) : (
-            <>
-              {!readOnly || risk ? (
-                <section>
-                  <p className="-mb-3 text-[10px] font-bold uppercase tracking-wide text-[#6b6460]">{f.rating}</p>
-                  <div className="-mx-4"><RisksTab nodeId={nodeId} data={data} threatId={threat.id} defaults={STRIDE_RISK_DEFAULTS[threat.stride]} /></div>
-                </section>
-              ) : null}
-              {risk && (
-                <section>
-                  <p className="-mb-3 text-[10px] font-bold uppercase tracking-wide text-[#6b6460]">{f.measures}</p>
-                  <div className="-mx-4"><MeasuresTab nodeId={nodeId} data={data} readOnly={readOnly} riskId={risk.id} /></div>
-                </section>
-              )}
-            </>
+          ) : (!readOnly || risk) && (
+            <section>
+              <p className="-mb-3 text-[10px] font-bold uppercase tracking-wide text-[#6b6460]">{f.rating}</p>
+              <div className="-mx-4"><RisksTab nodeId={nodeId} data={data} threatId={threat.id} defaults={STRIDE_RISK_DEFAULTS[threat.stride]} /></div>
+            </section>
+          )}
+          {risk && (!threat.draft || includesLinkedMeasure) && (
+            <section>
+              <p className="-mb-3 text-[10px] font-bold uppercase tracking-wide text-[#6b6460]">{f.measures}</p>
+              <div className="-mx-4"><MeasuresTab nodeId={nodeId} data={data} readOnly={readOnly} riskId={risk.id} /></div>
+            </section>
           )}
         </div>
       )}

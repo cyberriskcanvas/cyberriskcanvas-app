@@ -1,41 +1,34 @@
 'use server';
 
 import { requireSession } from '@/lib/auth';
-import { bufferDiagram, discardDiagramBuffer } from '@/lib/redis';
+import { bufferDiagram, discardDiagramBuffer, readBufferedDiagramPatches, withDiagramWriteLock } from '@/lib/redis';
 import { assertDiagramAccess, assertDiagramWriteAccess, assertProjectWriteAccess } from '@/lib/access';
 import { prisma } from '@/lib/db';
+import type { DiagramEdge, DiagramNode } from '@/types';
+import { preserveDiagramNodeEdits } from '@/utils/diagramNodes';
+import { preserveIecConduits } from '@/utils/iecConduits';
 
 export async function getDiagram(id: string) {
   const session = await requireSession();
   // Access is verified before diagram data is fetched - avoids reading
   // sensitive node/edge data prior to the authorization check.
   await assertDiagramAccess(id, session.user.id);
+  const pending = (await readBufferedDiagramPatches([id], { strict: false })).get(id);
   const diagram = await prisma.diagram.findUnique({
     where: { id, deletedAt: null },
     include: { project: { select: { name: true, teamId: true } } },
   });
   if (!diagram) throw new Error('Diagram not found');
-  return diagram;
+  return { ...diagram, ...pending };
 }
 
 export async function saveDiagram(
   id: string,
   data: { nodes?: unknown; edges?: unknown; viewport?: unknown; name?: string },
+  { canvasAutosave = false } = {},
 ) {
   const session = await requireSession();
   await assertDiagramWriteAccess(id, session.user.id);
-
-  const diagram = await prisma.diagram.findUnique({ where: { id, deletedAt: null }, select: { projectId: true } });
-  if (diagram) {
-    const activeVersion = await prisma.projectVersion.findFirst({
-      where: { projectId: diagram.projectId, status: 'active' },
-      orderBy: { number: 'desc' },
-      select: { status: true, label: true, number: true },
-    });
-    if (activeVersion?.status === 'frozen') {
-      throw new Error(`Version ${activeVersion.number}${activeVersion.label ? ` (${activeVersion.label})` : ''} is frozen. Create a new version to make changes.`);
-    }
-  }
 
   const patch: Record<string, unknown> = {};
   if (data.nodes !== undefined) patch.nodes = data.nodes;
@@ -43,7 +36,24 @@ export async function saveDiagram(
   if (data.viewport !== undefined) patch.viewport = data.viewport;
   if (data.name !== undefined) patch.name = data.name;
 
-  await bufferDiagram(id, patch, session.user.id);
+  if (canvasAutosave && (Array.isArray(data.nodes) || Array.isArray(data.edges))) {
+    await withDiagramWriteLock(id, async (tx) => {
+      const pending = (await readBufferedDiagramPatches([id])).get(id);
+      const saved = await tx.diagram.findUniqueOrThrow({ where: { id }, select: { nodes: true, edges: true } });
+      const current = pending?.nodes ?? saved.nodes;
+      if (Array.isArray(data.nodes) && Array.isArray(current)) {
+        patch.nodes = preserveDiagramNodeEdits(data.nodes as DiagramNode[], current as unknown as DiagramNode[]);
+      }
+      const currentEdges = pending?.edges ?? saved.edges;
+      if (Array.isArray(data.edges) && Array.isArray(currentEdges)) {
+        patch.edges = preserveIecConduits(data.edges as DiagramEdge[], currentEdges as DiagramEdge[], true);
+      }
+      await bufferDiagram(id, patch, session.user.id, tx, { strict: true });
+    });
+    return { id, nodes: patch.nodes };
+  } else {
+    await bufferDiagram(id, patch, session.user.id);
+  }
   return { id };
 }
 

@@ -1,10 +1,18 @@
 import { useModelCheckT } from '@/i18n/modelCheck';
 import { useProtectionProfileT } from '@/i18n/protectionProfile';
 import { useState } from 'react';
+import Link from 'next/link';
 import { useDiagramStore } from '@/store/diagramStore';
 import { useProjectStore } from '@/store/projectStore';
 import type { NodeData, HardwareComponentType, SoftwareComponentType, BoundaryType } from '@/types';
 import { useT } from '@/hooks/useT';
+import { useSbomArchitectureT } from '@/i18n/sbomArchitecture';
+import { formatSbomDeploymentKey, sbomComponentKeys } from '@/utils/sbomArchitecture';
+import { ComponentLifecycleEditor } from '../ComponentLifecycleEditor';
+import { ComponentLibraryRequirements } from '../ComponentLibraryRequirements';
+import { ComponentLibrarySbom } from '../ComponentLibrarySbom';
+import { libraryUsage } from '@/utils/componentLibraryUpdates';
+import type { ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 import {
   ASSUMPTION_IDS,
   PROTECTION_PRESET_IDS,
@@ -46,10 +54,14 @@ interface Props {
   nodeId: string;
   data: NodeData;
   nodeType: string;
+  editableVersionId: string | null;
+  requirements: ProductSecurityRequirement[];
+  onRequirementsChange: (requirements: ProductSecurityRequirement[]) => void;
 }
 
-export function OverviewTab({ nodeId, data, nodeType }: Props) {
+export function OverviewTab({ nodeId, data, nodeType, editableVersionId, requirements, onRequirementsChange }: Props) {
   const { updateNodeData } = useDiagramStore();
+  const diagramId = useDiagramStore((state) => state.diagramId);
   const iec62443 = useProjectStore((s) => s.iec62443);
   const operatingProfile = useProjectStore((s) => s.operatingProfile);
   const [label, setLabel] = useState(String(data.label ?? ''));
@@ -58,10 +70,13 @@ export function OverviewTab({ nodeId, data, nodeType }: Props) {
   const tr = useT();
   const ov = tr.overview;
   const mc = useModelCheckT();
+  const sbomT = useSbomArchitectureT();
   const { t: pt } = useProtectionProfileT();
 
   const save = (partial: Partial<NodeData>) => updateNodeData(nodeId, partial);
   const zoneProfile = sanitizeZoneOverride(data.zoneProfile);
+  const linkedPackages = sbomComponentKeys(data.sbomComponentKeys);
+  const pin = libraryUsage(data);
 
   return (
     <div className="space-y-4 p-4">
@@ -83,6 +98,20 @@ export function OverviewTab({ nodeId, data, nodeType }: Props) {
           className={inputClass}
         />
       </Field>
+
+      {linkedPackages.length > 0 && (
+        <section className="space-y-2 rounded-lg border border-[#e5e1d8] bg-[#faf9f7] p-3">
+          <h3 className="text-xs font-semibold">{sbomT.linkedPackages}</h3>
+          <ul className="space-y-1 break-all font-mono text-xs text-[#6b6460]">
+            {linkedPackages.map((key) => <li key={key}>{formatSbomDeploymentKey(key)}</li>)}
+          </ul>
+          {diagramId && <Link href={`/diagram/${encodeURIComponent(diagramId)}?tab=operations`}
+            className="text-xs font-medium text-indigo-700 hover:underline">{sbomT.edit}</Link>}
+        </section>
+      )}
+      {editableVersionId && pin && (nodeType === 'hardware' || nodeType === 'software') &&
+        <ComponentLibrarySbom key={`${pin.entryId}:${pin.version}:${editableVersionId}`} entryId={pin.entryId}
+          original={pin.version} versionId={editableVersionId} nodeId={nodeId} linkedKeys={linkedPackages} />}
 
       {nodeType !== 'boundary' && (
         <Field label={ov.componentType}>
@@ -238,6 +267,12 @@ export function OverviewTab({ nodeId, data, nodeType }: Props) {
 
       {nodeType !== 'boundary' && (
         <>
+          {(nodeType === 'hardware' || nodeType === 'software') &&
+            <ComponentLifecycleEditor data={data} nodeId={nodeId} versionId={editableVersionId} />}
+          {editableVersionId && data.componentLibrary?.requirementTests && (
+            <ComponentLibraryRequirements pin={data.componentLibrary} nodeId={nodeId} versionId={editableVersionId}
+              requirements={requirements} onChange={onRequirementsChange} />
+          )}
           {iec62443 && <Field label={ov.securityLevel}>
             <select
               value={String(data.securityLevel ?? '')}

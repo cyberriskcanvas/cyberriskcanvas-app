@@ -1,9 +1,15 @@
-import { useState, useRef, useTransition } from 'react';
+import { useEffect, useState, useRef, useTransition } from 'react';
+import NextLink from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Plus, Trash2, CheckSquare, Calendar, User, Pencil, X, Link, AlertTriangle, BookOpen, ChevronDown, Paperclip, Download, FileText } from 'lucide-react';
 import { useDiagramStore } from '@/store/diagramStore';
 import { useProjectStore } from '@/store/projectStore';
 import type { NodeData, Measure, Risk } from '@/types';
 import { useT } from '@/hooks/useT';
+import { useMeasurePlanningT } from '@/i18n/measurePlanning';
+import { measureEvidenceDownloadHref } from '@/utils/measureEvidence';
+import { measureWorklistHref } from '@/utils/measurePlanning';
+import { saveCanvasDiagram } from '@/services/saveCanvasDiagram';
 import { cn } from '@/utils/cn';
 import { MEASURE_TEMPLATES, CATEGORY_LABELS, IEC_CATEGORIES, type MeasureTemplate } from '@/data/measureTemplates';
 
@@ -54,14 +60,28 @@ interface Props {
 
 export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRiskId }: Props) {
   const scoped = scopedRiskId !== undefined;
-  const { updateNodeData } = useDiagramStore();
+  const updateNodeData = useDiagramStore((s) => s.updateNodeData);
   const diagramId = useDiagramStore((s) => s.diagramId);
+  const focusedMeasureId = useDiagramStore((s) => s.selectedNodeId === nodeId ? s.focusedMeasureId : null);
   const projectId = useProjectStore((s) => s.projectId);
   const allMeasures = (data.measures ?? []) as Measure[];
   const risks = (data.risks ?? []) as Risk[];
   const inScope = (m: Measure) => !scoped || (scopedRiskId === null ? !m.riskId || !risks.some((r) => r.id === m.riskId) : m.riskId === scopedRiskId);
   const measures = allMeasures.filter(inScope);
   const t = useT();
+  const { t: measureT } = useMeasurePlanningT();
+  const router = useRouter();
+  const linkedCard = useRef<HTMLDivElement>(null);
+  const linkedMeasure = measures.find((measure) => measure.id === focusedMeasureId)?.id;
+  const openingWorklist = useRef(false);
+  const [leavingFor, setLeavingFor] = useState<string | null>(null);
+  const [worklistError, setWorklistError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!linkedMeasure) return;
+    linkedCard.current?.focus({ preventScroll: true });
+    linkedCard.current?.scrollIntoView({ block: 'nearest' });
+  }, [linkedMeasure]);
 
   const STATUS_CONFIG: Record<Measure['status'], { label: string; color: string; dot: string }> = {
     open: { label: t.measures.statusOpen, ...STATUS_STYLE.open },
@@ -76,12 +96,15 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [riskId, setRiskId] = useState('');
-  const [owner, setOwner] = useState('');
-  const [dueDate, setDueDate] = useState('');
+  const [ownerInput, setOwner] = useState<string>();
+  const [dueDateInput, setDueDate] = useState<string>();
   const [evidenceLink, setEvidenceLink] = useState('');
   const [riskAccepted, setRiskAccepted] = useState(false);
   const [acceptanceReason, setAcceptanceReason] = useState('');
   const [acceptedBy, setAcceptedBy] = useState('');
+  const editingMeasure = measures.find((measure) => measure.id === editingId);
+  const owner = ownerInput ?? editingMeasure?.owner ?? '';
+  const dueDate = dueDateInput ?? editingMeasure?.dueDate ?? '';
 
   // Evidence upload state
   const [uploadingFor, setUploadingFor] = useState<string | null>(null);
@@ -91,15 +114,38 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
   const [, startTransition] = useTransition();
 
   // a scoped tab only sees its own measures: write them back next to the others
-  const save = (updated: Measure[]) => updateNodeData(nodeId, { measures: scoped ? [...allMeasures.filter((m) => !inScope(m)), ...updated] : updated });
+  const save = (updated: Measure[]) => updateNodeData(
+    nodeId, { measures: scoped ? [...allMeasures.filter((m) => !inScope(m)), ...updated] : updated }, { measureEdit: true },
+  );
+
+  function hasPendingMeasureEdit(id: string) {
+    const state = useDiagramStore.getState();
+    return state.diagramId === id && state.pendingMeasureEdit !== null;
+  }
+
+  async function saveAndOpenWorklist(id: string, measureId: string, href: string) {
+    if (openingWorklist.current) return;
+    openingWorklist.current = true;
+    setLeavingFor(measureId);
+    setWorklistError(null);
+    try {
+      while (hasPendingMeasureEdit(id)) await saveCanvasDiagram(id);
+      if (useDiagramStore.getState().diagramId === id) router.push(href);
+    } catch {
+      setWorklistError(measureId);
+    } finally {
+      openingWorklist.current = false;
+      setLeavingFor(null);
+    }
+  }
 
   const resetForm = () => {
     setEditingId(null);
     setTitle('');
     setDescription('');
     setRiskId('');
-    setOwner('');
-    setDueDate('');
+    setOwner(undefined);
+    setDueDate(undefined);
     setEvidenceLink('');
     setRiskAccepted(false);
     setAcceptanceReason('');
@@ -111,8 +157,8 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
     setTitle(m.title);
     setDescription(m.description ?? '');
     setRiskId(m.riskId ?? '');
-    setOwner(m.owner ?? '');
-    setDueDate(m.dueDate ?? '');
+    setOwner(undefined);
+    setDueDate(undefined);
     setEvidenceLink(m.evidenceLink ?? '');
     setRiskAccepted(m.riskAccepted ?? false);
     setAcceptanceReason(m.acceptanceReason ?? '');
@@ -140,10 +186,15 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
       ? { riskAccepted: true, acceptanceReason: acceptanceReason.trim(), acceptedBy: acceptedBy.trim(), evidenceLink: undefined }
       : { riskAccepted: false, acceptanceReason: undefined, acceptedBy: undefined, evidenceLink: evidenceLink.trim() || undefined };
 
-    const newStatus: Measure['status'] = riskAccepted ? 'risk-accepted' : (editingId ? measures.find((m) => m.id === editingId)?.status ?? 'open' : 'open');
+    const newStatus: Measure['status'] = riskAccepted ? 'risk-accepted'
+      : editingMeasure?.riskAccepted ? 'open' : editingMeasure?.status ?? 'open';
 
     if (editingId) {
-      save(measures.map((m) => m.id === editingId ? { ...m, ...base, ...acceptance, status: newStatus } : m));
+      save(measures.map((m) => m.id === editingId ? {
+        ...m, ...base, ...acceptance, status: newStatus,
+        ownerUserId: m.owner?.trim() === base.owner ? m.ownerUserId : undefined,
+        deputy: m.owner?.trim() === base.owner ? m.deputy : undefined,
+      } : m));
     } else {
       save([...measures, { id: crypto.randomUUID(), status: newStatus, ...base, ...acceptance }]);
     }
@@ -200,13 +251,17 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
   const deleteEvidenceFile = (measureId: string, fileId: string) => {
     if (!projectId) return;
     setDeletingFileId(fileId);
+    setUploadError(null);
     startTransition(async () => {
       try {
-        await fetch(`/api/projects/${projectId}/evidence/${fileId}`, { method: 'DELETE' });
+        const response = await fetch(`/api/projects/${projectId}/evidence/${fileId}`, { method: 'DELETE' });
+        if (!response.ok) throw new Error('Evidence removal failed');
         save(measures.map((m) => m.id === measureId
           ? { ...m, evidenceFiles: (m.evidenceFiles ?? []).filter((f) => f.id !== fileId) }
           : m,
         ));
+      } catch {
+        setUploadError(measureT.evidenceRemoveFailed);
       } finally {
         setDeletingFileId(null);
       }
@@ -272,8 +327,13 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
             const linkedRisk = risks.find((r) => r.id === m.riskId);
             const evidenceFiles = m.evidenceFiles ?? [];
             const isUploading = uploadingFor === m.id;
+            const linked = m.id === linkedMeasure;
+            const worklistHref = diagramId ? measureWorklistHref({ diagramId, componentId: nodeId, measureId: m.id }) : null;
             return (
-              <div key={m.id} className={cn('rounded-lg border bg-white p-3', editingId === m.id ? 'border-indigo-400' : 'border-[#e5e1d8]')}>
+              <div key={m.id} ref={linked ? linkedCard : undefined} tabIndex={linked ? -1 : undefined}
+                aria-current={linked ? true : undefined}
+                className={cn('rounded-lg border bg-white p-3', linked || editingId === m.id ? 'border-indigo-400' : 'border-[#e5e1d8]',
+                  linked && 'ring-2 ring-indigo-200')}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -311,7 +371,7 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
                     ) : null}
 
                     {/* Evidence files */}
-                    {evidenceFiles.length > 0 && (
+                    {projectId && evidenceFiles.length > 0 && (
                       <div className="mt-1.5 space-y-0.5">
                         {evidenceFiles.map((f) => (
                           <div key={f.id} className="flex items-center gap-1.5 rounded bg-[#f4f1ec] px-2 py-1">
@@ -325,7 +385,7 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
                               {f.name}
                             </a>
                             <a
-                              href={`/api/projects/${projectId}/evidence/${f.id}?download=1`}
+                              href={measureEvidenceDownloadHref(projectId, f.id)}
                               className="text-[#c8c0b0] hover:text-[#1e293b] shrink-0"
                               title="Download"
                             >
@@ -350,6 +410,17 @@ export function MeasuresTab({ nodeId, data, readOnly = false, riskId: scopedRisk
                       {m.owner && <span className="flex items-center gap-1"><User size={10} />{m.owner}</span>}
                       {m.dueDate && <span className="flex items-center gap-1"><Calendar size={10} />{m.dueDate}</span>}
                     </div>
+                    {diagramId && worklistHref && <NextLink href={worklistHref} prefetch={false}
+                      aria-busy={leavingFor === m.id}
+                      onNavigate={(event) => {
+                        if (!openingWorklist.current && !hasPendingMeasureEdit(diagramId)) return;
+                        event.preventDefault();
+                        void saveAndOpenWorklist(diagramId, m.id, worklistHref);
+                      }}
+                      className="mt-1 inline-block text-xs font-medium text-indigo-700 hover:underline">
+                      {leavingFor === m.id ? measureT.saving : measureT.openWorklist}
+                    </NextLink>}
+                    {worklistError === m.id && <p role="alert" className="mt-1 text-xs text-red-700">{measureT.worklistSaveFailed}</p>}
 
                     {!readOnly && (
                       <div className="mt-2 flex flex-wrap gap-1">

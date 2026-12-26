@@ -1,4 +1,5 @@
 import { usePanelsT } from '@/i18n/panels';
+import { useComponentLibraryT } from '@/i18n/componentLibrary';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Cpu, Radio, Settings, Router, Shield, Plug, Wifi, HardDrive,
@@ -240,9 +241,10 @@ const SIDEBAR_MIN = 160;
 const SIDEBAR_MAX = 400;
 const SIDEBAR_DEFAULT = 224; // w-56 = 14rem = 224px
 
-export function ComponentSidebar() {
+export function ComponentSidebar({ onOpenLibrary }: { onOpenLibrary?: () => void }) {
   const t = useT();
   const { t: pt } = usePanelsT();
+  const library = useComponentLibraryT();
   const isLocked = useProjectStore(selectIsLocked);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [showTopShadow, setShowTopShadow] = useState(false);
@@ -339,6 +341,13 @@ export function ComponentSidebar() {
         onScroll={updateShadows}
         className="flex-1 overflow-y-auto py-1 space-y-1 scrollbar-thin"
       >
+        {onOpenLibrary && !isLocked && (
+          <button type="button" aria-haspopup="dialog" onClick={onOpenLibrary}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-indigo-800 hover:bg-indigo-50">
+            <Library size={15} className="shrink-0" />
+            {library.title}
+          </button>
+        )}
         <Section title={t.sidebar.hardware} items={HARDWARE_COMPONENTS} nodeType="hardware" defaultOpen={true} />
         <Section title={t.sidebar.software} items={SOFTWARE_COMPONENTS} nodeType="software" defaultOpen={true} />
         <Section title={t.sidebar.boundaries} items={BOUNDARY_COMPONENTS} nodeType="boundary" defaultOpen={true} />

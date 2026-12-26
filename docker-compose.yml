@@ -54,6 +54,12 @@ services:
       # ── Redis ────────────────────────────────────────────────────────────────
       REDIS_URL: redis://redis:6379
 
+      # ── Jira Cloud measure links (optional)
+      JIRA_CLOUD_URL: ${JIRA_CLOUD_URL:-}
+      JIRA_EMAIL: ${JIRA_EMAIL:-}
+      JIRA_API_TOKEN: ${JIRA_API_TOKEN:-}
+      JIRA_PROJECT_MAP: ${JIRA_PROJECT_MAP:-}
+
       # ── Vulnerability monitoring (OSV re-scan of all SBOMs; Pro). 0 disables it.
       CVE_SCAN_INTERVAL_HOURS: ${CVE_SCAN_INTERVAL_HOURS:-24}
 

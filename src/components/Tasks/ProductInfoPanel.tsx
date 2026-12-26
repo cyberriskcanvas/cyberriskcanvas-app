@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ExternalLink, X } from 'lucide-react';
 import { saveProductInfo, type ProductInfo } from '@/actions/productInfo';
 import { setIec62443 } from '@/actions/projects';
@@ -11,6 +11,7 @@ import { useProtectionProfileT } from '@/i18n/protectionProfile';
 import { useLanguageStore } from '@/store/languageStore';
 import { ProtectionProfileEditor } from './ProtectionProfileEditor';
 import type { OperatingProfile } from '@/lib/protectionProfile';
+import { normalizeProductFamily, PRODUCT_FAMILY_MAX_LENGTH } from '@/utils/productFamily';
 
 interface Props {
   projectId: string;
@@ -27,6 +28,7 @@ export function ProductInfoPanel({ projectId, initial, onSaved, onClose }: Props
   const t = useJourneyT().product;
   const { t: pt } = useProtectionProfileT();
   const lang = useLanguageStore((s) => s.lang);
+  const familyId = useId();
   const [info, setInfo] = useState<ProductInfo>(initial);
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -104,6 +106,17 @@ export function ProductInfoPanel({ projectId, initial, onSaved, onClose }: Props
           <label className={label}>{t.intendedPurpose}</label>
           <textarea defaultValue={info.intendedPurpose ?? ''} onBlur={(e) => e.target.value !== (info.intendedPurpose ?? '') && save({ intendedPurpose: e.target.value })} rows={3} maxLength={4000} className={field} />
           <p className="text-xs text-[#9b9590]">{t.intendedPurposeHint}</p>
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor={familyId} className={label}>{t.productFamily}</label>
+          <input id={familyId} type="text" defaultValue={info.productFamily ?? ''} maxLength={PRODUCT_FAMILY_MAX_LENGTH}
+            aria-describedby={`${familyId}-hint`} className={field} onBlur={({ currentTarget }) => {
+              const productFamily = normalizeProductFamily(currentTarget.value);
+              currentTarget.value = productFamily ?? '';
+              if (productFamily !== info.productFamily) void save({ productFamily });
+            }} />
+          <p id={`${familyId}-hint`} className="text-xs text-[#9b9590]">{t.productFamilyHint}</p>
         </div>
 
         <div className="space-y-1.5">

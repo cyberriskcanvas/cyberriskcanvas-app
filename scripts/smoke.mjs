@@ -5,6 +5,7 @@
 //
 // DATABASE_URL is used once, to put a project in the database so the editor and the reports page can be opened.
 import pg from 'pg';
+import { createHash, randomBytes } from 'node:crypto';
 
 const base = (process.env.BASE_URL ?? 'http://localhost:3000').replace(/\/$/, '');
 const email = process.env.ADMIN_EMAIL ?? 'smoke@example.com';
@@ -68,6 +69,38 @@ if (diagramId) {
   const projectId = diagramId.slice(0, -1);
   const sbom = (await get(`/api/projects/${projectId}/vulnerabilities`)).status;
   check(sbom === 200, `GET /api/projects/…/vulnerabilities is 200 (${sbom})`);
+
+  const secondaryId = `${diagramId}-secondary`;
+  const unsafe = [{ id: 'api', type: 'software', position: { x: 0, y: 0 }, data: {
+    label: 'API', version: '1.0', exposure: 'internet', authentication: 'none',
+  } }];
+  const safe = unsafe.map((node) => ({ ...node, data: { ...node.data, authentication: 'mfa' } }));
+  const tokenSecret = `crci_${randomBytes(32).toString('hex')}`;
+  const keyHash = createHash('sha256').update(tokenSecret).digest('hex');
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  try {
+    await client.query('INSERT INTO diagrams (id, "projectId", name, nodes, "updatedAt") VALUES ($1, $2, $3, $4, now() - interval \'1 hour\')',
+      [secondaryId, projectId, 'Secondary diagram', JSON.stringify(unsafe)]);
+    await client.query('INSERT INTO ci_tokens (id, "projectId", name, "keyHash", prefix) VALUES ($1, $2, $3, $4, $5)',
+      [`${projectId}ci`, projectId, 'Smoke pipeline', keyHash, tokenSecret.slice(5, 13)]);
+    const ci = (path, method = 'GET') => fetch(`${base}/api/ci/${path}`, { method, headers: { authorization: `Bearer ${tokenSecret}` } });
+    const blocked = await ci('release?label=smoke&require=model', 'POST');
+    check(blocked.status === 422 && (await blocked.json()).reasons.some((reason) => reason.code === 'model_findings'),
+      `release checks the older secondary diagram (${blocked.status})`);
+    await client.query('UPDATE diagrams SET nodes = $1 WHERE id = $2', [JSON.stringify(safe), secondaryId]);
+    const released = await ci('release?label=smoke&require=model', 'POST');
+    check(released.status === 200 && (await released.json()).version === 1, `release freezes version 1 (${released.status})`);
+    const retry = await ci('release?label=smoke&require=model', 'POST');
+    check(retry.status === 200 && (await retry.json()).alreadyReleased === true, `release retry keeps version 1 (${retry.status})`);
+    await client.query('UPDATE diagrams SET nodes = $1 WHERE id = $2', [JSON.stringify(unsafe), secondaryId]);
+    const historical = await ci('gate?version=1&require=model');
+    check(historical.status === 200, `historical gate checks frozen diagrams (${historical.status})`);
+    const active = await ci('gate?version=2&require=model');
+    check(active.status === 422, `active gate checks the edited diagrams (${active.status})`);
+  } finally {
+    await client.end();
+  }
 }
 
 console.warn(failed === 0 ? '\nsmoke test: all checks passed' : `\nsmoke test: ${failed} check(s) failed`);

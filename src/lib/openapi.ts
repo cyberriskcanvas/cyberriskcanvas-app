@@ -173,6 +173,7 @@ const SPEC = {
           componentName:    { type: 'string' },
           componentVersion: { type: 'string', nullable: true },
           componentPurl:    { type: 'string', nullable: true },
+          componentKey:     { type: 'string', description: 'Exact package identity used by the SBOM inventory.' },
           status: {
             type: 'string',
             enum: ['open', 'in_triage', 'affected', 'not_affected', 'fixed'],
@@ -395,6 +396,23 @@ const SPEC = {
           '422': { description: 'Gate fails.', content: { 'application/json': { example: { pass: false, reasons: [{ code: 'open_vulnerabilities', message: '2 untriaged high+ vulnerabilities (e.g. CVE-2024-1 in openssl)' }], projectId: 'clp1', version: 2 } } } },
           '401': { '$ref': '#/components/responses/Unauthorized' },
           '403': { '$ref': '#/components/responses/Forbidden' },
+        },
+      },
+    },
+
+    '/api/ci/release': {
+      get: {
+        tags: ['CI/CD'],
+        summary: 'Read the archived gate decision for a CI release',
+        operationId: 'readCiReleaseDecision',
+        security: [{ ciToken: [] }],
+        description: 'Returns the decision that froze this version, including the effective threshold, required sources, selected CI runs, and evaluated check counts.',
+        parameters: [{ name: 'version', in: 'query', required: true, schema: { type: 'integer', minimum: 0, maximum: 2147483647 } }],
+        responses: {
+          '200': { description: 'Recorded decision for a frozen release of the token’s product.' },
+          '400': { description: 'Invalid or missing version number.' },
+          '401': { '$ref': '#/components/responses/Unauthorized' },
+          '404': { description: 'The version has no recorded release gate decision.' },
         },
       },
     },

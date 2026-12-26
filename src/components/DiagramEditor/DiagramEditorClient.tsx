@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { DiagramCanvas } from '@/components/Canvas/DiagramCanvas';
 import { ComponentSidebar } from '@/components/Sidebar/ComponentSidebar';
@@ -15,7 +15,9 @@ import { AIAnalysisModal, Art14Banner, AttackPathPanel, CsafWizardView, Operatio
 import { ProjectNotesPanel } from '@/components/Canvas/ProjectNotesPanel';
 import { JourneyView } from '@/components/Tasks/JourneyView';
 import { useJourneyT } from '@/i18n/journey';
+import { useRiskAssessmentT } from '@/i18n/riskAssessment';
 import { NextStepBar } from './NextStepBar';
+import { RiskAssessmentView } from './RiskAssessmentView';
 import { useJourneyStore } from '@/store/journeyStore';
 import { BaselineBanner } from '@/components/Baseline/BaselineBanner';
 import { FreezeModal } from '@/components/Baseline/FreezeModal';
@@ -24,7 +26,9 @@ import { useProjectStore } from '@/store/projectStore';
 import type { DiagramNode, DiagramEdge } from '@/types';
 import type { AttackPath } from '@/utils/attackPaths';
 import type { OperatingProfile } from '@/lib/protectionProfile';
-import { PenLine, ShieldAlert, FileCheck2, FileText, ListChecks } from 'lucide-react';
+import type { RiskAssessmentTarget } from '@/utils/riskAssessment';
+import type { ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
+import { PenLine, ShieldAlert, FileCheck2, FileText, ListChecks, Table2 } from 'lucide-react';
 
 import { useT } from '@/hooks/useT';
 import { OnboardingTour, resetOnboardingTour } from '@/components/Onboarding/OnboardingTour';
@@ -42,6 +46,7 @@ interface Props {
   diagram: {
     id: string;
     name: string;
+    diagramName: string;
     projectId: string;
     nodes: unknown[];
     edges: unknown[];
@@ -60,16 +65,30 @@ interface Props {
   activeVersion: VersionState | null;
   iec62443: boolean;
   operatingProfile: OperatingProfile | null;
+  canEdit: boolean;
+  initialRequirements: ProductSecurityRequirement[];
+  initialComponentId: string | null;
+  initialConnectionId: string | null;
+  initialComponentTab: 'overview' | 'measures' | 'iec62443';
+  initialMeasureId: string | null;
+  initialProjectTab: 'assessment' | 'operations' | null;
+  initialAssessmentView: 'requirements' | 'risks';
+  riskAssessmentTarget: RiskAssessmentTarget | null;
 }
 
-type ProjectTab = 'tasks' | 'design' | 'operations' | 'documents' | 'csaf';
+type ProjectTab = 'tasks' | 'design' | 'assessment' | 'operations' | 'documents' | 'csaf';
 
-export default function DiagramEditorClient({ diagram, user, activeVersion, iec62443, operatingProfile }: Props) {
+export default function DiagramEditorClient({
+  diagram, user, activeVersion, iec62443, operatingProfile, canEdit, initialRequirements,
+  initialComponentId, initialConnectionId, initialComponentTab, initialMeasureId, initialProjectTab, initialAssessmentView, riskAssessmentTarget,
+}: Props) {
   const t = useT();
   const journeyT = useJourneyT();
-  // A project always opens on the roadmap
-  const [activeTab, setActiveTab] = useState<ProjectTab>('tasks');
+  const riskAssessmentT = useRiskAssessmentT();
+  const [activeTab, setActiveTab] = useState<ProjectTab>(initialComponentId || initialConnectionId ? 'design' : initialProjectTab ?? 'tasks');
+  const [skipAutoTour, setSkipAutoTour] = useState(!!(initialComponentId || initialConnectionId));
   const [showTemplates, setShowTemplates] = useState(false);
+  const [showComponentLibrary, setShowComponentLibrary] = useState(false);
   const [showAI, setShowAI] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
   const [showAttackPaths, setShowAttackPaths] = useState(false);
@@ -79,24 +98,49 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
   const [highlightedPath, setHighlightedPath] = useState<AttackPath | null>(null);
   // Track current versionId for operations/CSAF tabs - updates after a successful freeze
   const [currentVersionId, setCurrentVersionId] = useState<string | null>(activeVersion?.id ?? null);
+  const [requirements, setRequirements] = useState(initialRequirements);
+  const mergeRequirements = useCallback((incoming: ProductSecurityRequirement[]) => {
+    setRequirements((current) => {
+      const byId = new Map(current.map((requirement) => [requirement.id, requirement]));
+      for (const requirement of incoming) {
+        if ((byId.get(requirement.id)?.revision ?? 0) < requirement.revision) byId.set(requirement.id, requirement);
+      }
+      return [...byId.values()].sort((a, b) => a.number - b.number);
+    });
+  }, []);
+  const editableVersionId = canEdit && activeVersion?.status !== 'frozen' ? currentVersionId : null;
 
-  const { setNodes, setEdges, setViewport, setDiagramId } = useDiagramStore();
   const { setProject, setVersionFrozen } = useProjectStore();
   // Roadmap data for the roadmap tab and the next-step bar, refreshed on every tab change
   const loadJourney = useJourneyStore((s) => s.load);
   useEffect(() => { loadJourney(diagram.projectId); }, [loadJourney, diagram.projectId, activeTab]);
   const [csafStep, setCsafStep] = useState<'gate' | 'reporting'>('gate');
   const openTab = (tab: ProjectTab, step?: 'reporting') => {
+    setSkipAutoTour(false);
     if (tab === 'csaf') setCsafStep(step ?? 'gate');
     setActiveTab(tab);
   };
 
   useEffect(() => {
-    setDiagramId(diagram.id);
-    setNodes((diagram.nodes as DiagramNode[]) ?? []);
-    setEdges((diagram.edges as DiagramEdge[]) ?? []);
-    setViewport(diagram.viewport);
+    const store = useDiagramStore.getState();
+    store.setDiagramId(diagram.id);
+    store.setNodes((diagram.nodes as DiagramNode[]) ?? []);
+    store.setEdges((diagram.edges as DiagramEdge[]) ?? []);
+    store.setViewport(diagram.viewport);
   }, [diagram.id]);
+
+  useEffect(() => {
+    if (initialComponentId || initialConnectionId) {
+      const store = useDiagramStore.getState();
+      if (initialComponentId) store.openNodeTab(initialComponentId, initialComponentTab, initialMeasureId);
+      else store.selectEdge(initialConnectionId);
+      setSkipAutoTour(true);
+      setActiveTab('design');
+    } else {
+      useDiagramStore.setState({ focusedMeasureId: null });
+      if (initialProjectTab) setActiveTab(initialProjectTab);
+    }
+  }, [diagram.id, initialComponentId, initialConnectionId, initialComponentTab, initialMeasureId, initialProjectTab, initialAssessmentView]);
 
   // The IEC option and operating profile only come from the server when a project is opened:
   // a freeze or a new version must not undo a change made in the product data
@@ -107,6 +151,7 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
   useEffect(() => {
     setProject({ projectId: diagram.projectId, activeVersion: activeVersion ?? null });
     setCurrentVersionId(activeVersion?.id ?? null);
+    setRequirements(initialRequirements);
   }, [diagram.projectId, activeVersion?.id]);
 
   const handleCloseAttackPaths = () => {
@@ -137,7 +182,7 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
         />
 
         {/* ── Project-level tab bar ─────────────────────────────────────────── */}
-        <div className="flex shrink-0 items-center gap-1 border-b border-[#e5e1d8] bg-white px-4">
+        <div className="flex shrink-0 items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-[#e5e1d8] bg-white px-4">
           <button
             onClick={() => setActiveTab('tasks')}
             className={[
@@ -151,7 +196,7 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
             {journeyT.tab}
           </button>
           <button
-            onClick={() => setActiveTab('design')}
+            onClick={() => openTab('design')}
             className={[
               'flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors',
               activeTab === 'design'
@@ -161,6 +206,20 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
           >
             <PenLine className="h-3.5 w-3.5" />
             {journeyT.tabs.design}
+          </button>
+          <button
+            type="button"
+            onClick={() => openTab('assessment')}
+            aria-pressed={activeTab === 'assessment'}
+            className={[
+              'flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors',
+              activeTab === 'assessment'
+                ? 'border-[#1a1714] text-[#1a1714]'
+                : 'border-transparent text-[#9b9590] hover:text-[#3d3a36]',
+            ].join(' ')}
+          >
+            <Table2 className="h-3.5 w-3.5" />
+            {riskAssessmentT.title}
           </button>
           <button
             onClick={() => openTab('operations')}
@@ -205,18 +264,43 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
 
         {activeTab === 'design' && <BaselineBanner />}
 
+        {activeTab === 'assessment' && (
+          <RiskAssessmentView
+            key={JSON.stringify([diagram.id, currentVersionId, initialAssessmentView, riskAssessmentTarget])}
+            diagramId={diagram.id}
+            projectId={diagram.projectId}
+            userId={user.id}
+            productName={diagram.name}
+            diagramName={diagram.diagramName}
+            currentVersionId={currentVersionId}
+            editableVersionId={editableVersionId}
+            target={riskAssessmentTarget}
+            requirements={requirements}
+            onRequirementsChange={mergeRequirements}
+            initialView={initialAssessmentView}
+            onOpenComponent={(componentId, tab) => {
+              useDiagramStore.getState().openNodeTab(componentId, tab);
+              setSkipAutoTour(true);
+              setActiveTab('design');
+            }}
+          />
+        )}
+
         {/* ── Design & TARA tab content ─────────────────────────────────────── */}
         {activeTab === 'design' && (
           <div className="flex flex-1 overflow-hidden">
-            <ComponentSidebar />
+            <ComponentSidebar onOpenLibrary={editableVersionId ? () => setShowComponentLibrary(true) : undefined} />
             <main data-tour="canvas" className="relative flex-1 overflow-hidden bg-[#eeeae4]">
               <ZoomChip />
               <DiagramCanvas
                 diagramId={diagram.id}
                 userId={user.id}
-                userName={user.name}
-                userColor={user.color}
                 highlightedPath={highlightedPath}
+                library={showComponentLibrary && editableVersionId ? {
+                  projectId: diagram.projectId,
+                  versionId: editableVersionId,
+                  onClose: () => setShowComponentLibrary(false),
+                } : undefined}
               />
             </main>
             {/* Tour anchor divs – always in DOM so joyride can find targets for detail-panel steps */}
@@ -225,7 +309,7 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
               <div data-tour="risk-matrix" className="absolute right-full top-[48%] w-1 h-1 pointer-events-none" />
               <div data-tour="measures-tracker" className="absolute right-full top-[65%] w-1 h-1 pointer-events-none" />
             </div>
-            <DetailPanel />
+            <DetailPanel editableVersionId={editableVersionId} requirements={requirements} onRequirementsChange={mergeRequirements} />
             {showVersions && (
               <VersionPanel
                 diagramId={diagram.id}
@@ -259,8 +343,8 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
               productName={diagram.name}
               onNavigate={openTab}
               userId={user.id}
-              onStartTour={() => { resetOnboardingTour(user.id); setActiveTab('design'); }}
-              onOpenModelCheck={() => { setShowAttackPaths(false); setShowModelCheck(true); setActiveTab('design'); }}
+              onStartTour={() => { resetOnboardingTour(user.id); openTab('design'); }}
+              onOpenModelCheck={() => { setShowAttackPaths(false); setShowModelCheck(true); openTab('design'); }}
             />
           </div>
         )}
@@ -268,7 +352,7 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
         {/* ── Operations & Vulnerabilities tab content ──────────────────────── */}
         {activeTab === 'operations' && currentVersionId && (
           <div className="flex flex-1 overflow-hidden">
-            <OperationsView projectId={diagram.projectId} versionId={currentVersionId} />
+            <OperationsView projectId={diagram.projectId} versionId={currentVersionId} canEdit={canEdit} />
           </div>
         )}
 
@@ -323,17 +407,18 @@ export default function DiagramEditorClient({ diagram, user, activeVersion, iec6
           onClose={() => setShowNotes(false)}
         />
       )}
-      <OnboardingTour userId={user.id} active={activeTab === 'design'} />
+      <OnboardingTour userId={user.id} active={activeTab === 'design' && !skipAutoTour} />
 
       {showFreezeModal && (
         <FreezeModal
           projectId={diagram.projectId}
-          onSuccess={(newVersionId, newVersionNumber) => {
+          onSuccess={(newVersionId, newVersionNumber, nextRequirements) => {
             setVersionFrozen(
               { id: activeVersion?.id ?? '', number: activeVersion?.number ?? 1, status: 'frozen', label: '', frozenAt: new Date().toISOString(), frozenByName: null },
               { id: newVersionId, number: newVersionNumber, status: 'active', label: '', frozenAt: null, frozenByName: null },
             );
             setCurrentVersionId(newVersionId);
+            setRequirements(nextRequirements);
             setShowFreezeModal(false);
           }}
           onClose={() => setShowFreezeModal(false)}

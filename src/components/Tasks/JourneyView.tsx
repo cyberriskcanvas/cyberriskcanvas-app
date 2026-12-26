@@ -174,6 +174,7 @@ export function JourneyView({ projectId, diagramId, productName, onNavigate, onO
           initial={{
             craClass: data.craClass,
             intendedPurpose: data.intendedPurpose,
+            productFamily: data.productFamily,
             supportPeriodEnd: data.supportPeriodEnd,
             supportPeriodRationale: data.supportPeriodRationale,
             operatingProfile: data.operatingProfile ?? null,

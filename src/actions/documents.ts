@@ -16,7 +16,7 @@ export async function listDocuments(projectId: string): Promise<DocumentMeta[]> 
   await assertProjectAccess(projectId, session.user.id);
 
   return prisma.projectDocument.findMany({
-    where: { projectId },
+    where: { projectId, removedAt: null },
     select: { id: true, name: true, size: true, createdAt: true },
     orderBy: { createdAt: 'desc' },
   });

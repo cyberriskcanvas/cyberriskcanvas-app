@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { X, History, RotateCcw, Clock, User, MessageSquare, Plus, Loader2 } from 'lucide-react';
+import Link from 'next/link';
+import { X, History, RotateCcw, Clock, User, MessageSquare, Plus, Loader2, GitCompare } from 'lucide-react';
 import { listVersions, createVersion, getVersion, restoreVersion } from '@/actions/versions';
 import { useDiagramStore } from '@/store/diagramStore';
 import type { DiagramNode, DiagramEdge } from '@/types';
 import { cn } from '@/utils/cn';
 import { relativeTime } from '@/utils/format';
 import { useVersioningT } from '@/i18n/versioning';
+import { useVersionComparisonT } from '@/i18n/versionComparison';
 
 interface DiagramVersionMeta {
   id: string;
@@ -30,6 +32,7 @@ export function VersionPanel({ diagramId, onClose, userName }: Props) {
   const [restoring, setRestoring] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const vt = useVersioningT();
+  const comparisonT = useVersionComparisonT();
   const [showSaveForm, setShowSaveForm] = useState(false);
 
   useEffect(() => {
@@ -83,6 +86,10 @@ export function VersionPanel({ diagramId, onClose, userName }: Props) {
 
       {/* Save button */}
       <div className="border-b border-gray-800 p-3 space-y-2">
+        <Link href={`/diagram/${diagramId}/dashboard?tab=compare`}
+          className="flex items-center justify-center gap-1.5 rounded-lg border border-gray-700 py-2 text-xs font-medium text-gray-300 hover:bg-gray-800">
+          <GitCompare size={13} /> {comparisonT.title}
+        </Link>
         {showSaveForm ? (
           <div className="space-y-2">
             <input

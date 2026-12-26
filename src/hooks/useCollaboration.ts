@@ -7,6 +7,7 @@ import type { CollabUser, DiagramNode, DiagramEdge, IecConduitAssessment, Measur
 import type { MeasurePlanningState } from '@/utils/measurePlanning';
 import type { ImportedRiskChange } from '@/utils/riskSpreadsheet';
 import type { RiskPlanningUpdate } from '@/utils/bulkRiskPlanning';
+import { preserveTraceabilityState } from '@/utils/measureVerification';
 import { preserveRiskEdits } from '@/utils/riskAssessment';
 import { preserveThreatReviews, type ThreatReviewChange } from '@/utils/threatSuggestionReview';
 import { preserveIecConduits } from '@/utils/iecConduits';
@@ -49,8 +50,8 @@ export function useCollaboration(diagramId: string | null) {
     socket.on('nodes-changed', ({ nodes }: { nodes: DiagramNode[] }) => {
       const current = useDiagramStore.getState();
       if (current.diagramId === diagramId) {
-        const merged = preserveCanvasLibraryUpdates(nodes, current.nodes);
-        setNodes(preserveRiskEdits(preserveThreatReviews(merged, current.nodes), current.nodes));
+        const reviewed = preserveThreatReviews(preserveCanvasLibraryUpdates(nodes, current.nodes), current.nodes);
+        setNodes(preserveTraceabilityState(preserveRiskEdits(reviewed, current.nodes), current.nodes));
       }
     });
 

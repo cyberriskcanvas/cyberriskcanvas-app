@@ -1,19 +1,20 @@
+import type { Prisma } from '@/generated/prisma/client';
 import { prisma } from './db';
 import { readBufferedDiagramPatches } from './redis';
 
-async function workingDiagramPatches(projectIds: string[]) {
+async function workingDiagramPatches(projectIds: string[], database: Pick<Prisma.TransactionClient, 'diagram'> = prisma) {
   const where = { projectId: { in: projectIds }, deletedAt: null };
-  const diagramIds = await prisma.diagram.findMany({ where, select: { id: true } });
+  const diagramIds = await database.diagram.findMany({ where, select: { id: true } });
   const ids = diagramIds.map(({ id }) => id);
   const pending = await readBufferedDiagramPatches(ids);
   return { where: { ...where, id: { in: ids } }, pending };
 }
 
 /** Acknowledged editor state, including edits that still await the background flush. */
-export async function readReleaseDiagrams(projectId: string) {
-  const { where, pending } = await workingDiagramPatches([projectId]);
+export async function readReleaseDiagrams(projectId: string, database: Pick<Prisma.TransactionClient, 'diagram'> = prisma) {
+  const { where, pending } = await workingDiagramPatches([projectId], database);
   // A buffer removed by a completed flush is already in PostgreSQL by the time we read it here.
-  const diagrams = await prisma.diagram.findMany({
+  const diagrams = await database.diagram.findMany({
     where,
     select: { id: true, name: true, nodes: true, edges: true, viewport: true },
   });

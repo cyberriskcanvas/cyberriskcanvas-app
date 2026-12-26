@@ -51,12 +51,13 @@ async function assessVersionGate(
   p: GateParams,
   releaseDiagrams?: ReleaseDiagrams,
   releaseCompliance?: ReleaseComplianceSnapshot,
+  database: Prisma.TransactionClient | typeof prisma = prisma,
 ) {
   const versionId = version.id;
-  const failOn = p.failOn ?? (await projectFailOn(projectId));
+  const failOn = p.failOn ?? (await projectFailOn(projectId, database));
   const [findings, runs] = await Promise.all([
-    loadGateFindings(versionId, projectId),
-    prisma.ciRun.findMany({
+    loadGateFindings(versionId, projectId, database),
+    database.ciRun.findMany({
       where: { versionId },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { id: true, source: true, part: true, result: true, summary: true, createdAt: true, metrics: true },
@@ -67,15 +68,15 @@ async function assessVersionGate(
   let modelResults: ReturnType<typeof assessModelGate>['results'] = [];
   if (p.checkModel) {
     const [project, diagrams, frozen] = await Promise.all([
-      prisma.project.findUnique({ where: { id: projectId }, select: { modelCheckDismissed: true } }),
+      database.project.findUnique({ where: { id: projectId }, select: { modelCheckDismissed: true } }),
       version.status === 'frozen'
-        ? prisma.diagramVersion.findMany({ where: { projectVersionId: versionId }, select: { diagramId: true, nodes: true, edges: true } })
-        : releaseDiagrams ?? readReleaseDiagrams(projectId),
+        ? database.diagramVersion.findMany({ where: { projectVersionId: versionId }, select: { diagramId: true, nodes: true, edges: true } })
+        : releaseDiagrams ?? readReleaseDiagrams(projectId, database),
       version.status === 'frozen'
-        ? prisma.projectVersion.findUnique({ where: { id: versionId, projectId }, select: { complianceSnapshot: true } })
+        ? database.projectVersion.findUnique({ where: { id: versionId, projectId }, select: { complianceSnapshot: true } })
         : null,
     ]);
-    const compliance = releaseCompliance ?? readReleaseCompliance(frozen?.complianceSnapshot) ?? await readProductCompliance(projectId);
+    const compliance = releaseCompliance ?? readReleaseCompliance(frozen?.complianceSnapshot) ?? await readProductCompliance(projectId, database);
     const dismissed = sanitizeDismissed(project?.modelCheckDismissed);
     const modelGate = assessModelGate(diagrams.map((diagram) => ({
       id: 'diagramId' in diagram ? diagram.diagramId : diagram.id,
@@ -99,8 +100,9 @@ export async function evaluateCiRelease(
   params: GateParams,
   diagrams?: ReleaseDiagrams,
   compliance?: ReleaseComplianceSnapshot,
+  database: Prisma.TransactionClient | typeof prisma = prisma,
 ) {
-  const { assessment, model, modelResults, findings } = await assessVersionGate(projectId, version, params, diagrams, compliance);
+  const { assessment, model, modelResults, findings } = await assessVersionGate(projectId, version, params, diagrams, compliance, database);
   const { result, runs, vulnerabilities, policyViolations } = assessment;
   const decision = result.pass ? {
     schemaVersion: 1,
@@ -117,9 +119,12 @@ export async function evaluateCiRelease(
     vulnerabilities,
     policyViolations,
   } satisfies Prisma.InputJsonObject : null;
+  const ciTestRuns = runs.map(({ run, blocks }) => ({
+    source: run.source, result: blocks ? 'findings' : 'ok',
+  }));
   return decision
-    ? { result, decision, details: captureGateDetails(findings, runs.map(({ run }) => run), modelResults, result.failOn) }
-    : { result, decision: null, details: undefined };
+    ? { result, decision, details: captureGateDetails(findings, runs.map(({ run }) => run), modelResults, result.failOn), ciTestRuns }
+    : { result, decision: null, details: undefined, ciTestRuns };
 }
 
 /** Gate state of one version for the product overview: latest run per source, reasons, verdict, blocking findings. */

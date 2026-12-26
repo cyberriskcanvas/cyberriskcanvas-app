@@ -67,6 +67,7 @@ export async function saveDiagram(
       }
       await bufferDiagram(id, patch, session.user.id, tx, { strict: true });
     });
+    return { id, nodes: patch.nodes };
   } else {
     await bufferDiagram(id, patch, session.user.id);
   }

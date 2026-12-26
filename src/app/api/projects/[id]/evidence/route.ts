@@ -78,14 +78,16 @@ export async function POST(req: NextRequest, { params }: Params) {
   let createdFile = false;
   let stored = false;
   try {
+    // Write before acquiring the project row lock so disk I/O does not block concurrent releases.
+    await fs.mkdir(path.dirname(absPath), { recursive: true });
+    const handle = await fs.open(absPath, 'wx', 0o640);
+    createdFile = true;
+    try { await handle.writeFile(bytes); }
+    finally { await handle.close(); }
+
     const record = await withProjectReleaseLock(projectId, async (tx) => {
       const count = await tx.measureEvidence.count({ where: { projectId, diagramId, measureId, removedAt: null } });
       if (count >= MAX_EVIDENCE_PER_MEASURE) return null;
-      await fs.mkdir(path.dirname(absPath), { recursive: true });
-      const handle = await fs.open(absPath, 'wx', 0o640);
-      createdFile = true;
-      try { await handle.writeFile(bytes); }
-      finally { await handle.close(); }
       return tx.measureEvidence.create({
         data: { projectId, diagramId, measureId, name: displayName, storagePath, mimeType, size: bytes.length },
         select: { id: true, name: true, size: true, mimeType: true, createdAt: true },

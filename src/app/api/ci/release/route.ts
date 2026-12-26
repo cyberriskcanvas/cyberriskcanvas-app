@@ -3,10 +3,11 @@ import { authenticateCiToken } from '@/lib/apiAuth';
 import { prisma } from '@/lib/db';
 import { audit } from '@/lib/audit';
 import { evaluateCiRelease, parseGateParams } from '@/lib/ciGateRun';
-import { ActiveVersionChanged, freezeActiveVersion } from '@/lib/freeze';
+import { ActiveVersionChanged, freezeActiveVersionInTx } from '@/lib/freeze';
 import { readReleaseDiagrams } from '@/lib/releaseDiagrams';
 import { readProductCompliance } from '@/lib/releaseComplianceStore';
 import { readReleaseGate } from '@/lib/releaseCompliance';
+import { withProjectReleaseLock } from '@/lib/releaseLock';
 
 export async function GET(req: NextRequest) {
   const ci = await authenticateCiToken(req);
@@ -44,44 +45,65 @@ export async function POST(req: NextRequest) {
   const params = parseGateParams(q);
   if ('error' in params) return NextResponse.json({ error: params.error }, { status: 400 });
 
-  const active = await prisma.projectVersion.findFirst({ where: { projectId: ci.projectId, status: 'active' }, orderBy: { number: 'desc' }, select: { id: true, number: true, status: true } });
-  const findReleased = () => prisma.projectVersion.findFirst({
-    where: { projectId: ci.projectId, status: 'frozen', label },
-    select: { number: true },
-  });
-  const already = await findReleased();
-  if (already) return NextResponse.json({ released: true, alreadyReleased: true, version: already.number });
-
-  if (!active) return NextResponse.json({ error: 'No active version' }, { status: 404 });
-
   const token = await prisma.ciToken.findUnique({ where: { id: ci.tokenId }, select: { name: true } });
   const frozenByName = `CI (${token?.name ?? 'token'})`;
-  const [releaseDiagrams, complianceSnapshot] = params.checkModel
-    ? await Promise.all([readReleaseDiagrams(ci.projectId), readProductCompliance(ci.projectId)])
-    : [];
-  const { result, decision, details } = await evaluateCiRelease(ci.projectId, active, params, releaseDiagrams, complianceSnapshot);
-  if (!decision) return NextResponse.json({ released: false, ...result, version: active.number }, { status: 422 });
+  const outcome = await withProjectReleaseLock(ci.projectId, async (tx) => {
+    const already = await tx.projectVersion.findFirst({
+      where: { projectId: ci.projectId, status: 'frozen', label },
+      select: { number: true },
+    });
+    if (already) return { kind: 'already' as const, version: already.number };
 
-  const frozen = await freezeActiveVersion({
-    projectId: ci.projectId, label, frozenByName, expectedVersionId: active.id,
-    releaseDiagrams, complianceSnapshot, releaseGate: decision, releaseGateDetails: details,
+    const active = await tx.projectVersion.findFirst({
+      where: { projectId: ci.projectId, status: 'active' },
+      orderBy: { number: 'desc' },
+      select: { id: true, number: true, status: true },
+    });
+    if (!active) return { kind: 'missing' as const };
+
+    const [releaseDiagrams, complianceSnapshot] = params.checkModel
+      ? await Promise.all([readReleaseDiagrams(ci.projectId, tx), readProductCompliance(ci.projectId, tx)])
+      : [];
+    const { result, decision, details, ciTestRuns } = await evaluateCiRelease(
+      ci.projectId, active, params, releaseDiagrams, complianceSnapshot, tx,
+    );
+    if (!decision) return { kind: 'blocked' as const, result, version: active.number };
+
+    const frozen = await freezeActiveVersionInTx(tx, {
+      projectId: ci.projectId,
+      label,
+      frozenByName,
+      expectedVersionId: active.id,
+      releaseDiagrams,
+      complianceSnapshot,
+      releaseGate: decision,
+      releaseGateDetails: details,
+      ciTestRuns,
+    });
+    return { kind: 'frozen' as const, activeId: active.id, ...frozen };
   }).catch((error: unknown) => {
-    if (!(error instanceof ActiveVersionChanged)) throw error;
-    return null;
+    if (error instanceof ActiveVersionChanged) return { kind: 'conflict' as const };
+    throw error;
   });
-  if (!frozen) {
-    const released = await findReleased();
+
+  if (outcome.kind === 'already') return NextResponse.json({ released: true, alreadyReleased: true, version: outcome.version });
+  if (outcome.kind === 'missing') return NextResponse.json({ error: 'No active version' }, { status: 404 });
+  if (outcome.kind === 'blocked') return NextResponse.json({ released: false, ...outcome.result, version: outcome.version }, { status: 422 });
+  if (outcome.kind === 'conflict') {
+    const released = await prisma.projectVersion.findFirst({
+      where: { projectId: ci.projectId, status: 'frozen', label },
+      select: { number: true },
+    });
     if (released) return NextResponse.json({ released: true, alreadyReleased: true, version: released.number });
     return NextResponse.json({ error: 'The active version changed. Verify the next release before retrying.' }, { status: 409 });
   }
-  const { frozenNumber, nextVersion } = frozen;
 
   audit({
     action: 'version.freeze',
     targetType: 'version',
-    targetId: active.id,
-    details: { projectId: ci.projectId, number: frozenNumber, label, frozenByName, via: 'ci' },
+    targetId: outcome.activeId,
+    details: { projectId: ci.projectId, number: outcome.frozenNumber, label, frozenByName, via: 'ci' },
   });
 
-  return NextResponse.json({ released: true, version: frozenNumber, label, newVersion: nextVersion.number });
+  return NextResponse.json({ released: true, version: outcome.frozenNumber, label, newVersion: outcome.nextVersion.number });
 }

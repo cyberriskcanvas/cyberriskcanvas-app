@@ -134,12 +134,15 @@ export function applyRiskEdit(
     level: calcRiskLevel(edit.likelihood, edit.impact),
     status: edit.status,
   };
-  if (previous.likelihood !== edit.likelihood || previous.impact !== edit.impact || previous.status !== edit.status) {
-    updated.assessmentRevision = (risk.assessmentRevision ?? 0) + 1;
-  }
   if (residualChanged) {
     if (edit.residualRisk) updated.residualRisk = { ...edit.residualRisk, ...assessor };
     else delete updated.residualRisk;
+  }
+  if (assessmentChanged) {
+    updated.assessmentRevision = (risk.assessmentRevision ?? 0) + 1;
+  }
+  if (previous.status !== edit.status) {
+    updated.statusRevision = (risk.statusRevision ?? 0) + 1;
   }
   if (JSON.stringify(previous.targetRisk) !== JSON.stringify(edit.targetRisk)) {
     if (edit.targetRisk) updated.targetRisk = edit.targetRisk;
@@ -179,13 +182,19 @@ export function applyRiskEdit(
 export function preserveScopedRisk(incoming: Risk, saved: Risk): Risk {
   let merged = incoming;
   if ((incoming.assessmentRevision ?? 0) < (saved.assessmentRevision ?? 0)) {
-    const { likelihood, impact, level, status, assessmentRevision } = saved;
+    const { likelihood, impact, level, residualRisk, assessmentRevision } = saved;
     const ratingChanged = likelihood !== incoming.likelihood || impact !== incoming.impact;
-    merged = { ...(ratingChanged ? clearRiskAcceptance(incoming) : incoming), likelihood, impact, level, status, assessmentRevision };
+    merged = {
+      ...(ratingChanged ? clearRiskAcceptance(merged) : merged),
+      likelihood, impact, level, residualRisk, assessmentRevision,
+    };
     if (ratingChanged && hasRiskAcceptance(saved)) {
       const { acceptedBy, acceptanceReason, acceptedByProfile, acceptanceDate, acceptanceExpiresOn, decisionEvidence } = saved;
       merged = { ...merged, acceptedBy, acceptanceReason, acceptedByProfile, acceptanceDate, acceptanceExpiresOn, decisionEvidence };
     }
+  }
+  if ((incoming.statusRevision ?? 0) < (saved.statusRevision ?? 0)) {
+    merged = { ...merged, status: saved.status, statusRevision: saved.statusRevision };
   }
   if ((incoming.targetRiskRevision ?? 0) < (saved.targetRiskRevision ?? 0)) {
     merged = { ...merged, targetRisk: saved.targetRisk, targetRiskRevision: saved.targetRiskRevision };
@@ -202,8 +211,11 @@ export function preserveScopedRisk(incoming: Risk, saved: Risk): Risk {
   }
   const incomingPlanning = incoming.planningRevision ?? 0;
   const savedPlanning = saved.planningRevision ?? 0;
-  // A canvas revocation can clear acceptance without editing the saved plan.
-  if (savedPlanning > 0 && incomingPlanning <= savedPlanning &&
+  const incomingAssessment = incoming.assessmentRevision ?? 0;
+  const savedAssessment = saved.assessmentRevision ?? 0;
+  // A canvas revocation or table reassessment can clear acceptance without editing the saved plan.
+  if (((savedPlanning > 0 && incomingPlanning <= savedPlanning) ||
+       (savedAssessment > 0 && incomingAssessment <= savedAssessment)) &&
       hasRiskAcceptance(merged) && !hasRiskAcceptance(saved)) {
     merged = clearRiskAcceptance(merged);
   }

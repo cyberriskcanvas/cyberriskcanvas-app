@@ -5,6 +5,7 @@ import { connectSocket, getSocket } from '@/services/socket';
 import { useDiagramStore } from '@/store/diagramStore';
 import type { CollabUser, DiagramNode, DiagramEdge, Risk, SecurityTest } from '@/types';
 import type { MeasurePlanningState } from '@/utils/measurePlanning';
+import { preserveTraceabilityState } from '@/utils/measureVerification';
 import { preserveRiskEdits } from '@/utils/riskAssessment';
 
 const CURSOR_THROTTLE_MS = 50;
@@ -43,7 +44,9 @@ export function useCollaboration(diagramId: string | null) {
 
     socket.on('nodes-changed', ({ nodes }: { nodes: DiagramNode[] }) => {
       const current = useDiagramStore.getState();
-      if (current.diagramId === diagramId) setNodes(preserveRiskEdits(nodes, current.nodes));
+      if (current.diagramId === diagramId) {
+        setNodes(preserveTraceabilityState(preserveRiskEdits(nodes, current.nodes), current.nodes));
+      }
     });
 
     socket.on('edges-changed', ({ edges }: { edges: DiagramEdge[] }) => {

@@ -237,7 +237,7 @@ export function RisksTab({ nodeId, data, threatId: scopedThreatId, defaults }: P
     );
 
   const updateStatus = (id: string, status: Risk['status']) =>
-    save(risks.map((r) => (r.id === id ? { ...r, status } : r)));
+    save(risks.map((r) => (r.id === id && r.status !== status ? { ...r, status, statusRevision: (r.statusRevision ?? 0) + 1 } : r)));
 
   const remove = (id: string) => save(risks.filter((r) => r.id !== id));
 

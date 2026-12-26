@@ -1,3 +1,4 @@
+import type { Prisma } from '@/generated/prisma/client';
 import { prisma } from './db';
 import { loadFindings } from './findings';
 import { evaluatePolicies, VIOLATION_LEVELS, type Policy, type PolicyCondition, type Violation } from './policy';
@@ -12,24 +13,33 @@ export function toPolicy(row: { id: string; name: string; violation: string; ope
 }
 
 /** Violations of the given versions. Without any policy nothing is loaded. */
-export async function loadViolations(versionIds: string[]): Promise<Violation[]> {
+export async function loadViolations(
+  versionIds: string[],
+  database: Pick<Prisma.TransactionClient, 'policy' | 'projectSbomComponent' | 'policyWaiver' | '$queryRaw'> = prisma,
+): Promise<Violation[]> {
   if (versionIds.length === 0) return [];
-  const policies = await prisma.policy.findMany();
+  const policies = await database.policy.findMany();
   if (policies.length === 0) return [];
   const [components, findings, waivers] = await Promise.all([
-    prisma.projectSbomComponent.findMany({
+    database.projectSbomComponent.findMany({
       where: { versionId: { in: versionIds } },
       distinct: ['versionId', 'key'],
       select: { projectId: true, versionId: true, key: true, name: true, version: true, purl: true, licenses: true },
     }),
-    loadFindings({ versionIds }),
-    prisma.policyWaiver.findMany({ select: { policyId: true, projectId: true, componentKey: true } }),
+    loadFindings({ versionIds }, database),
+    database.policyWaiver.findMany({ select: { policyId: true, projectId: true, componentKey: true } }),
   ]);
   return evaluatePolicies(policies.map(toPolicy), components, findings, new Set(waivers.map((w) => `${w.policyId}|${w.projectId}|${w.componentKey}`)));
 }
 
 /** Findings and policy violations of one version: what the release gate judges besides the CI runs. */
-export async function loadGateFindings(versionId: string) {
-  const [vulns, policyViolations] = await Promise.all([loadFindings({ versionIds: [versionId] }), loadViolations([versionId])]);
+export async function loadGateFindings(
+  versionId: string,
+  database: Pick<Prisma.TransactionClient, 'policy' | 'projectSbomComponent' | 'policyWaiver' | '$queryRaw'> = prisma,
+) {
+  const [vulns, policyViolations] = await Promise.all([
+    loadFindings({ versionIds: [versionId] }, database),
+    loadViolations([versionId], database),
+  ]);
   return { vulns, policyViolations };
 }

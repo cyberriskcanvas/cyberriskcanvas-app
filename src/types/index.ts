@@ -59,6 +59,8 @@ export interface Risk {
   level: RiskLevel;
   mitigation?: string;
   status: 'open' | 'in-progress' | 'mitigated';
+  assessmentRevision?: number;
+  statusRevision?: number;
   bsiEnvironment?: BSIEnvironmentParameters;
   targetRisk?: {
     likelihood: Risk['likelihood'];

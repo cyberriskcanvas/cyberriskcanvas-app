@@ -74,7 +74,9 @@ describe('applyRiskEdit', () => {
   it('records a residual rating separately and clears the previous acceptance', () => {
     const edit = { ...riskEditValues(original), residualRisk: { likelihood: 1 as const, impact: 4 as const, rationale: 'Controls tested.' } };
     const updated = applyRiskEdit(original, edit, assessor);
-    expect(updated).toMatchObject({ likelihood: 4, impact: 4, level: 'high', residualRisk: { ...edit.residualRisk, ...assessor } });
+    expect(updated).toMatchObject({
+      likelihood: 4, impact: 4, level: 'high', residualRisk: { ...edit.residualRisk, ...assessor }, assessmentRevision: 1,
+    });
     expect(updated).not.toHaveProperty('acceptedBy');
     expect(updated).not.toHaveProperty('acceptedByProfile');
     expect(calcRiskLevel(updated.residualRisk!.likelihood, updated.residualRisk!.impact)).toBe('low');
@@ -84,6 +86,7 @@ describe('applyRiskEdit', () => {
     const previous: Risk = { ...original, residualRisk: { likelihood: 1, impact: 3, rationale: 'Initial test', ...assessor } };
     const updated = applyRiskEdit(previous, { ...riskEditValues(previous), likelihood: 5, residualRisk: null }, assessor);
     expect(updated.level).toBe('critical');
+    expect(updated.assessmentRevision).toBe(1);
     expect(updated).not.toHaveProperty('residualRisk');
     expect(updated).not.toHaveProperty('acceptanceReason');
   });
@@ -91,7 +94,7 @@ describe('applyRiskEdit', () => {
   it('preserves assessment metadata and acceptance when only the status changes', () => {
     const previous: Risk = { ...original, residualRisk: { likelihood: 1, impact: 3, rationale: 'Initial test', ...assessor } };
     const updated = applyRiskEdit(previous, { ...riskEditValues(previous), status: 'in-progress' }, { ...assessor, assessedAt: 'later' });
-    expect(updated).toEqual({ ...previous, status: 'in-progress' });
+    expect(updated).toEqual({ ...previous, status: 'in-progress', statusRevision: 1 });
   });
 
   it('edits or removes the target independently of the actual assessments and acceptance', () => {
@@ -135,6 +138,54 @@ it('preserves risk links and unlinking across stale canvas updates without reset
   expect(preserveScopedRisk(original, linked)).toEqual(linked);
   expect(linked.acceptedBy).toBe(original.acceptedBy);
   const unlinked = applyRiskEdit(linked, { ...riskEditValues(linked), requirementIds: [] }, assessor);
-  expect(preserveScopedRisk(linked, unlinked)).toEqual(unlinked);
+  expect(preserveRiskEdits(
+    [{ id: 'c', type: 'software', position: { x: 0, y: 0 }, data: { label: 'G', risks: [linked] } }],
+    [{ id: 'c', type: 'software', position: { x: 0, y: 0 }, data: { label: 'G', risks: [unlinked] } }],
+  )[0].data.risks?.[0]).toEqual(unlinked);
   expect(unlinked.requirementLinksRevision).toBe(2);
+});
+
+it('preserves residual risk, rating, status, and cleared acceptance across stale canvas updates', () => {
+  const assessed = applyRiskEdit(original, {
+    ...riskEditValues(original),
+    likelihood: 2,
+    impact: 5,
+    status: 'in-progress',
+    residualRisk: { likelihood: 1, impact: 3, rationale: 'Tested mitigation' },
+  }, assessor);
+  const merged = preserveScopedRisk(original, assessed);
+  expect(merged).toMatchObject({
+    likelihood: 2,
+    impact: 5,
+    level: 'medium',
+    status: 'in-progress',
+    assessmentRevision: 1,
+    statusRevision: 1,
+    residualRisk: { likelihood: 1, impact: 3, rationale: 'Tested mitigation', ...assessor },
+  });
+  expect(merged).not.toHaveProperty('acceptedBy');
+  expect(merged).not.toHaveProperty('acceptedByProfile');
+
+  const cleared = applyRiskEdit(assessed, { ...riskEditValues(assessed), residualRisk: null }, assessor);
+  expect(preserveScopedRisk(assessed, cleared)).toMatchObject({
+    assessmentRevision: 2,
+    residualRisk: undefined,
+  });
+});
+
+it('keeps cleared acceptance when a stale canvas arrives after reassessment without planning fields', () => {
+  const reassessed: Risk = {
+    ...original,
+    impact: 3,
+    level: 'high',
+    assessmentRevision: 1,
+    acceptedBy: undefined,
+    acceptanceDate: undefined,
+    acceptanceReason: undefined,
+    acceptedByProfile: undefined,
+  };
+  expect(reassessed.planningRevision).toBeUndefined();
+  const merged = preserveScopedRisk(original, reassessed);
+  expect(merged).not.toHaveProperty('acceptedBy');
+  expect(merged).not.toHaveProperty('acceptedByProfile');
 });

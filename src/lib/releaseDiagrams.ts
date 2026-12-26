@@ -1,9 +1,10 @@
 import { prisma } from './db';
+import type { Prisma } from '@/generated/prisma/client';
 import { readBufferedDiagramPatches } from './redis';
 
-async function workingDiagramPatches(projectIds: string[]) {
+async function workingDiagramPatches(projectIds: string[], database: Pick<Prisma.TransactionClient, 'diagram'> = prisma) {
   const where = { projectId: { in: projectIds }, deletedAt: null };
-  const diagramIds = await prisma.diagram.findMany({ where, select: { id: true } });
+  const diagramIds = await database.diagram.findMany({ where, select: { id: true } });
   const ids = diagramIds.map(({ id }) => id);
   const pending = await readBufferedDiagramPatches(ids);
   return { where: { ...where, id: { in: ids } }, pending };
@@ -32,10 +33,10 @@ export async function readReleaseDiagrams(projectId: string) {
 export type ReleaseDiagrams = Awaited<ReturnType<typeof readReleaseDiagrams>>;
 
 /** Only the fields the measure worklists need from each working diagram. */
-export async function readMeasureDiagrams(projectIds: string[]) {
+export async function readMeasureDiagrams(projectIds: string[], database: Pick<Prisma.TransactionClient, 'diagram'> = prisma) {
   if (projectIds.length === 0) return [];
-  const { where, pending } = await workingDiagramPatches(projectIds);
-  const diagrams = await prisma.diagram.findMany({
+  const { where, pending } = await workingDiagramPatches(projectIds, database);
+  const diagrams = await database.diagram.findMany({
     where, select: { id: true, name: true, projectId: true, nodes: true },
   });
   return diagrams.map((diagram) => {

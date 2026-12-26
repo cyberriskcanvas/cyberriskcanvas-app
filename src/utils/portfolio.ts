@@ -46,6 +46,21 @@ export function totalPortfolioIndicators(rows: readonly PortfolioIndicators[]) {
   }), { critical: 0, overdue: 0, verified: 0, applicable: 0, expiring: 0, docsReady: 0, hasSbom: 0 });
 }
 
+export type PortfolioSnapshotRow = PortfolioIndicators & { projectId: string; day: string };
+
+export function portfolioHistory(snapshots: PortfolioSnapshotRow[], projectIds: ReadonlySet<string>) {
+  const days = new Map<string, Map<string, PortfolioIndicators>>();
+  for (const snapshot of snapshots) {
+    if (!projectIds.has(snapshot.projectId)) continue;
+    const products = days.get(snapshot.day) ?? new Map<string, PortfolioIndicators>();
+    products.set(snapshot.projectId, snapshot);
+    days.set(snapshot.day, products);
+  }
+  return [...days].sort(([a], [b]) => b.localeCompare(a)).map(([day, products]) => ({
+    day, coverage: products.size,
+    totals: products.size === projectIds.size ? totalPortfolioIndicators([...products.values()]) : null,
+  }));
+}
 export type GateState = 'pass' | 'fail' | 'unknown';
 
 export interface ProductSummary {

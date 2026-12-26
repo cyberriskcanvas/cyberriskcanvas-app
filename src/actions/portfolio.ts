@@ -15,8 +15,9 @@ import { TR03185_REQUIREMENTS } from '@/data/tr03185';
 import { applyDismissals, checkModel } from '@/utils/modelCheck';
 import { daysUntilSupportEnd, deriveJourney } from '@/utils/deriveJourney';
 import { deriveOrgStations, type OrgStation } from '@/utils/orgJourney';
-import { portfolioIndicators, summarizeProduct, type PortfolioIndicators, type ProductSummary } from '@/utils/portfolio';
+import { portfolioIndicators, summarizeProduct, type PortfolioIndicators, type PortfolioSnapshotRow, type ProductSummary } from '@/utils/portfolio';
 import { readMeasureDiagrams } from '@/lib/releaseDiagrams';
+import { readPortfolioSnapshots } from '@/lib/portfolioSnapshots';
 import { riskPlanningDate } from '@/utils/riskPlanning';
 import type { DiagramEdge, DiagramNode } from '@/types';
 import { visibleProjectIds } from './projects';
@@ -37,6 +38,7 @@ export interface PortfolioRow {
 export interface Portfolio {
   org: OrgStation[];
   rows: PortfolioRow[];
+  snapshots: PortfolioSnapshotRow[];
 }
 
 const SDL_IDS: ReadonlySet<string> = new Set(TR03185_REQUIREMENTS.map((r) => r.id));
@@ -113,5 +115,6 @@ export async function getPortfolio(): Promise<Portfolio> {
     };
   }));
 
-  return { org: orgStations, rows };
+  const snapshots = await readPortfolioSnapshots(rows.flatMap(({ projectId, indicators }) => indicators ? [projectId] : []));
+  return { org: orgStations, rows, snapshots };
 }

@@ -425,7 +425,7 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
                 ))}
               </div>
             </div>
-            {portfolio ? <PortfolioOverview rows={portfolioRows} products={visibleProjects.length} />
+            {portfolio ? <PortfolioOverview rows={portfolioRows} products={visibleProjects.length} snapshots={portfolio.snapshots} />
               : portfolioError ? <p role="alert" className="mb-4 text-sm text-red-700">{ptf.unavailable}{' '}
                 <button type="button" className="underline" onClick={() => setPortfolioRequest((value) => value + 1)}>{ptf.retry}</button>
               </p> : <p role="status" className="mb-4 text-sm text-[#6b6460]">{ptf.loading}</p>}

@@ -167,6 +167,7 @@ model Project {
 
   // Explicit versioning - replaces parentId / branches / lockedAt
   versions ProjectVersion[]
+  portfolioSnapshots PortfolioSnapshot[]
 
   // CI/CD: pipeline tokens and uploaded scan results
   ciTokens CiToken[]
@@ -208,6 +209,23 @@ model ThreatLibraryEntry {
 
   @@index([projectId])
   @@map("threat_library_entries")
+}
+
+model PortfolioSnapshot {
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  day         DateTime @db.Date
+  critical    Int
+  overdue     Int
+  verified    Int
+  applicable  Int
+  expiring    Int
+  docsReady   Boolean
+  hasSbom     Boolean
+
+  @@id([projectId, day])
+  @@index([day])
+  @@map("portfolio_snapshots")
 }
 
 // ─── Project Versions ─────────────────────────────────────────────────────────

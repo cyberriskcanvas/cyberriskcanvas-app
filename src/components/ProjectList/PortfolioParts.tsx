@@ -7,7 +7,7 @@ import { usePortfolioT } from '@/i18n/portfolio';
 import { useOrganisationT } from '@/i18n/organisation';
 import { useJourneyT } from '@/i18n/journey';
 import { cn } from '@/utils/cn';
-import { totalPortfolioIndicators } from '@/utils/portfolio';
+import { portfolioHistory, totalPortfolioIndicators, type PortfolioSnapshotRow } from '@/utils/portfolio';
 
 const CLASS_LABEL: Record<string, string> = { default: 'Default', 'class-i': 'I', 'class-ii': 'II', critical: 'Critical' };
 
@@ -21,11 +21,13 @@ function gateChip(row: PortfolioRow, t: ReturnType<typeof usePortfolioT>['t']) {
   return <Chip tone={g === 'pass' ? 'ok' : g === 'fail' ? 'bad' : 'muted'}>{t.gate[g]}</Chip>;
 }
 
-export function PortfolioOverview({ rows, products }: { rows: PortfolioRow[]; products: number }) {
-  const { t } = usePortfolioT();
+export function PortfolioOverview({ rows, products, snapshots }: { rows: PortfolioRow[]; products: number; snapshots: PortfolioSnapshotRow[] }) {
+  const { t, lang } = usePortfolioT();
   const indicators = rows.flatMap(({ indicators }) => indicators ? [indicators] : []);
   const totals = totalPortfolioIndicators(indicators);
   const active = indicators.length;
+  const history = portfolioHistory(snapshots, new Set(rows.filter(({ indicators }) => indicators).map(({ projectId }) => projectId)));
+  const date = new Intl.DateTimeFormat(lang === 'de' ? 'de-DE' : 'en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
   const metrics = [
     [t.products, products], [t.critical, totals.critical], [t.overdue, totals.overdue],
     [t.verified, totals.applicable ? `${totals.verified}/${totals.applicable}` : t.none],
@@ -41,6 +43,27 @@ export function PortfolioOverview({ rows, products }: { rows: PortfolioRow[]; pr
       </div>)}
     </dl>
     <p className="mt-2 text-xs text-[#6b6460]">{t.basis}</p>
+    <details className="mt-3 rounded-lg border border-[#e5e1d8] bg-white p-3">
+      <summary className="cursor-pointer text-sm font-medium">{t.history}</summary>
+      <p className="mt-2 text-xs text-[#6b6460]">{history.length ? t.historyBasis : t.historyEmpty}</p>
+      {history.length > 0 && <div className="mt-2 max-h-80 overflow-auto">
+        <table className="w-full text-left text-xs" aria-label={t.history}>
+          <thead className="sticky top-0 bg-[#faf9f7]">
+            <tr>{[t.day, t.coverage, t.critical, t.overdue, t.verified, t.docs, t.sbom, t.expiring].map((label) =>
+              <th key={label} scope="col" className="px-2 py-2">{label}</th>)}</tr>
+          </thead>
+          <tbody>
+            {history.map(({ day, coverage, totals }) => <tr key={day} className="border-t border-[#eeeae4] tabular-nums">
+              <th scope="row" className="whitespace-nowrap px-2 py-2 font-medium">{date.format(new Date(day))}</th>
+              <td className="px-2 py-2">{coverage}/{active}</td>
+              {(totals ? [totals.critical, totals.overdue, totals.applicable ? `${totals.verified}/${totals.applicable}` : t.none,
+                `${totals.docsReady}/${active}`, `${totals.hasSbom}/${active}`, totals.expiring] : Array(6).fill(t.none))
+                .map((value, index) => <td key={index} className="px-2 py-2">{value}</td>)}
+            </tr>)}
+          </tbody>
+        </table>
+      </div>}
+    </details>
   </section>;
 }
 

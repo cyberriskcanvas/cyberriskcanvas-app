@@ -46,7 +46,7 @@ export async function loadJourneyData(projectId: string): Promise<JourneyData & 
 }
 
 /** Whether the generated documents still have open points (used by the roadmap). */
-function docsReady(
+export function docsReady(
   project: { name: string; craClass: string | null; intendedPurpose: string | null; supportPeriodEnd: Date | null; supportPeriodRationale: string | null; docData: unknown; operatingProfile?: unknown },
   contact: string | null,
   company: string | null,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { groupPortfolio, portfolioHistory, portfolioIndicators, portfolioSupportPeriod, summarizeProduct, totalPortfolioIndicators } from '../portfolio';
 import type { Station, StationId } from '../deriveJourney';
+import { normalizeProductFamily, productFamilyKey } from '../productFamily';
 
 const st = (id: StationId, status: Station['status']): Station => ({ id, status, checks: [], next: [] });
 const base = { openHigh: 0, incidents: { open: 0, overdue: 0 }, supportDays: 400, assessment: 'none' as const };
@@ -53,6 +54,17 @@ it('groups products by support end and counts security figures only for working 
     { key: 'endingSoon', products: 2, active: 1, totals: { critical: 2, docsReady: 1 } },
     { key: 'longer', products: 1, active: 1 },
     { key: 'unknown', products: 1, active: 0 },
+  ]);
+});
+
+it('groups family names across capitalization, whitespace and equivalent Unicode spellings', () => {
+  const rows = ['  Étage  1 ', 'e\u0301TAGE 1', '   '].map((name) => ({
+    productFamily: normalizeProductFamily(name), indicators: null,
+  }));
+  expect(rows[0].productFamily).toBe('Étage 1');
+  expect(groupPortfolio(rows, ({ productFamily }) => productFamilyKey(productFamily))).toMatchObject([
+    { key: 'étage 1', products: 2 },
+    { key: null, products: 1 },
   ]);
 });
 

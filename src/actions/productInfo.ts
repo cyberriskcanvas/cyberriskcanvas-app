@@ -5,26 +5,27 @@ import { prisma } from '@/lib/db';
 import { assertProjectAccess, assertProjectWriteAccess } from '@/lib/access';
 import { sanitizeCraChecklist, sanitizeCraChecklistEntry, type CraChecklist } from '@/lib/craChecklist';
 import { mergeChecklist } from '@/lib/organisation';
-import { loadJourneyData } from '@/lib/journeyData';
+import { loadJourneyData, type JourneyLoaded } from '@/lib/journeyData';
 import { getOrg } from '@/lib/organisationStore';
 import { isCraClass } from '@/data/conformity';
 import { CRA_REQUIREMENTS } from '@/data/cra';
-import type { JourneyData } from '@/utils/deriveJourney';
 import { sanitizeDocData, type DocData } from '@/lib/docData';
 import { sanitizeOperatingProfile, type OperatingProfile } from '@/lib/protectionProfile';
 import type { ProductFacts } from '@/utils/docGenerators';
 import { documentProductFields, productDocuments, resolveDocumentReferences } from '@/lib/releaseDocumentation';
+import { normalizeProductFamily, PRODUCT_FAMILY_MAX_LENGTH } from '@/utils/productFamily';
 
 export interface ProductInfo {
   craClass: string | null;
   intendedPurpose: string | null;
+  productFamily: string | null;
   supportPeriodEnd: string | null;
   supportPeriodRationale: string | null;
   operatingProfile?: OperatingProfile | null;
 }
 
 /** Everything the CRA roadmap needs besides the diagram and the CI runs. */
-export async function getJourneyData(projectId: string): Promise<JourneyData & { sdl: { done: number }; projectName: string; orgChecklist: CraChecklist }> {
+export async function getJourneyData(projectId: string): Promise<JourneyLoaded> {
   const session = await requireSession();
   await assertProjectAccess(projectId, session.user.id);
   return loadJourneyData(projectId);
@@ -37,6 +38,12 @@ export async function saveProductInfo(projectId: string, patch: Partial<ProductI
   const data: Record<string, unknown> = {};
   if ('craClass' in patch) data.craClass = patch.craClass === null || isCraClass(patch.craClass) ? patch.craClass : undefined;
   if (typeof patch.intendedPurpose === 'string') data.intendedPurpose = patch.intendedPurpose.trim().slice(0, 4000) || null;
+  if ('productFamily' in patch) {
+    if (patch.productFamily !== null && typeof patch.productFamily !== 'string') throw new Error('Invalid product family');
+    const family = patch.productFamily === null ? null : normalizeProductFamily(patch.productFamily);
+    if (family && (family.length > PRODUCT_FAMILY_MAX_LENGTH || family.includes('\0'))) throw new Error('Invalid product family');
+    data.productFamily = family;
+  }
   if (typeof patch.supportPeriodRationale === 'string') data.supportPeriodRationale = patch.supportPeriodRationale.trim().slice(0, 4000) || null;
   if ('supportPeriodEnd' in patch) {
     const d = patch.supportPeriodEnd ? new Date(patch.supportPeriodEnd) : null;

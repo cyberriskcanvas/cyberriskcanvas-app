@@ -26,6 +26,7 @@ export interface PortfolioRow {
   projectId: string;
   diagramId: string | null;
   name: string;
+  productFamily: string | null;
   teamName: string | null;
   craClass: string | null;
   versionNumber: number | null;
@@ -103,6 +104,7 @@ export async function getPortfolio(): Promise<Portfolio> {
       projectId: p.id,
       diagramId: diagram?.id ?? null,
       name: p.name,
+      productFamily: data.productFamily,
       teamName: p.team?.name ?? null,
       craClass: p.craClass,
       versionNumber: active?.number ?? null,

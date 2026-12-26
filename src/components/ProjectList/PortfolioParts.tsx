@@ -9,6 +9,7 @@ import { useOrganisationT } from '@/i18n/organisation';
 import { useJourneyT } from '@/i18n/journey';
 import { cn } from '@/utils/cn';
 import { groupPortfolio, portfolioHistory, portfolioSupportPeriod, portfolioSupportPeriods, totalPortfolioIndicators, type PortfolioSnapshotRow } from '@/utils/portfolio';
+import { productFamilyKey } from '@/utils/productFamily';
 
 const CLASS_LABEL: Record<string, string> = { default: 'Default', 'class-i': 'I', 'class-ii': 'II', critical: 'Critical' };
 const supportTone = { ended: 'bad', endingSoon: 'warn', longer: 'muted', unknown: 'muted' } as const;
@@ -35,14 +36,15 @@ function indicatorValues(totals: ReturnType<typeof totalPortfolioIndicators> | n
 
 function PortfolioBreakdown({ rows }: { rows: PortfolioRow[] }) {
   const { t, lang } = usePortfolioT();
-  const [dimension, setDimension] = useState<'release' | 'support'>('release');
-  const groups = dimension === 'release'
-    ? groupPortfolio(rows, ({ lastRelease }) => lastRelease)
-      .sort((a, b) => a.key === null ? 1 : b.key === null ? -1 : a.key.localeCompare(b.key, lang, { numeric: true }))
-      .map((group) => ({ ...group, label: group.key ?? t.noRelease }))
-    : groupPortfolio(rows, ({ summary }) => portfolioSupportPeriod(summary.supportDays))
+  const [dimension, setDimension] = useState<'release' | 'support' | 'family'>('release');
+  const familyNames = dimension === 'family' ? new Map(rows.map(({ productFamily }) => [productFamilyKey(productFamily), productFamily])) : null;
+  const groups = dimension === 'support'
+    ? groupPortfolio(rows, ({ summary }) => portfolioSupportPeriod(summary.supportDays))
       .sort((a, b) => portfolioSupportPeriods.indexOf(a.key) - portfolioSupportPeriods.indexOf(b.key))
-      .map((group) => ({ ...group, label: t.supportPeriods[group.key] }));
+      .map((group) => ({ ...group, label: t.supportPeriods[group.key] }))
+    : groupPortfolio(rows, ({ lastRelease, productFamily }) => familyNames ? productFamilyKey(productFamily) : lastRelease)
+      .sort((a, b) => a.key === null ? 1 : b.key === null ? -1 : a.key.localeCompare(b.key, lang, { numeric: true }))
+      .map((group) => ({ ...group, label: familyNames ? (familyNames.get(group.key) ?? t.noFamily) : (group.key ?? t.noRelease) }));
 
   return <details className="mt-3 rounded-lg border border-[#e5e1d8] bg-white p-3">
     <summary className="cursor-pointer text-sm font-medium">{t.breakdown}</summary>
@@ -50,9 +52,12 @@ function PortfolioBreakdown({ rows }: { rows: PortfolioRow[] }) {
       <label className="mt-3 flex flex-wrap items-center gap-2 text-xs font-medium">
         {t.groupBy}
         <select className="rounded-md border border-[#aaa29a] bg-white px-2 py-1.5 text-sm" value={dimension}
-          onChange={(event) => setDimension(event.target.value === 'support' ? 'support' : 'release')}>
+          onChange={({ currentTarget: { value } }) => {
+            if (value === 'release' || value === 'support' || value === 'family') setDimension(value);
+          }}>
           <option value="release">{t.lastRelease}</option>
           <option value="support">{t.supportPeriod}</option>
+          <option value="family">{t.productFamily}</option>
         </select>
       </label>
       {dimension === 'release' && <p className="mt-2 text-xs text-[#6b6460]">{t.releaseBasis}</p>}
@@ -63,7 +68,7 @@ function PortfolioBreakdown({ rows }: { rows: PortfolioRow[] }) {
               <th key={label} scope="col" className="px-2 py-2">{label}</th>)}</tr>
           </thead>
           <tbody>
-            {groups.map(({ key, label, products, active, totals }) => <tr key={key === null ? 'unreleased' : `group-${key}`} className="border-t border-[#eeeae4] tabular-nums">
+            {groups.map(({ key, label, products, active, totals }) => <tr key={key === null ? 'unassigned' : `group-${key}`} className="border-t border-[#eeeae4] tabular-nums">
               <th scope="row" className="min-w-32 break-words px-2 py-2 font-medium">{label}</th>
               <td className="px-2 py-2">{products}</td>
               {indicatorValues(totals, active, t.none).map((value, index) => <td key={index} className="px-2 py-2">{value}</td>)}

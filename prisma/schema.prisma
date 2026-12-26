@@ -132,6 +132,7 @@ model Project {
   // intended purpose (Annex II 4, Annex VII 1a), support period (Art. 13(8), Annex II 7, Annex VII 4)
   craClass               String?
   intendedPurpose        String?
+  productFamily          String?   @db.VarChar(100)
   supportPeriodEnd       DateTime?
   supportPeriodRationale String?
   // Operating environment / protection zone & security assumptions (src/lib/protectionProfile.ts)

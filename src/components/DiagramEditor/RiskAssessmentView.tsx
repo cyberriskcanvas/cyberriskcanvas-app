@@ -1,12 +1,13 @@
 'use client';
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, Download, Link2, Pencil, Search } from 'lucide-react';
+import { ArrowUpRight, Download, Link2, Pencil, Search, Upload } from 'lucide-react';
 import { saveBulkRiskPlanning } from '@/actions/bulkRiskPlanning';
 import { saveRiskAssessment } from '@/actions/riskAssessment';
 import { saveMeasureLinks } from '@/actions/measureVerification';
 import { reviewThreatSuggestion } from '@/actions/threatSuggestionReview';
 import { useCollaboration } from '@/hooks/useCollaboration';
+import { useRiskSpreadsheetT } from '@/i18n/riskSpreadsheet';
 import { useRiskAssessmentT } from '@/i18n/riskAssessment';
 import { useVerificationT } from '@/i18n/verification';
 import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
@@ -14,8 +15,9 @@ import { useDiagramStore } from '@/store/diagramStore';
 import { useLanguageStore } from '@/store/languageStore';
 import { useProjectStore } from '@/store/projectStore';
 import { aggregateDiagram } from '@/utils/aggregateDiagram';
-import { assessmentCsvFilename, formatAssessmentCsv } from '@/utils/assessmentCsv';
+import { assessmentCsvFilename, assessmentTableData, formatAssessmentCsv } from '@/utils/assessmentCsv';
 import { riskPlanningSnapshot, type BulkRiskSelection, type RiskPlanningChanges } from '@/utils/bulkRiskPlanning';
+import { downloadAssessmentXlsx } from '@/utils/assessmentXlsx';
 import { cn } from '@/utils/cn';
 import { downloadCsv } from '@/utils/csv';
 import { localDateKey } from '@/utils/measurePlanning';
@@ -30,6 +32,7 @@ import { assessmentViewStoragePrefix } from '@/utils/assessmentSavedViews';
 import { requirementCode, type ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 import type { Threat, ThreatSuggestionReview } from '@/types';
 import { BulkRiskPlanningForm } from './BulkRiskPlanningForm';
+import { RiskSpreadsheetImport } from './RiskSpreadsheetImport';
 import { RiskAssessmentForm } from './RiskAssessmentForm';
 import { MeasureLinksForm, type MeasureLinks } from './MeasureLinksForm';
 import { ProductRequirementsPanel } from './ProductRequirementsPanel';
@@ -79,6 +82,7 @@ export function RiskAssessmentView({
   initialView: 'requirements' | 'risks';
 }) {
   const t = useRiskAssessmentT();
+  const xt = useRiskSpreadsheetT();
   const vt = useVerificationT();
   const rt = useSecurityRequirementsT();
   const locale = useLanguageStore((state) => state.lang);
@@ -94,6 +98,8 @@ export function RiskAssessmentView({
   const [filters, setFilters] = useState(defaultAssessmentFilters);
   const [riskGroup, setRiskGroup] = useState<RiskGroup>('none');
   const [selected, setSelected] = useState(new Map<string, SelectedRisk>());
+  const [importOpen, setImportOpen] = useState(false);
+  const [xlsxPending, setXlsxPending] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkPending, setBulkPending] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -308,6 +314,7 @@ export function RiskAssessmentView({
   function selectView(next: View) {
     if (bulkPending) return;
     clearBulkSelection();
+    setImportOpen(false);
     if (next !== view) setFilters(defaultAssessmentFilters);
     setView(next);
     setSelectedRiskKey(null);
@@ -361,6 +368,28 @@ export function RiskAssessmentView({
     downloadCsv(csv, assessmentCsvFilename(context, t.views[view], localDateKey(new Date())));
   }
 
+  async function exportXlsx() {
+    if (view === 'requirements' || !matchingRows.length || xlsxPending) return;
+    setXlsxPending(true);
+    setFeedback(null);
+    try {
+      const context = { productName, diagramName, versionNumber };
+      const labels = { ...t.csv, component: t.columns.component, columns };
+      const ordered = groupRows(matchingRows).flatMap(({ rows }) => rows);
+      const data = assessmentTableData(ordered, context, labels);
+      const spreadsheetRisks = view === 'risks' ? ordered.flatMap((row) => {
+        const risk = risksByKey.get(rowKey(row));
+        return risk ? [risk] : [];
+      }) : undefined;
+      const filename = assessmentCsvFilename(context, t.views[view], localDateKey(new Date()), 'xlsx');
+      await downloadAssessmentXlsx(filename, data, spreadsheetRisks);
+    } catch {
+      setFeedback({ text: xt.exportFailed, error: true });
+    } finally {
+      setXlsxPending(false);
+    }
+  }
+
   async function save(row: Row, expected: RiskEdit, edit: RiskEdit, newMeasure: RiskMeasureDraft | null) {
     if (!editableVersionId) return;
     setFeedback(null);
@@ -400,10 +429,23 @@ export function RiskAssessmentView({
         <header className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="text-xl font-semibold text-[#1a1917]">{t.title}</h1>
           {view !== 'requirements' && (
-            <button type="button" disabled={!diagramReady || matchingRows.length === 0} title={t.csv.scope} onClick={exportTable}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm hover:bg-[#eeeae4] disabled:opacity-50">
-              <Download size={14} /> {t.csv.download}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={!diagramReady || matchingRows.length === 0} title={t.csv.scope} onClick={exportTable}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm hover:bg-[#eeeae4] disabled:opacity-50">
+                <Download size={14} /> {t.csv.download}
+              </button>
+              <button type="button" disabled={!diagramReady || matchingRows.length === 0 || xlsxPending} title={t.csv.scope}
+                onClick={() => void exportXlsx()}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm hover:bg-[#eeeae4] disabled:opacity-50">
+                <Download size={14} /> {xt.export}
+              </button>
+              {bulkAvailable && (
+                <button type="button" aria-expanded={importOpen} onClick={() => setImportOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm hover:bg-[#eeeae4]">
+                  <Upload size={14} /> {xt.title}
+                </button>
+              )}
+            </div>
           )}
         </header>
         <div className="my-4 flex flex-wrap items-center justify-between gap-3">
@@ -437,6 +479,9 @@ export function RiskAssessmentView({
             />
           </label>
         </div>
+        {bulkAvailable && editableVersionId && importOpen && (
+          <RiskSpreadsheetImport diagramId={diagramId} versionId={editableVersionId} onClose={() => setImportOpen(false)} />
+        )}
         {view !== 'requirements' && (
           <AssessmentSavedViews key={view} prefix={assessmentViewStoragePrefix(userId, diagramId, view)}
             labels={t.savedViews} selection={{ search, filters }}

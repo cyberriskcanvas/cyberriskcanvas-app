@@ -100,7 +100,7 @@ describe('applyRiskEdit', () => {
   it('preserves assessment metadata and acceptance when only the status changes', () => {
     const previous: Risk = { ...original, residualRisk: { likelihood: 1, impact: 3, rationale: 'Initial test', ...assessor } };
     const updated = applyRiskEdit(previous, { ...riskEditValues(previous), status: 'in-progress' }, { ...assessor, assessedAt: 'later' });
-    expect(updated).toEqual({ ...previous, status: 'in-progress' });
+    expect(updated).toEqual({ ...previous, status: 'in-progress', assessmentRevision: 1 });
   });
 
   it('secures the links to the current decisions through reassessment, revocation and stale canvas saves', () => {

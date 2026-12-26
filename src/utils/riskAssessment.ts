@@ -134,6 +134,9 @@ export function applyRiskEdit(
     level: calcRiskLevel(edit.likelihood, edit.impact),
     status: edit.status,
   };
+  if (previous.likelihood !== edit.likelihood || previous.impact !== edit.impact || previous.status !== edit.status) {
+    updated.assessmentRevision = (risk.assessmentRevision ?? 0) + 1;
+  }
   if (residualChanged) {
     if (edit.residualRisk) updated.residualRisk = { ...edit.residualRisk, ...assessor };
     else delete updated.residualRisk;
@@ -175,6 +178,15 @@ export function applyRiskEdit(
 /** Canvas changes can arrive with an older copy of fields edited in the risk table. */
 export function preserveScopedRisk(incoming: Risk, saved: Risk): Risk {
   let merged = incoming;
+  if ((incoming.assessmentRevision ?? 0) < (saved.assessmentRevision ?? 0)) {
+    const { likelihood, impact, level, status, assessmentRevision } = saved;
+    const ratingChanged = likelihood !== incoming.likelihood || impact !== incoming.impact;
+    merged = { ...(ratingChanged ? clearRiskAcceptance(incoming) : incoming), likelihood, impact, level, status, assessmentRevision };
+    if (ratingChanged && hasRiskAcceptance(saved)) {
+      const { acceptedBy, acceptanceReason, acceptedByProfile, acceptanceDate, acceptanceExpiresOn, decisionEvidence } = saved;
+      merged = { ...merged, acceptedBy, acceptanceReason, acceptedByProfile, acceptanceDate, acceptanceExpiresOn, decisionEvidence };
+    }
+  }
   if ((incoming.targetRiskRevision ?? 0) < (saved.targetRiskRevision ?? 0)) {
     merged = { ...merged, targetRisk: saved.targetRisk, targetRiskRevision: saved.targetRiskRevision };
   }

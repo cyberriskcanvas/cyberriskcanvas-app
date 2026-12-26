@@ -3,6 +3,7 @@ import { applyNodeChanges, applyEdgeChanges, type NodeChange, type EdgeChange, t
 import type { DiagramNode, DiagramEdge, CollabUser, CollabCursor, NodeData, EdgeData, Risk, Measure } from '@/types';
 import { readMeasurePlanning, type MeasurePlanningState } from '@/utils/measurePlanning';
 import { applyRiskPlanningUpdates, type RiskPlanningUpdate } from '@/utils/bulkRiskPlanning';
+import { applyImportedRisks, type ImportedRiskChange } from '@/utils/riskSpreadsheet';
 import { preserveScopedRisk } from '@/utils/riskAssessment';
 import { applyThreatReview, type ThreatReviewChange } from '@/utils/threatSuggestionReview';
 
@@ -31,6 +32,7 @@ interface DiagramStore {
   updateNodeData: (id: string, data: Partial<NodeData>, options?: { measureEdit?: boolean }) => void;
   replaceRisk: (componentId: string, risk: Risk, measure?: Measure) => void;
   applyRiskPlans: (updates: RiskPlanningUpdate[]) => void;
+  applyRiskImport: (changes: ImportedRiskChange[]) => void;
   applyThreatReview: (componentId: string, change: ThreatReviewChange) => void;
   setMeasureLinks: (componentId: string, measureId: string, testIds: string[], requirementIds: string[]) => void;
   setMeasurePlan: (componentId: string, measureId: string, plan: MeasurePlanningState) => void;
@@ -112,6 +114,8 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
     })),
 
   applyRiskPlans: (updates) => set((state) => ({ nodes: applyRiskPlanningUpdates(state.nodes, updates) })),
+
+  applyRiskImport: (changes) => set((state) => ({ nodes: applyImportedRisks(state.nodes, changes) })),
 
   applyThreatReview: (componentId, change) =>
     set((state) => ({

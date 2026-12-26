@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assessmentRowKey, defaultAssessmentFilters, riskAssessmentRows, type AssessmentRow } from '../riskAssessmentTable';
+import { assessmentRowKey, defaultAssessmentFilters, groupRiskAssessmentRows, riskAssessmentRows, type AssessmentRow } from '../riskAssessmentTable';
 
 const gateway: AssessmentRow = {
   id: 'risk', componentId: 'gateway', componentLabel: 'Gateway 10', cells: ['Review console', 'High'],
@@ -30,5 +30,23 @@ describe('risk assessment table', () => {
     const unassigned = { ...plc, owner: ['""', 'Unassigned'] as const };
     expect(riskAssessmentRows([assigned, unassigned], { ...defaultAssessmentFilters, owner: '""' }, '', null, 'en'))
       .toEqual([unassigned]);
+  });
+
+  it('groups matching rows by stable facet keys and keeps their selected order within each group', () => {
+    const first = { ...gateway, owner: ['user-a', 'Alex'] as const };
+    const second = { ...plc, owner: ['user-b', 'Alex'] as const };
+    const third = { ...gateway, id: 'other', cells: ['Review portal'], owner: first.owner };
+    const excluded = { ...plc, id: 'excluded', cells: ['Unrelated'] };
+    const selected = riskAssessmentRows([first, second, third, excluded], defaultAssessmentFilters, '', null, 'en');
+    const levels = { negligible: 'Negligible', low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' };
+    expect(groupRiskAssessmentRows(selected, 'owner', levels, 'Unassigned')).toEqual([
+      { label: 'Alex', rows: [first, third] },
+      { label: 'Alex', rows: [second] },
+      { label: 'Unassigned', rows: [excluded] },
+    ]);
+    const filtered = riskAssessmentRows(selected, defaultAssessmentFilters, 'review', null, 'en');
+    expect(groupRiskAssessmentRows(filtered, 'level', levels, 'Unassigned')).toEqual([
+      { label: 'High', rows: [first, third] },
+    ]);
   });
 });

@@ -5,6 +5,8 @@ type Facet = readonly [id: string, label: string];
 export const assessmentTableViews = ['risks', 'threats', 'measures', 'assets'] as const;
 export type AssessmentTableView = (typeof assessmentTableViews)[number];
 export const assessmentSorts = ['default', 'risk-low', 'component', 'name'] as const;
+export const riskAssessmentGroupings = ['none', 'component', 'level', 'status', 'owner'] as const;
+type RiskAssessmentGrouping = (typeof riskAssessmentGroupings)[number];
 
 export type AssessmentRow = {
   id: string;
@@ -25,10 +27,11 @@ export type AssessmentFilters = {
   level: string;
   reviewDue: boolean;
   sort: (typeof assessmentSorts)[number];
+  groupBy: RiskAssessmentGrouping;
 };
 
 export const defaultAssessmentFilters: AssessmentFilters = {
-  component: '', status: '', owner: '', level: '', reviewDue: false, sort: 'default',
+  component: '', status: '', owner: '', level: '', reviewDue: false, sort: 'default', groupBy: 'none',
 };
 
 export function assessmentRowKey({ componentId, id }: Pick<AssessmentRow, 'componentId' | 'id'>) {
@@ -54,4 +57,25 @@ export function riskAssessmentRows(
   const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
   if (sort === 'component') return visible.sort((a, b) => collator.compare(a.componentLabel, b.componentLabel));
   return visible.sort((a, b) => collator.compare(a.cells[0], b.cells[0]));
+}
+
+export function groupRiskAssessmentRows(
+  rows: AssessmentRow[], groupBy: RiskAssessmentGrouping, levels: Record<RiskLevel, string>, missing: string,
+) {
+  if (groupBy === 'none') return [{ label: null, rows }];
+
+  const facets: Record<Exclude<RiskAssessmentGrouping, 'none'>, (row: AssessmentRow) => Facet | undefined> = {
+    component: ({ componentId, componentLabel }) => [componentId, componentLabel],
+    level: ({ level }) => level ? [level, levels[level]] : undefined,
+    status: ({ status }) => status,
+    owner: ({ owner }) => owner,
+  };
+  const groups = new Map<string | null, { label: string; rows: AssessmentRow[] }>();
+  for (const row of rows) {
+    const [key, label] = facets[groupBy](row) ?? [null, missing];
+    const group = groups.get(key);
+    if (group) group.rows.push(row);
+    else groups.set(key, { label, rows: [row] });
+  }
+  return [...groups.values()];
 }

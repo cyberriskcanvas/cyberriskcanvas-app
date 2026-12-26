@@ -11,18 +11,18 @@ describe('saved risk assessment views', () => {
     expect(prefix).not.toBe(assessmentViewStoragePrefix('member:1', 'diagram/1', 'measures'));
   });
 
-  it('restores search, filters and sort without depending on localized labels', () => {
+  it('restores search, filters, sorting and grouping without depending on localized labels', () => {
     const view = {
       name: 'Hohe Risiken',
       search: 'Gateway West',
-      filters: { ...defaultAssessmentFilters, level: 'high', reviewDue: true, sort: 'risk-low' },
+      filters: { ...defaultAssessmentFilters, level: 'high', reviewDue: true, sort: 'risk-low', groupBy: 'owner' },
     };
     expect(readAssessmentSavedView(JSON.stringify(view))).toEqual(view);
   });
 
-  it('restores views from before the review filter was introduced', () => {
-    const view = { name: 'Risks', search: '', filters: { ...defaultAssessmentFilters, reviewDue: undefined } };
-    expect(readAssessmentSavedView(JSON.stringify(view))?.filters.reviewDue).toBe(false);
+  it('restores older views without a review filter or grouping', () => {
+    const view = { name: 'Risks', search: '', filters: { ...defaultAssessmentFilters, reviewDue: undefined, groupBy: undefined } };
+    expect(readAssessmentSavedView(JSON.stringify(view))?.filters).toEqual(defaultAssessmentFilters);
   });
 
   it('rejects broken storage records and invalid filter values', () => {

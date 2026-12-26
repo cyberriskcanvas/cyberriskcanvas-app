@@ -1,7 +1,7 @@
 'use client';
 
 import type { useRiskAssessmentT } from '@/i18n/riskAssessment';
-import type { AssessmentFilters, AssessmentRow, AssessmentTableView } from '@/utils/riskAssessmentTable';
+import { riskAssessmentGroupings, type AssessmentFilters, type AssessmentRow, type AssessmentTableView } from '@/utils/riskAssessmentTable';
 
 type Option = readonly [value: string, label: string];
 const selectClass = 'min-w-0 max-w-full rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm';
@@ -56,6 +56,10 @@ export function AssessmentTableFilters({ rows, view, t, filters, locale, onChang
       <FilterSelect label={labels.sort} value={filters.sort} options={sorts}
         unavailable={labels.unavailable}
         onChange={(selected) => onChange({ ...filters, sort: sorts.find(([id]) => id === selected)?.[0] ?? 'default' })} />
+      {view === 'risks' && <FilterSelect label={labels.groupBy} value={filters.groupBy}
+        options={riskAssessmentGroupings.map((value) => [value, labels.groupings[value]])}
+        unavailable={labels.unavailable}
+        onChange={(selected) => onChange({ ...filters, groupBy: riskAssessmentGroupings.find((value) => value === selected) ?? 'none' })} />}
       {view === 'risks' && <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={filters.reviewDue} onChange={(event) => onChange({ ...filters, reviewDue: event.target.checked })} />
         {labels.dueReviews}

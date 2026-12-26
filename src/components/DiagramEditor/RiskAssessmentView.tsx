@@ -21,7 +21,7 @@ import { calcRiskLevel, type RiskAssessmentTarget, type RiskEdit, type RiskMeasu
 import { isRiskReviewDue, readRiskPlanning, riskAcceptanceState, riskPlanningDate } from '@/utils/riskPlanning';
 import { riskTreatmentLinkLabel } from '@/utils/riskTreatment';
 import {
-  assessmentRowKey as rowKey, assessmentTableViews, defaultAssessmentFilters, riskAssessmentRows,
+  assessmentRowKey as rowKey, assessmentTableViews, defaultAssessmentFilters, groupRiskAssessmentRows, riskAssessmentRows,
   type AssessmentRow as Row, type AssessmentTableView as TableView,
 } from '@/utils/riskAssessmentTable';
 import { assessmentViewStoragePrefix } from '@/utils/assessmentSavedViews';
@@ -208,7 +208,13 @@ export function RiskAssessmentView({
   const activeEdit = editing ?? threatForm?.key ?? null;
   const visibleRows = riskAssessmentRows(rows, filters, query, activeEdit, locale);
   const matchingRows = activeEdit ? riskAssessmentRows(rows, filters, query, null, locale) : visibleRows;
-  const filtered = Boolean(search || filters.component || filters.status || filters.owner || filters.level || filters.reviewDue || filters.sort !== 'default');
+  const grouping = view === 'risks' ? filters.groupBy : 'none';
+  const tableRows = groupRiskAssessmentRows(visibleRows, grouping, t.levels, t.filters.unassigned)
+    .flatMap(({ label, rows: groupRows }) => groupRows.map((row, index) => ({
+      row, groupLabel: index === 0 ? label : null, groupSize: groupRows.length,
+    })));
+  const filtered = Boolean(search || filters.component || filters.status || filters.owner || filters.level ||
+    filters.reviewDue || filters.sort !== 'default' || grouping !== 'none');
 
   useEffect(() => {
     if (view !== 'risks' || !linkedKey) return;
@@ -266,7 +272,8 @@ export function RiskAssessmentView({
   function exportTable() {
     if (view === 'requirements' || matchingRows.length === 0) return;
     const context = { productName, diagramName, versionNumber };
-    const csv = formatAssessmentCsv(matchingRows, context, { ...t.csv, component: t.columns.component, columns }, locale);
+    const exportRows = groupRiskAssessmentRows(matchingRows, grouping, t.levels, t.filters.unassigned).flatMap(({ rows }) => rows);
+    const csv = formatAssessmentCsv(exportRows, context, { ...t.csv, component: t.columns.component, columns }, locale);
     downloadCsv(csv, assessmentCsvFilename(context, t.views[view], localDateKey(new Date())));
   }
 
@@ -396,7 +403,7 @@ export function RiskAssessmentView({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#eeeae4]">
-              {visibleRows.map((row) => {
+              {tableRows.map(({ row, groupLabel, groupSize }) => {
                 const key = rowKey(row);
                 const linked = view === 'risks' && key === linkedKey;
                 const risk = view === 'risks' ? risksByKey.get(key) : undefined;
@@ -410,6 +417,13 @@ export function RiskAssessmentView({
                 const linkable = measure && !measure.riskAccepted && measure.status !== 'risk-accepted';
                 return (
                   <Fragment key={key}>
+                    {groupLabel !== null && <tr className="bg-[#f4f1ec] text-xs text-[#3d3a36]">
+                      <th scope="row" colSpan={columns.length + 2} className="px-3 py-2 font-semibold">
+                        <span className="sticky left-3 inline-block max-w-[calc(100vw-4rem)] break-words">
+                          {groupLabel} <span className="font-normal tabular-nums">({groupSize})</span>
+                        </span>
+                      </th>
+                    </tr>}
                     <tr ref={linked ? linkedRow : undefined} tabIndex={linked ? -1 : undefined} aria-current={linked ? true : undefined}
                       className={cn('hover:bg-[#faf9f7]', linked && 'bg-indigo-50 hover:bg-indigo-50')}>
                       <th scope="row" className={cn('px-3 py-2.5 font-medium', threat && 'hidden sm:table-cell')}>{row.componentLabel}</th>

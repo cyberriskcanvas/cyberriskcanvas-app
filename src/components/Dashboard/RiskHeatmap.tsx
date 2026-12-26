@@ -1,172 +1,105 @@
-import { useState } from 'react';
-import { cn } from '@/utils/cn';
-import type { FlatRisk } from '@/utils/aggregateDiagram';
-import type { RiskLevel } from '@/types';
+import { useId, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRiskAssessmentT } from '@/i18n/riskAssessment';
+import { useRiskHeatmapT } from '@/i18n/riskHeatmap';
+import type { FlatRisk } from '@/utils/aggregateDiagram';
+import { cn } from '@/utils/cn';
+import { calcRiskLevel, riskAssessmentHref, riskRatings } from '@/utils/riskAssessment';
+import { assessmentRowKey } from '@/utils/riskAssessmentTable';
+import { riskHeatmapCell, riskHeatmapGroups, riskHeatmapStages, type RiskHeatmapStage } from '@/utils/riskHeatmap';
 import { riskAcceptanceState } from '@/utils/riskPlanning';
 
-function calcLevel(l: number, i: number): RiskLevel {
-  const s = l * i;
-  if (s >= 20) return 'critical';
-  if (s >= 12) return 'high';
-  if (s >= 6) return 'medium';
-  if (s >= 2) return 'low';
-  return 'negligible';
-}
-
-const CELL_BG: Record<RiskLevel, string> = {
-  critical: 'bg-red-100 hover:bg-red-200',
-  high: 'bg-orange-100 hover:bg-orange-200',
-  medium: 'bg-yellow-100 hover:bg-yellow-200',
-  low: 'bg-green-100 hover:bg-green-200',
-  negligible: 'bg-gray-100 hover:bg-gray-200',
+const CELL_BG = {
+  critical: 'bg-red-100 enabled:hover:bg-red-200',
+  high: 'bg-orange-100 enabled:hover:bg-orange-200',
+  medium: 'bg-yellow-100 enabled:hover:bg-yellow-200',
+  low: 'bg-green-100 enabled:hover:bg-green-200',
+  negligible: 'bg-gray-100 enabled:hover:bg-gray-200',
 };
 
-const RISK_DOT: Record<RiskLevel, string> = {
-  critical: 'bg-red-500',
-  high: 'bg-orange-500',
-  medium: 'bg-yellow-500',
-  low: 'bg-green-500',
-  negligible: 'bg-gray-400',
-};
+const legend = ['critical', 'high', 'medium', 'low', 'negligible'] as const;
+const impactRows = [...riskRatings].reverse();
 
-const LEVEL_LABEL: Record<RiskLevel, string> = {
-  critical: 'CRITICAL', high: 'HIGH', medium: 'MEDIUM', low: 'LOW', negligible: 'NEGLIGIBLE',
-};
+export function RiskHeatmap({ risks, diagramId, versionId }: {
+  risks: readonly FlatRisk[];
+  diagramId: string;
+  versionId: string | null;
+}) {
+  const t = useRiskHeatmapT();
+  const assessment = useRiskAssessmentT();
+  const id = useId();
+  const [selected, setSelected] = useState<{ stage: RiskHeatmapStage; likelihood: number; impact: number } | null>(null);
+  const matrices = useMemo(() => riskHeatmapStages.map((stage) => ({ stage, ...riskHeatmapGroups(risks, stage) })), [risks]);
+  const titles = { original: assessment.original, target: assessment.targetRisk, residual: assessment.residual };
 
-interface Props { risks: FlatRisk[] }
-
-export function RiskHeatmap({ risks }: Props) {
-  const t = useRiskAssessmentT();
-  const [selected, setSelected] = useState<{ l: number; i: number } | null>(null);
-
-  const getRisksAt = (l: number, impact: number) =>
-    risks.filter((r) => r.likelihood === l && r.impact === impact);
-
-  const selectedRisks = selected ? getRisksAt(selected.l, selected.i) : [];
-  const selectedLevel = selected ? calcLevel(selected.l, selected.i) : null;
-
-  return (
-    <div className="rounded-xl border border-[#e5e1d8] bg-white p-5">
-      <h3 className="mb-4 text-sm font-semibold text-[#1a1917]">Risk Heatmap</h3>
-
-      <div className="flex gap-6 flex-wrap">
-        {/* Matrix */}
-        <div>
-          {/* Y-axis label */}
-          <div className="flex items-center gap-3 mb-1">
-            <div className="w-8 text-[10px] text-[#6b6460] text-right">↑ Impact</div>
-            <div className="flex gap-1">
-              {[1, 2, 3, 4, 5].map((l) => (
-                <div key={l} className="w-14 text-center text-[10px] text-[#c8c0b0]">{l}</div>
-              ))}
-            </div>
-          </div>
-
-          {/* Rows: impact 5→1 */}
-          {[5, 4, 3, 2, 1].map((impact) => (
-            <div key={impact} className="flex items-center gap-3 mb-1">
-              <div className="w-8 text-right text-[10px] font-bold text-[#6b6460]">{impact}</div>
-              <div className="flex gap-1">
-                {[1, 2, 3, 4, 5].map((likelihood) => {
-                  const level = calcLevel(likelihood, impact);
-                  const cellRisks = getRisksAt(likelihood, impact);
-                  const isSelected = selected?.l === likelihood && selected?.i === impact;
-
-                  return (
-                    <button
-                      key={likelihood}
-                      onClick={() => setSelected(isSelected ? null : { l: likelihood, i: impact })}
-                      className={cn(
-                        'relative flex h-14 w-14 flex-col items-center justify-center rounded-lg transition-all duration-150',
-                        CELL_BG[level],
-                        isSelected && 'ring-2 ring-[#1e293b] ring-offset-1 ring-offset-white',
-                      )}
-                    >
-                      {cellRisks.length > 0 && (
-                        <div className="flex flex-wrap items-center justify-center gap-0.5 p-1">
-                          {cellRisks.slice(0, 6).map((r) => (
-                            <span
-                              key={r.id}
-                              title={r.componentLabel + (r.threatName ? ` - ${r.threatName}` : '')}
-                              className={cn('h-2.5 w-2.5 rounded-full', RISK_DOT[r.level])}
-                            />
-                          ))}
-                          {cellRisks.length > 6 && (
-                            <span className="text-[9px] text-[#1a1917] font-bold">+{cellRisks.length - 6}</span>
-                          )}
-                        </div>
-                      )}
-                      {cellRisks.length === 0 && (
-                        <span className="text-[9px] text-[#c8c0b0] font-mono">{likelihood * impact}</span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-
-          {/* X-axis label */}
-          <div className="flex items-center gap-3 mt-1">
-            <div className="w-8" />
-            <div className="w-[304px] text-center text-[10px] text-[#6b6460]">Likelihood →</div>
-          </div>
-        </div>
-
-        {/* Legend + selected cell detail */}
-        <div className="flex flex-col gap-4 min-w-[180px]">
-          {/* Legend */}
+  return <section aria-labelledby={id} className="space-y-3 rounded-xl border border-[#e5e1d8] bg-white p-3 sm:p-5">
+    <h3 id={id} className="text-sm font-semibold text-[#1a1917]">{t.title}</h3>
+    <ul aria-label={t.legend} className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-[#5b554f]">
+      {legend.map((level) => <li key={level} className="inline-flex items-center gap-1">
+        <span aria-hidden="true" className={cn('h-3 w-3 rounded border border-black/10', CELL_BG[level])} />
+        {assessment.levels[level]}
+      </li>)}
+    </ul>
+    <div className="grid items-start gap-3 lg:grid-cols-3">
+      {matrices.map(({ stage, cells, rated, missing }) => {
+        const heading = `${id}-${stage}`;
+        const details = selected?.stage === stage ? selected : null;
+        const matching = details ? cells.get(riskHeatmapCell(details.likelihood, details.impact)) ?? [] : [];
+        return <article key={stage} className="min-w-0 space-y-2 rounded-lg border border-[#eeeae4] p-2.5" aria-labelledby={heading}>
           <div>
-            <p className="text-xs font-medium text-[#6b6460] mb-2">Risk Level</p>
-            {(['critical', 'high', 'medium', 'low', 'negligible'] as RiskLevel[]).map((level) => (
-              <div key={level} className="flex items-center gap-2 mb-1">
-                <span className={cn('h-3 w-3 rounded', RISK_DOT[level])} />
-                <span className="text-xs text-[#6b6460]">{LEVEL_LABEL[level]}</span>
-                <span className="ml-auto text-xs font-bold text-[#1a1917]">
-                  {risks.filter((r) => r.level === level).length}
-                </span>
-              </div>
-            ))}
+            <h4 id={heading} className="text-sm font-semibold">{titles[stage]}</h4>
+            <p className="text-xs text-[#6b6460]">
+              {t.coverage(rated, risks.length)}{missing > 0 && ` · ${t.missing(missing)}`}
+            </p>
           </div>
-
-          {/* Selected cell risks */}
-          {selected && (
-            <div className="rounded-lg border border-[#e5e1d8] bg-[#f4f1ec] p-3">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-[#6b6460] mb-2">
-                L={selected.l} × I={selected.i} - {selectedLevel && LEVEL_LABEL[selectedLevel]}
-              </p>
-              {selectedRisks.length === 0 ? (
-                <p className="text-xs text-[#c8c0b0]">No risks here</p>
-              ) : (
-                <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                  {selectedRisks.map((r) => {
-                    const acceptance = riskAcceptanceState(r);
-                    return (
-                      <div key={r.id} className="rounded border border-[#e5e1d8] bg-white px-2 py-1">
-                        <p className="text-xs font-medium text-[#1a1917] line-clamp-1">{r.componentLabel}</p>
-                        {r.threatName && <p className="text-[10px] text-[#6b6460] line-clamp-1">{r.threatName}</p>}
-                        <span className={cn(
-                          'inline-block rounded px-1 py-0.5 text-[9px] font-bold mt-0.5',
-                          acceptance === 'expired' ? 'bg-amber-100 text-amber-800' :
-                          r.status === 'mitigated' || acceptance === 'accepted' ? 'bg-green-100 text-green-700' :
-                          r.status === 'in-progress' ? 'bg-yellow-100 text-yellow-700' :
-                          'bg-red-100 text-red-700'
-                        )}>
-                          {acceptance === 'expired' ? t.status['acceptance-expired'] :
-                            r.status !== 'mitigated' && acceptance === 'accepted'
-                              ? (r.acceptedByProfile ? 'accepted (zone)' : 'accepted')
-                              : r.status}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
+          <table aria-labelledby={heading} className="w-full table-fixed border-separate border-spacing-0.5 text-center text-xs tabular-nums">
+            <caption className="pb-1 text-left text-xs text-[#6b6460]">{t.axes(assessment.impact, assessment.likelihood)}</caption>
+            <thead className="text-[#6b6460]">
+              <tr><td className="w-5" />{riskRatings.map((value) => <th key={value} scope="col">{value}</th>)}</tr>
+            </thead>
+            <tbody>
+              {impactRows.map((impact) => <tr key={impact}>
+                <th scope="row" className="text-[#6b6460]">{impact}</th>
+                {riskRatings.map((likelihood) => {
+                  const level = calcRiskLevel(likelihood, impact);
+                  const count = cells.get(riskHeatmapCell(likelihood, impact))?.length ?? 0;
+                  const active = details?.likelihood === likelihood && details.impact === impact;
+                  const label = t.cell(likelihood, impact, assessment.levels[level], count);
+                  return <td key={likelihood}>
+                    <button type="button" aria-label={label} aria-pressed={active} title={label} disabled={count === 0}
+                      onClick={() => setSelected(active ? null : { stage, likelihood, impact })}
+                      className={cn('h-10 w-full rounded text-xs focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-indigo-700',
+                        count ? 'font-semibold text-[#1a1917]' : 'text-[#6b6460]', CELL_BG[level], active && 'ring-2 ring-inset ring-[#1e293b]')}>
+                      {count || '–'}
+                    </button>
+                  </td>;
+                })}
+              </tr>)}
+            </tbody>
+          </table>
+          {details && <div className="rounded border border-[#eeeae4] bg-[#faf9f7] px-2.5 py-2 text-xs">
+            <p className="font-semibold">{details.likelihood} × {details.impact} · {assessment.levels[calcRiskLevel(details.likelihood, details.impact)]}</p>
+            {matching.length === 0 ? <p className="mt-1 text-[#6b6460]">{t.noRisks}</p> : (
+              <ul className="mt-1 max-h-56 divide-y divide-[#eeeae4] overflow-auto">
+                {matching.map((risk) => {
+                  const acceptance = riskAcceptanceState(risk);
+                  const label = [risk.componentLabel, risk.threatName].filter(Boolean).join(' · ') || risk.id;
+                  const status = acceptance === 'expired' ? assessment.status['acceptance-expired']
+                    : acceptance === 'accepted' && risk.status !== 'mitigated'
+                      ? (risk.acceptedByProfile ? t.acceptedByProfile : assessment.status['risk-accepted'])
+                      : assessment.status[risk.status];
+                  return <li key={assessmentRowKey(risk)} className="space-y-0.5 break-words py-1.5">
+                    {versionId ? <Link className="font-medium text-indigo-700 hover:underline"
+                      href={riskAssessmentHref({ diagramId, componentId: risk.componentId, riskId: risk.id }, versionId)}>{label}</Link>
+                      : <p className="font-medium">{label}</p>}
+                    <p className="text-[#6b6460]">{status}</p>
+                  </li>;
+                })}
+              </ul>
+            )}
+          </div>}
+        </article>;
+      })}
     </div>
-  );
+  </section>;
 }

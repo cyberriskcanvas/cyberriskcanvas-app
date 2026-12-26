@@ -43,6 +43,8 @@ A version also records linked packages with versioned package URLs from the sour
 | IEC 62443 | Zones and conduits, security levels, and control mapping |
 | NIS-2 Arts. 21 and 23 | Risk-assessment and incident-reporting records |
 
+In **Reports & exports → Overview**, compare the original, planned target and residual risk heatmaps for the current diagram. Each uses the same likelihood and impact scale and shows its own rating coverage. Select a cell to see the risks in it and open the relevant assessment.
+
 Reports include PDF, CSV and OSCAL exports. The organisation settings contain the publisher profile, SDL checklist, and security.txt and coordinated vulnerability disclosure policy builder.
 
 For IEC 62443 products, open a connection that crosses a zone boundary and expand **IEC 62443 · Conduit assessment**. Select a target Security Level and link an endpoint test or document why a requirement does not apply. Under **Reports & exports → Compliance**, the Conduits section shows the coverage of the included IEC 62443-3-3 catalogue and flags assessments for review after changes to the connection.

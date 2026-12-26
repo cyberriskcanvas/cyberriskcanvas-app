@@ -39,7 +39,7 @@ export interface Threat {
   cweId?: string;
   description?: string;
   source?: 'manual' | 'sbom' | 'ai' | 'template' | 'rule';
-  /** Drafted by the guided TARA and not yet confirmed by a person. Never counts as done. */
+  /** Proposed threat awaiting human confirmation. */
   draft?: boolean;
 }
 

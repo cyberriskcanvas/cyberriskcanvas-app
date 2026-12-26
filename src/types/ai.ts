@@ -9,7 +9,7 @@ export interface CweSuggestion {
 
 export interface ThreatScenario {
   name: string;
-  affectedComponents: string[];
+  componentIds: string[];
   stride: Threat['stride'];
   cweIds: string[];
   likelihood: 1 | 2 | 3 | 4 | 5;

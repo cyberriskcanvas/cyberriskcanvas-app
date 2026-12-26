@@ -1,5 +1,7 @@
 'use client';
 
+import { useAiT } from '@/i18n/ai';
+
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { ChevronDown, ChevronRight, Pencil, Trash2, Bookmark, BookMarked, Globe, Plus } from 'lucide-react';
 import { useDiagramStore } from '@/store/diagramStore';
@@ -70,10 +72,10 @@ export function RiskFlowTab({ nodeId, nodeType, data, readOnly = false }: Props)
   }, [linkedThreatId, focusedMeasureId]);
   const cards = order.map((id) => flow.cards.find((c) => c.threat.id === id)).filter((c): c is FlowCard => !!c);
   const [showAdd, setShowAdd] = useState(false);
-  const drafts = threats.filter((th) => th.draft);
+  const drafts = threats.filter((th) => th.draft && th.source !== 'ai');
 
   const saveThreats = (next: Threat[]) => updateNodeData(nodeId, { threats: next });
-  const confirmAll = () => saveThreats(threats.map((th) => (th.draft ? { ...th, draft: undefined } : th)));
+  const confirmAll = () => saveThreats(threats.map((th) => (th.draft && th.source !== 'ai' ? { ...th, draft: undefined } : th)));
 
   return (
     <div className="flex flex-col gap-3 p-4">
@@ -120,7 +122,7 @@ export function RiskFlowTab({ nodeId, nodeType, data, readOnly = false }: Props)
         </section>
       )}
 
-      {threats.length === 0 ? (
+      {threats.length === 0 && !readOnly ? (
         <ThreatsTab nodeId={nodeId} nodeType={nodeType} data={data} addOnly />
       ) : !readOnly && (
         <div>
@@ -154,6 +156,8 @@ function ThreatCard({ card, nodeId, data, readOnly, open, includesLinkedMeasure,
   const threats = (data.threats ?? []) as Threat[];
   const risks = (data.risks ?? []) as Risk[];
   const { threat, risk, measures, step } = card;
+  const ai = useAiT();
+  const aiDraft = threat.draft && threat.source === 'ai';
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(threat.name);
   const [description, setDescription] = useState(threat.description ?? '');
@@ -211,7 +215,7 @@ function ThreatCard({ card, nodeId, data, readOnly, open, includesLinkedMeasure,
                 {threat.cweId && <span className="ml-2 rounded bg-[#f4f1ec] px-1.5 py-0.5 font-mono text-[10px]">{threat.cweId}</span>}
                 {threat.description && <p className="mt-1">{threat.description}</p>}
               </div>
-              {!readOnly && (
+              {!readOnly && !aiDraft && (
                 <div className="flex shrink-0 items-center gap-1.5">
                   {projectId && (
                     <>
@@ -230,7 +234,7 @@ function ThreatCard({ card, nodeId, data, readOnly, open, includesLinkedMeasure,
             </div>
           )}
 
-          {threat.draft ? (
+          {aiDraft ? <p className="text-xs text-[#6b6460]">{ai.draftNote}</p> : threat.draft ? (
             !readOnly && (
               <div className="flex gap-2">
                 <button onClick={() => patchThreat({ draft: undefined })} className="rounded bg-[#1e293b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#374151]">{f.confirm}</button>

@@ -61,6 +61,14 @@ services:
       JIRA_API_TOKEN: ${JIRA_API_TOKEN:-}
       JIRA_PROJECT_MAP: ${JIRA_PROJECT_MAP:-}
 
+      # ── AI suggestions (optional)
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CRC_AI_PROVIDER: ${CRC_AI_PROVIDER:-}
+      CRC_AI_BASE_URL: ${CRC_AI_BASE_URL:-}
+      CRC_AI_MODEL: ${CRC_AI_MODEL:-}
+      CRC_AI_API_KEY: ${CRC_AI_API_KEY:-}
+      CRC_AI_OFFLINE_ORIGIN: ${CRC_AI_OFFLINE_ORIGIN:-}
+
       # ── Advisory sources and offline runtime
       CRC_OFFLINE_MODE: ${CRC_OFFLINE_MODE:-0}
       CRC_ADVISORY_FILE: ${CRC_ADVISORY_FILE:-}

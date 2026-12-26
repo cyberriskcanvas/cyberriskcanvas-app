@@ -396,7 +396,7 @@ export default function DiagramEditorClient({
       </div>
 
       {showTemplates && <TemplateModal onClose={() => setShowTemplates(false)} />}
-      {showAI && <AIAnalysisModal diagramName={diagram.name} onClose={() => setShowAI(false)} />}
+      {showAI && <AIAnalysisModal diagramName={diagram.name} canApply={!!editableVersionId} onClose={() => setShowAI(false)} />}
       {showNotes && (
         <ProjectNotesPanel
           projectId={diagram.projectId}

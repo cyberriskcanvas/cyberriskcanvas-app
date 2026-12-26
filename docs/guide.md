@@ -81,6 +81,14 @@ The built-in job rescans SBOMs for working versions and releases in their suppor
 
 Vulnerability matching uses OSV by default. You can point the connected integration at a compatible mirror or run matching against a local catalogue. The [data flow and deployment guide](data-flows.md) lists the destinations and data sent by each integration.
 
+### AI suggestions
+
+For a self-hosted model such as Ollama, set the server variables `CRC_AI_PROVIDER=openai-compatible`, `CRC_AI_BASE_URL=http://ollama:11434/v1` and `CRC_AI_MODEL` to an installed model name. The endpoint must be reachable from the Canvas app container and implement OpenAI-compatible Chat Completions. Set `CRC_AI_API_KEY` only if the endpoint uses bearer authentication. Restart Canvas after changing the configuration. Deployments already using Anthropic can keep `ANTHROPIC_API_KEY` and can optionally set `CRC_AI_MODEL`. Use `CRC_AI_PROVIDER=disabled` to turn suggestions off explicitly.
+
+Before requesting suggestions, the interface shows the model and the product context included in the request. CWE and architecture suggestions can be saved as threat drafts. Review them in the **Threats** view of the risk assessment, then confirm or reject them. Confirmation records the reviewer and time. Risk scoring is a separate step. IEC 62443 suggestions provide guidance for manual review.
+
+When using offline mode, set `CRC_AI_OFFLINE_ORIGIN` to the exact origin of your trusted internal endpoint, for example `http://ollama:11434`, to enable the OpenAI-compatible integration. Keep that origin reachable within the isolated network. [AI data flow and offline operation](data-flows.md)
+
 ### Jira Cloud work items
 
 Set `JIRA_CLOUD_URL` to your Jira Cloud site, for example `https://your-company.atlassian.net`. Set `JIRA_EMAIL` and `JIRA_API_TOKEN` to a Jira account and its API token for site-based basic authentication. Give that account browsing access only to the Jira projects needed for this integration. Set `JIRA_PROJECT_MAP` to a JSON object mapping CyberRisk Canvas product IDs to Jira project keys, for example `{"canvas-product-id":"ENG"}`. The `projects` table contains each product's `id` and `name`.

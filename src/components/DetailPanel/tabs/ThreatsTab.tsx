@@ -501,7 +501,7 @@ export function ThreatsTab({ nodeId, nodeType, data, addOnly = false }: Props) {
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <AISuggestCwe nodeId={nodeId} nodeType={nodeType} data={data} />
+      <AISuggestCwe key={nodeId} nodeId={nodeId} nodeType={nodeType} data={data} />
 
       {/* Library toggle */}
       {projectId && (

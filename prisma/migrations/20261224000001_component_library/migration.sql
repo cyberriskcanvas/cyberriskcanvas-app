@@ -22,10 +22,10 @@ CREATE TABLE "component_library_versions" (
 );
 
 -- CreateIndex
-CREATE INDEX "component_library_entries_teamId_updatedAt_idx" ON "component_library_entries"("teamId", "updatedAt");
+CREATE INDEX "component_library_entries_teamId_name_id_idx" ON "component_library_entries"("teamId", "name", "id");
 
 -- CreateIndex
-CREATE INDEX "component_library_entries_ownerId_updatedAt_idx" ON "component_library_entries"("ownerId", "updatedAt");
+CREATE INDEX "component_library_entries_ownerId_name_id_idx" ON "component_library_entries"("ownerId", "name", "id");
 
 -- AddForeignKey
 ALTER TABLE "component_library_entries" ADD CONSTRAINT "component_library_entries_teamId_fkey" FOREIGN KEY ("teamId") REFERENCES "teams"("id") ON DELETE CASCADE ON UPDATE CASCADE;

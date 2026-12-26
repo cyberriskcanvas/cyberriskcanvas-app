@@ -81,8 +81,8 @@ model ComponentLibraryEntry {
   updatedAt     DateTime                  @updatedAt
   versions      ComponentLibraryVersion[]
 
-  @@index([teamId, updatedAt])
-  @@index([ownerId, updatedAt])
+  @@index([teamId, name, id])
+  @@index([ownerId, name, id])
   @@map("component_library_entries")
 }
 

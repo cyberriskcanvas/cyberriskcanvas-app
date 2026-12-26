@@ -1,12 +1,12 @@
-import { useLanguageStore } from '@/store/languageStore';
+import { commonDe, commonEn, createI18nHook } from './common';
 
 const en = {
   architecture: 'Architecture',
-  unassigned: 'Unassigned',
+  unassigned: commonEn.unassigned,
   linkedPackages: 'Linked SBOM packages',
   edit: 'Manage architecture links',
   editPackage: (name: string) => `Manage architecture links for ${name}`,
-  close: 'Close',
+  close: commonEn.close,
   search: 'Find architecture components',
   noComponents: 'No architecture components match.',
   openInCanvas: (name: string) => `Open ${name} in the canvas`,
@@ -37,7 +37,7 @@ const de: typeof en = {
   linkedPackages: 'Verknüpfte SBOM-Pakete',
   edit: 'Architekturzuordnung bearbeiten',
   editPackage: (name) => `Architekturzuordnung für ${name} bearbeiten`,
-  close: 'Schließen',
+  close: commonDe.close,
   search: 'Architekturkomponenten suchen',
   noComponents: 'Keine passenden Architekturkomponenten gefunden.',
   openInCanvas: (name) => `${name} im Canvas öffnen`,
@@ -46,7 +46,7 @@ const de: typeof en = {
   linked: 'Zugeordnet',
   saved: 'Architekturzuordnung gespeichert.',
   unknown: 'Architekturzuordnungen konnten nicht geladen werden.',
-  retry: 'Erneut versuchen',
+  retry: commonDe.retry,
   noSnapshot: 'Für diese Version liegt kein Architektur-Snapshot vor.',
   stale: (count) => `Zuordnungen zu Paketen, die in dieser SBOM fehlen (${count})`,
   staleDescription: 'Die Zuordnungen gelten für die ursprünglichen Paketversionen. Entferne sie hier oder verknüpfe das Ersatzpaket aus dem Inventar.',
@@ -62,6 +62,4 @@ const de: typeof en = {
   exposure: { internet: 'Über Internet erreichbar', 'local-network': 'Lokales Netzwerk', physical: 'Physischer Zugriff', none: 'Kein externer Zugriff' },
 };
 
-export function useSbomArchitectureT() {
-  return useLanguageStore((state) => state.lang) === 'de' ? de : en;
-}
+export const useSbomArchitectureT = createI18nHook(en, de);

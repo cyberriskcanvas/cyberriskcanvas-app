@@ -1,4 +1,4 @@
-import { useLanguageStore } from '@/store/languageStore';
+import { commonDe, commonEn, createI18nHook } from './common';
 import { securityRequirementsEnglish, securityRequirementsGerman } from './securityRequirements';
 import { riskAssessmentEnglish, riskAssessmentGerman } from './riskAssessment';
 
@@ -6,7 +6,7 @@ const en = {
   title: 'Version comparison',
   base: 'Base version',
   target: 'Target version',
-  active: 'Working version',
+  active: commonEn.workingVersion,
   frozen: 'Frozen',
   compare: 'Compare versions',
   comparing: 'Comparing…',
@@ -42,9 +42,9 @@ const en = {
   review: (count: number) => `Reassess risks (${count})`,
   reviewDescription: 'These risks already had an acceptance or a residual assessment. Their assessment or architecture context changed.',
   reasons: { environment: 'Component version or protection context changed', connections: 'Connection changed', assessment: 'Risk assessment changed' },
-  previous: 'Previous page',
-  next: 'Next page',
-  page: (first: number, last: number, count: number) => `${first}–${last} of ${count}`,
+  previous: commonEn.previousPage,
+  next: commonEn.nextPage,
+  page: commonEn.pageRange,
   yes: 'Yes',
   no: 'No',
   csv: {
@@ -66,22 +66,22 @@ const en = {
     item: 'Item and change',
     reason: 'Reason',
     reviewScope: 'Risk review applies to the full version comparison.',
-    page: (page: number, pages: number) => `Page ${page} of ${pages}`,
+    page: commonEn.pdfPage,
   },
   fields: {
     label: 'Name', kind: 'Type', componentType: 'Component type', version: 'Version', description: 'Description',
     zone: 'Zone', protection: 'Protection profile', exposure: 'Exposure', authentication: 'Authentication', scope: 'Scope',
     personalData: 'Personal data', securityLevel: 'Security level', artifactHash: 'Artifact hash', source: 'Source', target: 'Target',
     protocol: 'Protocol', port: 'Port', encrypted: 'Encryption', stride: 'STRIDE', cweId: 'CWE',
-    initialRating: 'Initial rating', targetRating: 'Planned target risk', targetRationale: 'Planning assumptions',
+    initialRating: 'Initial rating', targetRating: riskAssessmentEnglish.targetRisk, targetRationale: 'Planning assumptions',
     residualRating: 'Residual rating', residualRationale: 'Residual rationale',
     status: 'Status', mitigation: 'Mitigation', acceptance: 'Acceptance rationale', acceptedBy: 'Accepted by',
     protectionAcceptance: 'Protection-profile acceptance', threat: 'Threat link', bsiEnvironment: 'BSI environment',
-    acceptanceExpiresOn: 'Accept until (inclusive)', reviewDueOn: 'Review on',
-    owner: 'Owner', dueDate: 'Due date', risk: 'Risk link', tests: 'Test links', requirements: 'Requirement links',
+    acceptanceExpiresOn: riskAssessmentEnglish.acceptanceExpiresOn, reviewDueOn: riskAssessmentEnglish.reviewDueOn,
+    owner: riskAssessmentEnglish.columns.owner, dueDate: riskAssessmentEnglish.columns.dueDate, risk: 'Risk link', tests: 'Test links', requirements: 'Requirement links',
     evidence: 'Evidence', verification: 'Verification', ciSource: 'CI source', steps: 'Test steps', precondition: 'Precondition', expectedResult: 'Expected result',
-    rationale: 'Rationale', acceptanceCriteria: 'Acceptance criteria', references: 'References', archived: 'Archived',
-    verificationMethod: 'Verification method',
+    rationale: securityRequirementsEnglish.rationale, acceptanceCriteria: securityRequirementsEnglish.criteria, references: securityRequirementsEnglish.references, archived: securityRequirementsEnglish.archived,
+    verificationMethod: securityRequirementsEnglish.verificationMethod,
     implementationStatus: securityRequirementsEnglish.implementationStatus,
     linkedTests: securityRequirementsEnglish.linkedTests,
     linkedEvidence: securityRequirementsEnglish.linkedEvidence,
@@ -99,7 +99,7 @@ const de: typeof en = {
   title: 'Versionsvergleich',
   base: 'Ausgangsversion',
   target: 'Zielversion',
-  active: 'Arbeitsversion',
+  active: commonDe.workingVersion,
   frozen: 'Eingefroren',
   compare: 'Versionen vergleichen',
   comparing: 'Vergleich läuft …',
@@ -135,9 +135,9 @@ const de: typeof en = {
   review: (count) => `Risiken erneut prüfen (${count})`,
   reviewDescription: 'Für diese Risiken liegt bereits eine Akzeptanz oder Restrisikobewertung vor. Die Bewertung oder der Architekturkontext haben sich geändert.',
   reasons: { environment: 'Komponentenversion oder Schutzkontext geändert', connections: 'Verbindung geändert', assessment: 'Risikobewertung geändert' },
-  previous: 'Vorherige Seite',
-  next: 'Nächste Seite',
-  page: (first, last, count) => `${first}–${last} von ${count}`,
+  previous: commonDe.previousPage,
+  next: commonDe.nextPage,
+  page: commonDe.pageRange,
   yes: 'Ja',
   no: 'Nein',
   csv: {
@@ -159,22 +159,22 @@ const de: typeof en = {
     item: 'Element und Änderung',
     reason: 'Grund',
     reviewScope: 'Die Hinweise zur Risikoprüfung gelten für den gesamten Versionsvergleich.',
-    page: (page, pages) => `Seite ${page} von ${pages}`,
+    page: commonDe.pdfPage,
   },
   fields: {
     label: 'Name', kind: 'Typ', componentType: 'Komponententyp', version: 'Version', description: 'Beschreibung',
     zone: 'Zone', protection: 'Schutzprofil', exposure: 'Erreichbarkeit', authentication: 'Authentifizierung', scope: 'Geltungsbereich',
     personalData: 'Personenbezogene Daten', securityLevel: 'Security Level', artifactHash: 'Artefakt-Hash', source: 'Quelle', target: 'Ziel',
     protocol: 'Protokoll', port: 'Port', encrypted: 'Verschlüsselung', stride: 'STRIDE', cweId: 'CWE',
-    initialRating: 'Ausgangsbewertung', targetRating: 'Geplantes Zielrisiko', targetRationale: 'Planungsannahmen',
+    initialRating: 'Ausgangsbewertung', targetRating: riskAssessmentGerman.targetRisk, targetRationale: 'Planungsannahmen',
     residualRating: 'Restrisikobewertung', residualRationale: 'Restrisikobegründung',
     status: 'Status', mitigation: 'Minderung', acceptance: 'Akzeptanzbegründung', acceptedBy: 'Akzeptiert von',
     protectionAcceptance: 'Akzeptanz durch Schutzprofil', threat: 'Verknüpfte Bedrohung', bsiEnvironment: 'BSI-Umgebung',
-    acceptanceExpiresOn: 'Akzeptiert bis (einschließlich)', reviewDueOn: 'Wiedervorlage am',
-    owner: 'Verantwortlich', dueDate: 'Fällig am', risk: 'Verknüpftes Risiko', tests: 'Verknüpfte Tests', requirements: 'Verknüpfte Anforderungen',
+    acceptanceExpiresOn: riskAssessmentGerman.acceptanceExpiresOn, reviewDueOn: riskAssessmentGerman.reviewDueOn,
+    owner: riskAssessmentGerman.columns.owner, dueDate: riskAssessmentGerman.columns.dueDate, risk: 'Verknüpftes Risiko', tests: 'Verknüpfte Tests', requirements: 'Verknüpfte Anforderungen',
     evidence: 'Nachweise', verification: 'Verifizierung', ciSource: 'CI-Quelle', steps: 'Testschritte', precondition: 'Vorbedingung', expectedResult: 'Erwartetes Ergebnis',
-    rationale: 'Begründung', acceptanceCriteria: 'Akzeptanzkriterien', references: 'Referenzen', archived: 'Archiviert',
-    verificationMethod: 'Verifikationsmethode',
+    rationale: securityRequirementsGerman.rationale, acceptanceCriteria: securityRequirementsGerman.criteria, references: securityRequirementsGerman.references, archived: securityRequirementsGerman.archived,
+    verificationMethod: securityRequirementsGerman.verificationMethod,
     implementationStatus: securityRequirementsGerman.implementationStatus,
     linkedTests: securityRequirementsGerman.linkedTests,
     linkedEvidence: securityRequirementsGerman.linkedEvidence,
@@ -188,9 +188,7 @@ const de: typeof en = {
   unavailableAsset: riskAssessmentGerman.treatment.missingAsset,
 };
 
-export function useVersionComparisonT() {
-  return useLanguageStore((state) => state.lang) === 'de' ? de : en;
-}
+export const useVersionComparisonT = createI18nHook(en, de);
 
 export type VersionComparisonT = typeof en;
 export const versionComparisonEnglish = en;

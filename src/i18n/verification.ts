@@ -1,4 +1,4 @@
-import { useLanguageStore } from '@/store/languageStore';
+import { commonDe, commonEn, createI18nHook } from './common';
 import type { VerificationTest } from '@/utils/measureVerification';
 
 const en = {
@@ -12,9 +12,9 @@ const en = {
   deletedTest: 'Deleted test',
   removeMissing: 'Saving removes links to tests that have been deleted.',
   removeMissingRequirements: 'Saving removes links to requirements unavailable in this product version.',
-  save: 'Save',
-  saving: 'Saving…',
-  cancel: 'Cancel',
+  save: commonEn.save,
+  saving: commonEn.saving,
+  cancel: commonEn.cancel,
   statuses: {
     'not-applicable': 'Not applicable', unlinked: 'No tests linked', pending: 'Pending verification',
     verified: 'Verified', failed: 'Failed', missing: 'Test link missing', unknown: 'CI result not recorded at release',
@@ -49,7 +49,7 @@ const en = {
   missing: 'This entry no longer exists. Reload the diagram.',
   'tests-changed': 'A selected test was removed. Reload the diagram and update the links.',
   'requirements-changed': 'A selected requirement was archived or removed. Reload the diagram and update the links.',
-  'version-changed': 'The product version changed. Reload the diagram to continue editing.',
+  'version-changed': commonEn.versionChanged,
 };
 
 const de: typeof en = {
@@ -63,9 +63,9 @@ const de: typeof en = {
   deletedTest: 'Gelöschter Test',
   removeMissing: 'Beim Speichern werden Verknüpfungen zu gelöschten Tests entfernt.',
   removeMissingRequirements: 'Beim Speichern werden Verknüpfungen zu Anforderungen entfernt, die in dieser Produktversion fehlen.',
-  save: 'Speichern',
-  saving: 'Wird gespeichert …',
-  cancel: 'Abbrechen',
+  save: commonDe.save,
+  saving: commonDe.saving,
+  cancel: commonDe.cancel,
   statuses: {
     'not-applicable': 'Nicht anwendbar', unlinked: 'Keine Tests zugeordnet', pending: 'Verifizierung offen',
     verified: 'Verifiziert', failed: 'Fehlgeschlagen', missing: 'Testverknüpfung fehlt', unknown: 'CI-Ergebnis bei Freigabe nicht erfasst',
@@ -100,7 +100,7 @@ const de: typeof en = {
   missing: 'Dieser Eintrag wurde entfernt. Lade das Diagramm neu.',
   'tests-changed': 'Ein ausgewählter Test wurde entfernt. Lade das Diagramm neu und aktualisiere die Zuordnungen.',
   'requirements-changed': 'Eine ausgewählte Anforderung wurde archiviert oder entfernt. Lade das Diagramm neu und aktualisiere die Zuordnungen.',
-  'version-changed': 'Die Produktversion hat sich geändert. Lade das Diagramm neu, um weiterzuarbeiten.',
+  'version-changed': commonDe.versionChanged,
 };
 
 export const verificationEnglish = en;
@@ -114,6 +114,4 @@ export function formatVerificationTest(test: VerificationTest, t: typeof en) {
   };
 }
 
-export function useVerificationT() {
-  return useLanguageStore((state) => state.lang) === 'de' ? de : en;
-}
+export const useVerificationT = createI18nHook(en, de);

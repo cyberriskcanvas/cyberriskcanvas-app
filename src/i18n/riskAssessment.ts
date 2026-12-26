@@ -1,4 +1,4 @@
-import { useLanguageStore } from '@/store/languageStore';
+import { commonDe, commonEn, createI18nHook } from './common';
 
 const en = {
   title: 'Risk assessment',
@@ -39,7 +39,7 @@ const en = {
     allLevels: 'All risk levels',
     dueReviews: 'Due for review only',
     unavailable: 'Filter value unavailable',
-    unassigned: 'Unassigned',
+    unassigned: commonEn.unassigned,
     sort: 'Sort by',
     defaultSort: 'Default order',
     riskHigh: 'Highest risk first',
@@ -92,9 +92,9 @@ const en = {
   linkedMissing: 'The linked risk is no longer available in this diagram.',
   linkedVersionChanged: 'This link refers to an earlier working version. Open the version comparison again to review the current risk.',
   edit: 'Edit risk',
-  save: 'Save',
-  saving: 'Saving…',
-  cancel: 'Cancel',
+  save: commonEn.save,
+  saving: commonEn.saving,
+  cancel: commonEn.cancel,
   original: 'Initial assessment',
   likelihood: 'Likelihood',
   impact: 'Impact',
@@ -112,12 +112,12 @@ const en = {
     search: 'Search evidence files',
     loading: 'Loading evidence…',
     failed: 'Evidence could not be loaded.',
-    retry: 'Try again',
+    retry: commonEn.retry,
     emptyCatalogue: 'There are no evidence files to link.',
     noMatches: 'No evidence files match the search.',
     unavailable: 'Evidence file unavailable',
     version: 'Evidence version',
-    working: 'Working version',
+    working: commonEn.workingVersion,
     noDecisions: 'There are no linked files for risk decisions in this version.',
     versionUnavailable: 'The selected version is unavailable.',
   },
@@ -137,7 +137,7 @@ const en = {
   saved: 'Assessment saved.',
   conflict: 'This risk changed in another session. The latest values are shown.',
   missing: 'This risk no longer exists. Reload the diagram to refresh the list.',
-  'version-changed': 'The product version changed. Reload the diagram to continue editing.',
+  'version-changed': commonEn.versionChanged,
   invalid: 'Check the ratings and dates. Enter a justification for the residual risk.',
   'invalid-assignee': 'Choose a current project member as the risk owner.',
   'requirements-changed': 'A selected requirement was archived or removed. Reload the diagram and update the links.',
@@ -185,7 +185,7 @@ const de: typeof en = {
     allLevels: 'Alle Risikostufen',
     dueReviews: 'Nur fällige Wiedervorlagen',
     unavailable: 'Filterwert nicht verfügbar',
-    unassigned: 'Nicht zugewiesen',
+    unassigned: commonDe.unassigned,
     sort: 'Sortieren nach',
     defaultSort: 'Standardreihenfolge',
     riskHigh: 'Höchstes Risiko zuerst',
@@ -238,9 +238,9 @@ const de: typeof en = {
   linkedMissing: 'Das verlinkte Risiko ist in diesem Diagramm nicht mehr verfügbar.',
   linkedVersionChanged: 'Der Link verweist auf eine frühere Arbeitsversion. Öffne den Versionsvergleich erneut, um das aktuelle Risiko zu prüfen.',
   edit: 'Risiko bearbeiten',
-  save: 'Speichern',
-  saving: 'Wird gespeichert …',
-  cancel: 'Abbrechen',
+  save: commonDe.save,
+  saving: commonDe.saving,
+  cancel: commonDe.cancel,
   original: 'Ausgangsbewertung',
   likelihood: 'Eintrittswahrscheinlichkeit',
   impact: 'Auswirkung',
@@ -258,12 +258,12 @@ const de: typeof en = {
     search: 'Nachweisdateien durchsuchen',
     loading: 'Nachweise werden geladen …',
     failed: 'Die Nachweise konnten nicht geladen werden.',
-    retry: 'Erneut versuchen',
+    retry: commonDe.retry,
     emptyCatalogue: 'Es gibt keine Nachweisdateien zum Verknüpfen.',
     noMatches: 'Keine Nachweisdateien entsprechen der Suche.',
     unavailable: 'Nachweisdatei nicht verfügbar',
     version: 'Nachweise aus Version',
-    working: 'Arbeitsversion',
+    working: commonDe.workingVersion,
     noDecisions: 'In dieser Version sind keine Nachweisdateien mit Risikoentscheidungen verknüpft.',
     versionUnavailable: 'Die ausgewählte Version ist nicht verfügbar.',
   },
@@ -283,7 +283,7 @@ const de: typeof en = {
   saved: 'Bewertung gespeichert.',
   conflict: 'Dieses Risiko wurde in einer anderen Sitzung geändert. Die aktuellen Werte werden angezeigt.',
   missing: 'Dieses Risiko wurde entfernt. Lade das Diagramm neu, um die Liste zu aktualisieren.',
-  'version-changed': 'Die Produktversion hat sich geändert. Lade das Diagramm neu, um weiterzuarbeiten.',
+  'version-changed': commonDe.versionChanged,
   invalid: 'Prüfe die Bewertungen und Termine. Begründe das Restrisiko, falls du eines erfasst hast.',
   'invalid-assignee': 'Wähle ein aktuelles Projektmitglied als Risikoeigentümer.',
   'requirements-changed': 'Eine ausgewählte Anforderung wurde archiviert oder entfernt. Lade das Diagramm neu und aktualisiere die Verknüpfungen.',
@@ -292,8 +292,6 @@ const de: typeof en = {
   failed: 'Die Bewertung konnte nicht gespeichert werden. Versuche es erneut.',
 };
 
-export function useRiskAssessmentT() {
-  return useLanguageStore((state) => state.lang) === 'de' ? de : en;
-}
+export const useRiskAssessmentT = createI18nHook(en, de);
 
 export { en as riskAssessmentEnglish, de as riskAssessmentGerman };

@@ -1,10 +1,10 @@
-import { useLanguageStore } from '@/store/languageStore';
+import { commonDe, commonEn, createI18nHook } from './common';
 
 const en = {
   title: 'Component library', close: 'Close component library', search: 'Search components', component: 'Component', version: 'Library version',
   loading: 'Loading library…', empty: 'Publish a canvas component to start the library.', noMatches: 'No matching components.',
   insert: 'Insert component', inserting: 'Loading component…', loadFailed: 'The component library could not be loaded.',
-  unavailable: 'This component or its selected version is unavailable.', retry: 'Reload',
+  unavailable: 'This component or its selected version is unavailable.', retry: commonEn.reload,
   publishSection: 'Publish selected component', chooseSource: 'Select a hardware or software component in the canvas to publish it.',
   destination: 'Publish to', newEntry: 'New library entry', name: 'Library name', publish: 'Publish version', publishing: 'Publishing…',
   saved: (version: number) => `Library version ${version} saved.`, conflict: 'A new version was published in another session. The latest version is shown.',
@@ -42,7 +42,7 @@ const en = {
     lifecycleSource: 'Lifecycle source' },
   lifecycle: {
     title: 'Manufacturer and lifecycle', edit: 'Edit lifecycle', save: 'Save lifecycle', saved: 'Lifecycle saved.',
-    cancel: 'Cancel', empty: 'No lifecycle details recorded.', sourceLink: 'Open lifecycle source',
+    cancel: commonEn.cancel, empty: 'No lifecycle details recorded.', sourceLink: 'Open lifecycle source',
     supportEnded: 'Support ended', endOfLifeReached: 'End of life reached',
     invalid: 'Check the manufacturer, dates and source link.', failed: 'The lifecycle details could not be saved.',
     conflict: 'The lifecycle details changed in another session.', reload: 'Load current details',
@@ -67,7 +67,7 @@ const de: typeof en = {
   title: 'Komponentenbibliothek', close: 'Komponentenbibliothek schließen', search: 'Komponenten suchen', component: 'Komponente', version: 'Bibliotheksversion',
   loading: 'Bibliothek wird geladen …', empty: 'Veröffentliche eine Canvas-Komponente, um die Bibliothek anzulegen.', noMatches: 'Keine passenden Komponenten.',
   insert: 'Komponente einfügen', inserting: 'Komponente wird geladen …', loadFailed: 'Die Komponentenbibliothek konnte nicht geladen werden.',
-  unavailable: 'Diese Komponente oder die gewählte Version ist nicht verfügbar.', retry: 'Neu laden',
+  unavailable: 'Diese Komponente oder die gewählte Version ist nicht verfügbar.', retry: commonDe.reload,
   publishSection: 'Ausgewählte Komponente veröffentlichen', chooseSource: 'Wähle im Canvas eine Hardware- oder Softwarekomponente zum Veröffentlichen aus.',
   destination: 'Veröffentlichen in', newEntry: 'Neuer Bibliothekseintrag', name: 'Bibliotheksname', publish: 'Version veröffentlichen', publishing: 'Wird veröffentlicht …',
   saved: (version) => `Bibliotheksversion ${version} gespeichert.`, conflict: 'In einer anderen Sitzung wurde eine neue Version veröffentlicht. Die aktuelle Version wird angezeigt.',
@@ -105,7 +105,7 @@ const de: typeof en = {
     lifecycleSource: 'Quelle zum Lebenszyklus' },
   lifecycle: {
     title: 'Hersteller und Lebenszyklus', edit: 'Lebenszyklus bearbeiten', save: 'Lebenszyklus speichern', saved: 'Lebenszyklus gespeichert.',
-    cancel: 'Abbrechen', empty: 'Keine Angaben zum Lebenszyklus erfasst.', sourceLink: 'Quelle zum Lebenszyklus öffnen',
+    cancel: commonDe.cancel, empty: 'Keine Angaben zum Lebenszyklus erfasst.', sourceLink: 'Quelle zum Lebenszyklus öffnen',
     supportEnded: 'Support abgelaufen', endOfLifeReached: 'End-of-Life erreicht',
     invalid: 'Überprüfe Hersteller, Datumsangaben und Quellenlink.', failed: 'Die Angaben zum Lebenszyklus konnten nicht gespeichert werden.',
     conflict: 'Die Angaben zum Lebenszyklus wurden in einer anderen Sitzung geändert.', reload: 'Aktuelle Angaben laden',
@@ -126,6 +126,4 @@ const de: typeof en = {
   confirmReview: 'Prüfung bestätigen', reviewFailed: 'Die Prüfung konnte nicht gespeichert werden. Prüfe den aktuellen Hinweis und versuche es erneut.',
 };
 
-export function useComponentLibraryT() {
-  return useLanguageStore((state) => state.lang) === 'de' ? de : en;
-}
+export const useComponentLibraryT = createI18nHook(en, de);

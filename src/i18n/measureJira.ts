@@ -1,4 +1,4 @@
-import { useLanguageStore } from '@/store/languageStore';
+import { createI18nHookWithLang } from './common';
 
 const en = {
   title: 'Jira', close: 'Close Jira details', issueKey: 'Issue key', link: 'Link issue', sync: 'Refresh Jira status', unlink: 'Remove link',
@@ -22,7 +22,4 @@ const de: typeof en = {
   conflict: 'Die Jira-Verknüpfung wurde in einer anderen Sitzung geändert. Der aktuelle Stand wird angezeigt.', failed: 'Die Jira-Verknüpfung konnte nicht aktualisiert werden.',
 };
 
-export function useMeasureJiraT() {
-  const language = useLanguageStore((state) => state.lang);
-  return { language, t: language === 'de' ? de : en };
-}
+export const useMeasureJiraT = createI18nHookWithLang(en, de);

@@ -1,9 +1,10 @@
 import { useLanguageStore } from '@/store/languageStore';
+import { commonDe, commonEn } from './common';
 
 const en = {
   title: 'CRA release dossier',
   version: 'Product release',
-  release: (number: number, label: string) => `Release v${number}${label ? ` · ${label}` : ''}`,
+  release: commonEn.release,
   intro: 'Export the recorded release as a PDF, JSON and the original evidence files.',
   download: 'Download dossier ZIP',
   loading: 'Loading releases…',
@@ -11,7 +12,7 @@ const en = {
   preparing: 'Preparing dossier…',
   filesProgress: (done: number, total: number) => `Reading originals (${done}/${total})…`,
   failed: 'The dossier could not be loaded. Try again.',
-  retry: 'Try again',
+  retry: commonEn.retry,
   tooLarge: (limit: number) => `The original evidence exceeds ${limit} MiB. Download its files separately.`,
   tooMany: 'There are too many original files for one ZIP.',
   unavailableFiles: (count: number) => `The dossier lists ${count} unavailable original file(s).`,
@@ -37,7 +38,7 @@ const en = {
 const de: typeof en = {
   title: 'CRA-Freigabedossier',
   version: 'Produktfreigabe',
-  release: (number, label) => `Freigabe v${number}${label ? ` · ${label}` : ''}`,
+  release: commonDe.release,
   intro: 'Die dokumentierte Freigabe als PDF, JSON und Originalnachweise exportieren.',
   download: 'Dossier-ZIP herunterladen',
   loading: 'Freigaben werden geladen …',
@@ -45,7 +46,7 @@ const de: typeof en = {
   preparing: 'Dossier wird erstellt …',
   filesProgress: (done, total) => `Originale werden geladen (${done}/${total}) …`,
   failed: 'Das Dossier konnte nicht geladen werden. Versuche es erneut.',
-  retry: 'Erneut versuchen',
+  retry: commonDe.retry,
   tooLarge: (limit) => `Die Originalnachweise überschreiten ${limit} MiB. Lade die Dateien einzeln herunter.`,
   tooMany: 'Es gibt zu viele Originaldateien für ein ZIP.',
   unavailableFiles: (count) => `Das Dossier führt ${count} nicht verfügbare Originaldatei(en) auf.`,

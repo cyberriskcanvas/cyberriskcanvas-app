@@ -1,4 +1,4 @@
-import { useLanguageStore } from '@/store/languageStore';
+import { createI18nHook } from './common';
 
 const en = {
   title: 'IEC 62443 gaps by zone', zone: 'Zone', unzoned: 'Outside defined zones', target: 'Component targets', noTarget: 'No target recorded',
@@ -30,6 +30,4 @@ const de: typeof en = {
   },
 };
 
-export function useIecZoneGapsT() {
-  return useLanguageStore((state) => state.lang) === 'de' ? de : en;
-}
+export const useIecZoneGapsT = createI18nHook(en, de);

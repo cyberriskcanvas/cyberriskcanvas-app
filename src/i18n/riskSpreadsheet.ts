@@ -1,4 +1,4 @@
-import { useLanguageStore } from '@/store/languageStore';
+import { createI18nHook } from './common';
 import type { RiskImportIssue } from '@/utils/riskSpreadsheet';
 
 const en = {
@@ -117,6 +117,4 @@ const de: typeof en = {
   },
 };
 
-export function useRiskSpreadsheetT() {
-  return useLanguageStore((state) => state.lang) === 'de' ? de : en;
-}
+export const useRiskSpreadsheetT = createI18nHook(en, de);

@@ -1,4 +1,4 @@
-import { useLanguageStore } from '@/store/languageStore';
+import { commonDe, commonEn, createI18nHook } from './common';
 
 const en = {
   title: 'Requirements',
@@ -8,7 +8,7 @@ const en = {
   rationale: 'Rationale',
   criteria: 'Acceptance criteria',
   owner: 'Owner',
-  unassigned: 'Unassigned',
+  unassigned: commonEn.unassigned,
   verificationMethod: 'Verification method',
   implementationStatus: 'Implementation status',
   implementationStatuses: { open: 'Open', 'in-progress': 'In progress', implemented: 'Implemented' },
@@ -19,8 +19,8 @@ const en = {
   archived: 'Archived',
   active: 'Active',
   save: 'Save requirement',
-  saving: 'Saving…',
-  cancel: 'Cancel',
+  saving: commonEn.saving,
+  cancel: commonEn.cancel,
   empty: 'This product has no security requirements yet.',
   noMatches: 'No requirements match your search.',
   diagramMeasures: 'Measures in this diagram',
@@ -40,7 +40,7 @@ const en = {
   noAvailableTests: 'This product has no security tests.',
   noAvailableEvidence: 'This product has no uploaded evidence files.',
   registerVersion: 'Requirements version',
-  workingVersion: 'Working version',
+  workingVersion: commonEn.workingVersion,
   loadingVerification: 'Loading risks, security tests and evidence…',
   verificationLoadFailed: 'The risks, security tests and evidence could not be loaded. Reopen this view to retry.',
   'links-changed': 'A selected test or evidence file is no longer available. Reopen the requirements view and update the links.',
@@ -50,7 +50,7 @@ const en = {
   'invalid-assignee': 'Choose a current project member as the owner.',
   saved: 'Requirement saved.',
   conflict: 'This requirement changed in another session. The latest values are shown.',
-  'version-changed': 'The product version changed. Reload the diagram to continue editing.',
+  'version-changed': commonEn.versionChanged,
   failed: 'The requirement could not be saved. Try again.',
 };
 
@@ -62,7 +62,7 @@ const de: typeof en = {
   rationale: 'Begründung',
   criteria: 'Akzeptanzkriterien',
   owner: 'Verantwortlich',
-  unassigned: 'Nicht zugewiesen',
+  unassigned: commonDe.unassigned,
   verificationMethod: 'Verifikationsmethode',
   implementationStatus: 'Umsetzungsstatus',
   implementationStatuses: { open: 'Offen', 'in-progress': 'In Arbeit', implemented: 'Umgesetzt' },
@@ -73,8 +73,8 @@ const de: typeof en = {
   archived: 'Archiviert',
   active: 'Aktiv',
   save: 'Anforderung speichern',
-  saving: 'Wird gespeichert …',
-  cancel: 'Abbrechen',
+  saving: commonDe.saving,
+  cancel: commonDe.cancel,
   empty: 'Für dieses Produkt sind noch keine Sicherheitsanforderungen erfasst.',
   noMatches: 'Keine Anforderungen entsprechen der Suche.',
   diagramMeasures: 'Maßnahmen in diesem Diagramm',
@@ -94,7 +94,7 @@ const de: typeof en = {
   noAvailableTests: 'Für dieses Produkt sind keine Sicherheitstests vorhanden.',
   noAvailableEvidence: 'Für dieses Produkt wurden keine Nachweisdateien hochgeladen.',
   registerVersion: 'Version der Anforderungen',
-  workingVersion: 'Arbeitsversion',
+  workingVersion: commonDe.workingVersion,
   loadingVerification: 'Risiken, Sicherheitstests und Nachweise werden geladen …',
   verificationLoadFailed: 'Risiken, Sicherheitstests und Nachweise konnten nicht geladen werden. Öffne diese Ansicht erneut.',
   'links-changed': 'Ein ausgewählter Test oder Nachweis ist nicht mehr verfügbar. Öffne die Anforderungsansicht erneut und aktualisiere die Verknüpfungen.',
@@ -104,13 +104,11 @@ const de: typeof en = {
   'invalid-assignee': 'Wähle ein aktuelles Projektmitglied als verantwortliche Person.',
   saved: 'Anforderung gespeichert.',
   conflict: 'Diese Anforderung wurde in einer anderen Sitzung geändert. Die aktuellen Werte werden angezeigt.',
-  'version-changed': 'Die Produktversion hat sich geändert. Lade das Diagramm neu, um weiterzuarbeiten.',
+  'version-changed': commonDe.versionChanged,
   failed: 'Die Anforderung konnte nicht gespeichert werden. Versuche es erneut.',
 };
 
 export const securityRequirementsEnglish = en;
 export const securityRequirementsGerman = de;
 
-export function useSecurityRequirementsT() {
-  return useLanguageStore((state) => state.lang) === 'de' ? de : en;
-}
+export const useSecurityRequirementsT = createI18nHook(en, de);

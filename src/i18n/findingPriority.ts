@@ -1,4 +1,4 @@
-import { useLanguageStore } from '@/store/languageStore';
+import { createI18nHook } from './common';
 import { elevatedEpss } from '@/utils/findingPriority';
 
 const en = {
@@ -46,6 +46,4 @@ const de: typeof en = {
 };
 
 export type FindingPriorityLabels = typeof en;
-export function useFindingPriorityT() {
-  return useLanguageStore((state) => state.lang) === 'de' ? de : en;
-}
+export const useFindingPriorityT = createI18nHook(en, de);

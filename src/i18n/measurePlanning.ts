@@ -1,4 +1,4 @@
-import { useLanguageStore } from '@/store/languageStore';
+import { commonDe, commonEn, createI18nHookWithLang } from './common';
 import { measureEscalationDays, measureReminderDays } from '@/utils/measureDeadlines';
 
 const en = {
@@ -13,7 +13,7 @@ const en = {
   noMeasures: 'This product has no measures yet.',
   noMatches: 'No measures match these filters.',
   search: 'Search measures',
-  reload: 'Reload',
+  reload: commonEn.reload,
   filterStatus: 'Status',
   anyStatus: 'All statuses',
   measure: 'Measure',
@@ -21,7 +21,7 @@ const en = {
   owner: 'Assignee',
   dueDate: 'Due date',
   status: 'Status',
-  unassigned: 'Unassigned',
+  unassigned: commonEn.unassigned,
   manualOwner: 'Other name',
   manualName: 'Assignee name',
   formerMember: 'Outside the product team',
@@ -35,9 +35,9 @@ const en = {
   },
   edit: 'Edit plan',
   actions: 'Actions',
-  save: 'Save',
-  saving: 'Saving…',
-  cancel: 'Cancel',
+  save: commonEn.save,
+  saving: commonEn.saving,
+  cancel: commonEn.cancel,
   openCanvas: 'Open in canvas',
   openWorklist: 'Open in measure worklist',
   linkedMissing: 'The linked measure is no longer available here.',
@@ -61,7 +61,7 @@ const en = {
   archive: {
     version: 'Product version',
     working: (number?: number) => number === undefined ? 'Working version' : `Working version (v${number})`,
-    release: (number: number, label: string) => `Release v${number}${label ? ` · ${label}` : ''}`,
+    release: commonEn.release,
     heading: (number: number, date: string | null) => `Release v${number} · Read-only snapshot${date ? ` · ${date} UTC` : ''}`,
     scope: 'The PDF and evidence ZIP cover the full release. The separate CSV download follows the current filters.',
     workingPdf: 'Export working version PDF',
@@ -90,7 +90,7 @@ const en = {
       empty: 'No measures were recorded for this release.',
       location: 'Diagram / Component',
       legacyNames: 'Some diagram names were not recorded at release. The current names are shown for those diagrams.',
-      page: (page: number, pages: number) => `Page ${page} of ${pages}`,
+      page: commonEn.pdfPage,
     },
   },
   worklistSaveFailed: 'The canvas changes could not be saved. Try opening the worklist again.',
@@ -102,9 +102,9 @@ const en = {
   'invalid-assignee': 'This person is no longer assignable to the product. Reload the list.',
   'invalid-deputy': 'This deputy is no longer available for the product. Reload the list.',
   failed: 'The plan could not be saved. Try again.',
-  back: 'Previous page',
-  next: 'Next page',
-  page: (first: number, last: number, count: number) => `${first}–${last} of ${count}`,
+  back: commonEn.previousPage,
+  next: commonEn.nextPage,
+  page: commonEn.pageRange,
   history: {
     open: 'History',
     title: 'Planning history',
@@ -112,7 +112,7 @@ const en = {
     empty: 'No planning changes have been recorded for this measure.',
     loading: 'Loading history…',
     error: 'The planning history could not be loaded.',
-    retry: 'Try again',
+    retry: commonEn.retry,
     close: 'Close history',
     more: 'Load older entries',
     recordedValues: 'Recorded values',
@@ -149,7 +149,7 @@ const de: typeof en = {
   noMeasures: 'Für dieses Produkt wurden noch keine Maßnahmen erfasst.',
   noMatches: 'Keine Maßnahmen entsprechen diesen Filtern.',
   search: 'Maßnahmen suchen',
-  reload: 'Neu laden',
+  reload: commonDe.reload,
   filterStatus: 'Status',
   anyStatus: 'Alle Status',
   measure: 'Maßnahme',
@@ -157,7 +157,7 @@ const de: typeof en = {
   owner: 'Verantwortlich',
   dueDate: 'Fällig am',
   status: 'Status',
-  unassigned: 'Nicht zugewiesen',
+  unassigned: commonDe.unassigned,
   manualOwner: 'Anderer Name',
   manualName: 'Name der verantwortlichen Person',
   formerMember: 'Außerhalb des Produktteams',
@@ -171,9 +171,9 @@ const de: typeof en = {
   },
   edit: 'Planung bearbeiten',
   actions: 'Aktionen',
-  save: 'Speichern',
-  saving: 'Wird gespeichert …',
-  cancel: 'Abbrechen',
+  save: commonDe.save,
+  saving: commonDe.saving,
+  cancel: commonDe.cancel,
   openCanvas: 'Im Canvas öffnen',
   openWorklist: 'In Maßnahmenübersicht öffnen',
   linkedMissing: 'Die verlinkte Maßnahme ist hier nicht mehr verfügbar.',
@@ -197,7 +197,7 @@ const de: typeof en = {
   archive: {
     version: 'Produktversion',
     working: (number) => number === undefined ? 'Arbeitsversion' : `Arbeitsversion (v${number})`,
-    release: (number, label) => `Freigabe v${number}${label ? ` · ${label}` : ''}`,
+    release: commonDe.release,
     heading: (number, date) => `Freigabe v${number} · Schreibgeschützter Stand${date ? ` · ${date} UTC` : ''}`,
     scope: 'PDF-Anlage und Nachweispaket decken die gesamte Freigabe ab. Der einzelne CSV-Export übernimmt die aktuellen Filter.',
     workingPdf: 'PDF der Arbeitsversion exportieren',
@@ -226,7 +226,7 @@ const de: typeof en = {
       empty: 'Für diese Freigabe wurden keine Maßnahmen erfasst.',
       location: 'Diagramm / Komponente',
       legacyNames: 'Einige Diagrammnamen wurden bei der Freigabe nicht gespeichert. Für diese Diagramme werden die heutigen Namen angezeigt.',
-      page: (page, pages) => `Seite ${page} von ${pages}`,
+      page: commonDe.pdfPage,
     },
   },
   worklistSaveFailed: 'Die Änderungen im Canvas konnten nicht gespeichert werden. Versuche erneut, die Maßnahmenübersicht zu öffnen.',
@@ -238,9 +238,9 @@ const de: typeof en = {
   'invalid-assignee': 'Diese Person kann dem Produkt nicht mehr zugewiesen werden. Lade die Liste neu.',
   'invalid-deputy': 'Diese Stellvertretung ist für das Produkt nicht mehr verfügbar. Lade die Liste neu.',
   failed: 'Die Planung konnte nicht gespeichert werden. Versuche es erneut.',
-  back: 'Vorherige Seite',
-  next: 'Nächste Seite',
-  page: (first, last, count) => `${first}–${last} von ${count}`,
+  back: commonDe.previousPage,
+  next: commonDe.nextPage,
+  page: commonDe.pageRange,
   history: {
     open: 'Verlauf',
     title: 'Planungsverlauf',
@@ -248,7 +248,7 @@ const de: typeof en = {
     empty: 'Für diese Maßnahme sind noch keine Planungsänderungen protokolliert.',
     loading: 'Verlauf wird geladen …',
     error: 'Der Planungsverlauf konnte nicht geladen werden.',
-    retry: 'Erneut versuchen',
+    retry: commonDe.retry,
     close: 'Verlauf schließen',
     more: 'Ältere Einträge laden',
     recordedValues: 'Protokollierte Werte',
@@ -273,7 +273,4 @@ const de: typeof en = {
   },
 };
 
-export function useMeasurePlanningT() {
-  const language = useLanguageStore((state) => state.lang);
-  return { t: language === 'de' ? de : en, language };
-}
+export const useMeasurePlanningT = createI18nHookWithLang(en, de);

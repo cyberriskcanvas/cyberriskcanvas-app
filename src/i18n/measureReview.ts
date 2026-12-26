@@ -1,4 +1,4 @@
-import { useLanguageStore } from '@/store/languageStore';
+import { commonDe, commonEn, createI18nHookWithLang } from './common';
 
 const en = {
   title: 'Measure approval',
@@ -14,7 +14,7 @@ const en = {
   decidedBy: (name: string) => `Decided by ${name}`,
   earlier: 'Previous requests', more: 'Load older requests',
   loading: 'Loading approval…', saving: 'Saving approval…', saved: 'Approval updated.',
-  retry: 'Try again', failed: 'The approval could not be loaded or saved.',
+  retry: commonEn.retry, failed: 'The approval could not be loaded or saved.',
   invalid: 'Check the decision and the note.', unavailable: 'Approval is unavailable for this version or measure.',
   forbidden: 'Your current role or assignment does not allow this decision.',
   changed: 'The measure, evidence or request changed. Review the current details before continuing.',
@@ -36,7 +36,7 @@ const de: typeof en = {
   decidedBy: (name) => `Entschieden von ${name}`,
   earlier: 'Frühere Anfragen', more: 'Ältere Anfragen laden',
   loading: 'Freigabe wird geladen …', saving: 'Freigabe wird gespeichert …', saved: 'Freigabe aktualisiert.',
-  retry: 'Erneut versuchen', failed: 'Die Freigabe konnte nicht geladen oder gespeichert werden.',
+  retry: commonDe.retry, failed: 'Die Freigabe konnte nicht geladen oder gespeichert werden.',
   invalid: 'Überprüfe die Entscheidung und die Notiz.', unavailable: 'Die Freigabe ist für diese Version oder Maßnahme nicht verfügbar.',
   forbidden: 'Deine aktuelle Rolle oder Zuweisung erlaubt diese Entscheidung nicht.',
   changed: 'Die Maßnahme, ihr Nachweis oder die Anfrage hat sich geändert. Prüfe den aktuellen Stand.',
@@ -44,7 +44,4 @@ const de: typeof en = {
   'no-reviewer': 'Für diese Anfrage ist keine unabhängige Produktteam-Leitung verfügbar.',
 };
 
-export function useMeasureReviewT() {
-  const language = useLanguageStore((state) => state.lang);
-  return { language, t: language === 'de' ? de : en };
-}
+export const useMeasureReviewT = createI18nHookWithLang(en, de);

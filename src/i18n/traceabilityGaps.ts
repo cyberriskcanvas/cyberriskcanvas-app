@@ -1,4 +1,4 @@
-import { useLanguageStore } from '@/store/languageStore';
+import { commonDe, commonEn, createI18nHook } from './common';
 import type { TraceabilityGapKind, TraceabilityMetric } from '@/utils/traceabilityGaps';
 
 const en = {
@@ -13,7 +13,7 @@ const en = {
   loading: 'Checking product diagrams…',
   failed: 'The product gaps could not be loaded.',
   changed: 'The working version changed during the check.',
-  retry: 'Try again',
+  retry: commonEn.retry,
   kind: 'Gap',
   entry: 'Affected entry',
   details: 'Details',
@@ -43,9 +43,9 @@ const en = {
   count: (shown: number, total: number) => `${shown} of ${total} gaps`,
   empty: 'No gaps found in the entries checked.',
   emptyFilter: 'No gaps match this filter.',
-  previous: 'Previous page',
-  next: 'Next page',
-  page: (first: number, last: number, total: number) => `${first}–${last} of ${total}`,
+  previous: commonEn.previousPage,
+  next: commonEn.nextPage,
+  page: commonEn.pageRange,
   kinds: {
     'threat-without-risk': 'Threat without a risk rating',
     'high-risk-without-measure': 'High or critical risk without a measure',
@@ -68,7 +68,7 @@ const de: typeof en = {
   loading: 'Produktdiagramme werden geprüft …',
   failed: 'Die Lücken für das Produkt konnten nicht geladen werden.',
   changed: 'Die Arbeitsversion hat sich während der Prüfung geändert.',
-  retry: 'Erneut versuchen',
+  retry: commonDe.retry,
   kind: 'Lücke',
   entry: 'Betroffener Eintrag',
   details: 'Details',
@@ -98,9 +98,9 @@ const de: typeof en = {
   count: (shown, total) => `${shown} von ${total} Lücken`,
   empty: 'In den ausgewerteten Einträgen wurden keine Lücken gefunden.',
   emptyFilter: 'Keine Lücken entsprechen diesem Filter.',
-  previous: 'Vorherige Seite',
-  next: 'Nächste Seite',
-  page: (first, last, total) => `${first}–${last} von ${total}`,
+  previous: commonDe.previousPage,
+  next: commonDe.nextPage,
+  page: commonDe.pageRange,
   kinds: {
     'threat-without-risk': 'Bedrohung ohne Risikobewertung',
     'high-risk-without-measure': 'Hohes oder kritisches Risiko ohne Maßnahme',
@@ -111,6 +111,4 @@ const de: typeof en = {
   },
 };
 
-export function useTraceabilityGapsT() {
-  return useLanguageStore((state) => state.lang) === 'de' ? de : en;
-}
+export const useTraceabilityGapsT = createI18nHook(en, de);

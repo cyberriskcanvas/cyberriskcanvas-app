@@ -1,9 +1,9 @@
-import { useLanguageStore } from '@/store/languageStore';
+import { commonDe, commonEn, createI18nHookWithLang } from './common';
 
 const en = {
   title: 'Discussion', close: 'Close discussion', loading: 'Loading discussion…',
   empty: 'No comments yet.', readOnly: 'This discussion is read-only.', unavailable: 'This discussion is unavailable in the selected version.',
-  loadFailed: 'The discussion could not be loaded.', retry: 'Try again', more: 'Load older comments',
+  loadFailed: 'The discussion could not be loaded.', retry: commonEn.retry, more: 'Load older comments',
   comment: 'Comment', mention: 'Mention a team member', removeMention: (name: string) => `Remove mention of ${name}`,
   post: 'Post comment', posting: 'Posting…', posted: 'Comment posted.',
   invalid: 'Check the comment text and try again.',
@@ -17,7 +17,7 @@ const en = {
 const de: typeof en = {
   title: 'Diskussion', close: 'Diskussion schließen', loading: 'Diskussion wird geladen…',
   empty: 'Noch keine Kommentare.', readOnly: 'Diese Diskussion ist schreibgeschützt.', unavailable: 'Diese Diskussion ist in der gewählten Version nicht verfügbar.',
-  loadFailed: 'Die Diskussion konnte nicht geladen werden.', retry: 'Erneut versuchen', more: 'Ältere Kommentare laden',
+  loadFailed: 'Die Diskussion konnte nicht geladen werden.', retry: commonDe.retry, more: 'Ältere Kommentare laden',
   comment: 'Kommentar', mention: 'Teammitglied erwähnen', removeMention: (name) => `Erwähnung von ${name} entfernen`,
   post: 'Kommentar senden', posting: 'Wird gesendet…', posted: 'Kommentar gesendet.',
   invalid: 'Überprüfe den Kommentartext und versuche es erneut.',
@@ -28,7 +28,4 @@ const de: typeof en = {
   dismiss: 'Als gelesen markieren', inboxFailed: 'Die Erwähnungen konnten nicht geladen werden.', dismissFailed: 'Die Erwähnung konnte nicht als gelesen markiert werden.',
 };
 
-export function useMeasureDiscussionT() {
-  const language = useLanguageStore((state) => state.lang);
-  return { language, t: language === 'de' ? de : en };
-}
+export const useMeasureDiscussionT = createI18nHookWithLang(en, de);

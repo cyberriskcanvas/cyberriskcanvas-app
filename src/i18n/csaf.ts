@@ -3,7 +3,7 @@ import { useLanguageStore } from '@/store/languageStore';
 const en = {
   loading: 'Loading…',
   saving: 'Saving…',
-  steps: { gate: 'Findings', metadata: 'Document', preview: 'Preview & export', reporting: 'Art. 14 reporting' },
+  steps: { gate: 'Findings', metadata: 'Document', preview: 'Preview & export', reporting: 'Reporting' },
   back: 'Back', next: 'Next',
   gate: {
     noneTitle: 'No vulnerabilities yet',
@@ -65,7 +65,7 @@ const en = {
 const de: typeof en = {
   loading: 'Lade…',
   saving: 'Speichert…',
-  steps: { gate: 'Funde', metadata: 'Dokument', preview: 'Vorschau & Export', reporting: 'Art.-14-Meldung' },
+  steps: { gate: 'Funde', metadata: 'Dokument', preview: 'Vorschau & Export', reporting: 'Meldungen' },
   back: 'Zurück', next: 'Weiter',
   gate: {
     noneTitle: 'Noch keine Schwachstellen',

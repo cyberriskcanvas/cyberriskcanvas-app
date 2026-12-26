@@ -178,6 +178,7 @@ model Project {
 
   // CRA Art. 14 reporting cases (actively exploited vulnerabilities, severe incidents)
   craIncidents CraIncident[]
+  disclosureCases DisclosureCase[]
   ownVulnerabilities OwnVulnerability[]
 
   // Triage decisions per component and vulnerability; they survive SBOM re-uploads and new versions
@@ -1075,4 +1076,38 @@ model CraIncident {
 
   @@index([projectId])
   @@map("cra_incidents")
+}
+
+model DisclosureCase {
+  id               String    @id @default(cuid())
+  projectId        String
+  project          Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title            String
+  summary          String
+  reporter         String
+  affectedVersions String    @default("")
+  ownerId          String?
+  dueAt            DateTime?
+  receivedAt       DateTime
+  closedAt         DateTime?
+  revision         Int       @default(0)
+  events           DisclosureEvent[]
+
+  @@index([projectId, receivedAt])
+  @@map("disclosure_cases")
+}
+
+model DisclosureEvent {
+  id        String         @id @default(cuid())
+  caseId    String
+  disclosure DisclosureCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  sequence  Int
+  kind      String
+  note      String
+  lessons   String?
+  author    String
+  createdAt DateTime       @default(now())
+
+  @@unique([caseId, sequence])
+  @@map("disclosure_events")
 }

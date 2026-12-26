@@ -1,4 +1,5 @@
 import { prisma } from './db';
+import { isOffline } from './networkMode';
 import { sendNoticeMail } from './mailer';
 import { severityRank } from './cvss';
 
@@ -79,6 +80,7 @@ function buildPayload(type: string, findings: AlertFinding[], overviewUrl: strin
 }
 
 async function postWebhook(url: string, payload: unknown): Promise<WebhookResult> {
+  if (isOffline()) return { ok: false, error: 'Webhooks are disabled in offline mode.' };
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -94,7 +96,7 @@ async function postWebhook(url: string, payload: unknown): Promise<WebhookResult
 
 /** Notifies all active channels about newly discovered findings, filtered to each channel's severity threshold. */
 export async function dispatchNewFindingAlerts(findings: AlertFinding[]): Promise<void> {
-  if (findings.length === 0) return;
+  if (isOffline() || findings.length === 0) return;
 
   // Email only for the serious ones (ALERT_EMAIL_MIN_SEVERITY, default HIGH)
   const mailMin = (process.env.ALERT_EMAIL_MIN_SEVERITY ?? 'HIGH').toUpperCase();
@@ -138,6 +140,7 @@ export async function sendTestAlert(url: string, type: string): Promise<WebhookR
  * threshold: these are obligations, not findings. A failed delivery is logged, never thrown.
  */
 export async function dispatchNotice(title: string, lines: string[], path = '/'): Promise<void> {
+  if (isOffline()) return;
   const base = (process.env.APP_URL ?? process.env.NEXTAUTH_URL ?? 'http://localhost:3000').replace(/\/$/, '');
   const url = `${base}${path}`;
   await sendNoticeMail(title, lines, url); // optional, no-op without SMTP_URL

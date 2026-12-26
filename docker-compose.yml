@@ -35,6 +35,7 @@ services:
     volumes:
       - documents_data:/data/documents
       - evidence_data:/data/evidence
+      - ${CRC_ADVISORY_DIR:-./advisories}:/data/advisories:ro
     environment:
       # ── Database ────────────────────────────────────────────────────────────
       DATABASE_URL: postgresql://cyberrisk:${POSTGRES_PASSWORD}@db:5432/cyberrisk
@@ -60,8 +61,16 @@ services:
       JIRA_API_TOKEN: ${JIRA_API_TOKEN:-}
       JIRA_PROJECT_MAP: ${JIRA_PROJECT_MAP:-}
 
-      # ── Vulnerability monitoring (OSV re-scan of all SBOMs; Pro). 0 disables it.
+      # ── Advisory sources and offline runtime
+      CRC_OFFLINE_MODE: ${CRC_OFFLINE_MODE:-0}
+      CRC_ADVISORY_FILE: ${CRC_ADVISORY_FILE:-}
+      CRC_OSV_URL: ${CRC_OSV_URL:-}
+      CRC_KEV_URL: ${CRC_KEV_URL:-}
+      CRC_EPSS_URL: ${CRC_EPSS_URL:-}
+
+      # ── Vulnerability monitoring. 0 disables the scheduled scan.
       CVE_SCAN_INTERVAL_HOURS: ${CVE_SCAN_INTERVAL_HOURS:-24}
+      CVE_SCAN_SECRET: ${CVE_SCAN_SECRET:-}
 
       # ── Optional email notifications (deadline reminders, serious findings, actively exploited)
       SMTP_URL: ${SMTP_URL:-}

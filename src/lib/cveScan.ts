@@ -27,8 +27,10 @@ async function performScan(): Promise<ScanResult> {
   const purls = [...new Set(components.map((c) => c.purl).filter(isAnalysable))];
   if (purls.length === 0) return { scannedCount: 0, newCount: 0 };
 
-  const { added } = await matchComponents(purls);
-  if (added.length === 0) return { scannedCount: purls.length, newCount: 0 };
+  const { added, failed } = await matchComponents(purls);
+  const scannedCount = purls.length - failed;
+  if (!scannedCount) throw new Error('No package versions could be checked against the configured advisory source.');
+  if (added.length === 0) return { scannedCount, newCount: 0 };
 
   const [vulns, projects] = await Promise.all([
     prisma.vulnerability.findMany({ where: { id: { in: [...new Set(added.map((m) => m.vulnerabilityId))] } }, select: { id: true, cveId: true, severity: true, cvssScore: true } }),
@@ -57,7 +59,7 @@ async function performScan(): Promise<ScanResult> {
     }
   }
   await dispatchNewFindingAlerts([...alerts.values()]);
-  return { scannedCount: purls.length, newCount: alerts.size };
+  return { scannedCount, newCount: alerts.size };
 }
 
 export type CveScanOutcome =

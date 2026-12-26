@@ -1,4 +1,5 @@
 import { prisma } from './db';
+import { advisoryEndpoint } from './networkMode';
 
 // EPSS (FIRST): probability that an advisory is exploited in the next 30 days. Daily scores per CVE.
 const URL_BASE = 'https://api.first.org/data/v1/epss';
@@ -9,9 +10,13 @@ export interface Epss { epss: number; percentile: number }
 /** Scores per CVE. A failed batch is left out, so those advisories keep their old score. */
 export async function fetchEpss(cves: string[]): Promise<Map<string, Epss>> {
   const out = new Map<string, Epss>();
+  const endpoint = advisoryEndpoint(process.env.CRC_EPSS_URL, URL_BASE);
+  if (!endpoint) return out;
   for (let i = 0; i < cves.length; i += BATCH) {
     try {
-      const res = await fetch(`${URL_BASE}?cve=${cves.slice(i, i + BATCH).join(',')}&limit=${BATCH}`, { signal: AbortSignal.timeout(20_000) });
+      endpoint.searchParams.set('cve', cves.slice(i, i + BATCH).join(','));
+      endpoint.searchParams.set('limit', String(BATCH));
+      const res = await fetch(endpoint.href, { signal: AbortSignal.timeout(20_000) });
       if (!res.ok) continue;
       const data = (await res.json()) as { data?: Array<{ cve?: string; epss?: string; percentile?: string }> };
       for (const d of data.data ?? []) {

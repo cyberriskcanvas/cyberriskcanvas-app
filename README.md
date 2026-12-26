@@ -41,6 +41,8 @@ docker compose up -d
 
 Open [localhost:3000](http://localhost:3000) and sign in with the admin credentials you configured.
 
+See the [data flows and offline setup](docs/data-flows.md) for connected and isolated deployments.
+
 ## Contribute
 
 See the [contribution guide](CONTRIBUTING.md) to work on the app or its documentation. Report security issues through our [security policy](SECURITY.md).

@@ -79,7 +79,7 @@ Use the [container image](https://github.com/cyberriskcanvas/cyberriskcanvas-app
 
 The built-in job rescans SBOMs for working versions and releases in their support period. Rescans preserve existing VEX status and justification. Review teams and admins can review cross-product findings at `/security`.
 
-Vulnerability matching sends package URLs to [OSV.dev](https://osv.dev/). When configured with `ANTHROPIC_API_KEY`, AI suggestions send the selected component or diagram context to Anthropic.
+Vulnerability matching uses OSV by default. You can point the connected integration at a compatible mirror or run matching against a local catalogue. The [data flow and deployment guide](data-flows.md) lists the destinations and data sent by each integration.
 
 ### Jira Cloud work items
 

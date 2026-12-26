@@ -1,4 +1,6 @@
 import { prisma } from './db';
+import { readLocalAdvisories } from './localAdvisories';
+import { advisoryEndpoint, isOffline } from './networkMode';
 import { assessSeverity, cvssV3Vector, deduplicateVulns, type OsvVuln } from './cvss';
 export { isAnalysable } from './sbomParse';
 
@@ -33,12 +35,12 @@ export function vulnerabilityRow(v: OsvVuln) {
 }
 
 /** Advisory stubs per purl, same order. undefined = the request failed: the caller keeps the old matches. */
-async function queryStubs(purls: string[]): Promise<Array<Stub[] | undefined>> {
+async function queryStubs(base: string, purls: string[]): Promise<Array<Stub[] | undefined>> {
   const out: Array<Stub[] | undefined> = [];
   for (let i = 0; i < purls.length; i += BATCH) {
     const chunk = purls.slice(i, i + BATCH);
     try {
-      const res = await fetch(`${OSV}/querybatch`, {
+      const res = await fetch(`${base}/querybatch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ queries: chunk.map((purl) => ({ package: { purl } })) }),
@@ -46,7 +48,9 @@ async function queryStubs(purls: string[]): Promise<Array<Stub[] | undefined>> {
       });
       if (!res.ok) throw new Error(String(res.status));
       const data = (await res.json()) as { results?: Array<{ vulns?: Stub[] } | null> };
-      chunk.forEach((_, j) => out.push(data.results?.[j]?.vulns ?? []));
+      if (!Array.isArray(data.results) || data.results.length !== chunk.length) throw new Error('Invalid OSV batch');
+      for (const result of data.results) out.push(result && typeof result === 'object'
+        && (result.vulns === undefined || Array.isArray(result.vulns)) ? result.vulns ?? [] : undefined);
     } catch {
       chunk.forEach(() => out.push(undefined));
     }
@@ -55,12 +59,12 @@ async function queryStubs(purls: string[]): Promise<Array<Stub[] | undefined>> {
 }
 
 // querybatch only returns stubs (id, modified): severity, aliases and summary need the full record.
-async function fetchRecords(ids: string[]): Promise<Map<string, OsvVuln>> {
+async function fetchRecords(base: string, ids: string[]): Promise<Map<string, OsvVuln>> {
   const records = new Map<string, OsvVuln>();
   for (let i = 0; i < ids.length; i += DETAIL_CONCURRENCY) {
     await Promise.all(ids.slice(i, i + DETAIL_CONCURRENCY).map(async (id) => {
       try {
-        const r = await fetch(`${OSV}/vulns/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(10_000) });
+        const r = await fetch(`${base}/vulns/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(10_000) });
         if (r.ok) records.set(id, (await r.json()) as OsvVuln);
       } catch { /* the component counts as failed and is retried by the next scan */ }
     }));
@@ -68,14 +72,10 @@ async function fetchRecords(ids: string[]): Promise<Map<string, OsvVuln>> {
   return records;
 }
 
-export interface NewMatch { componentKey: string; vulnerabilityId: string }
-
-/**
- * Brings the matches of the given purls up to date (adds new ones, removes withdrawn ones) and stores the
- * advisories. A purl whose lookup failed keeps its old matches. Returns the matches that did not exist before.
- */
-export async function matchComponents(purls: string[]): Promise<{ added: NewMatch[]; failed: number }> {
-  const stubs = await queryStubs(purls);
+async function onlineMatches(purls: string[]) {
+  const url = advisoryEndpoint(process.env.CRC_OSV_URL, OSV);
+  const base = url && !url.search ? url.href.replace(/\/+$/, '') : null;
+  const stubs = base ? await queryStubs(base, purls) : purls.map(() => undefined);
   const stubById = new Map<string, Stub>();
   for (const list of stubs) for (const s of list ?? []) stubById.set(s.id, s);
 
@@ -89,10 +89,32 @@ export async function matchComponents(purls: string[]): Promise<{ added: NewMatc
   for (const k of known) {
     for (const rid of [k.osvId, ...k.aliases]) {
       const modified = stubById.get(rid)?.modified;
-      if (stubById.has(rid) && (!modified || k.fetchedAt >= new Date(modified))) catalogId.set(rid, k.id);
+      if (stubById.has(rid) && k.fetchedAt.getTime() > 0 && (!modified || k.fetchedAt >= new Date(modified))) catalogId.set(rid, k.id);
     }
   }
-  const records = await fetchRecords(ids.filter((id) => !catalogId.has(id)));
+  const records = base ? await fetchRecords(base, ids.filter((id) => !catalogId.has(id))) : new Map<string, OsvVuln>();
+  return { stubs, catalogId, records };
+}
+
+async function localMatches(purls: string[]) {
+  const catalogue = await readLocalAdvisories();
+  const records = new Map<string, OsvVuln>();
+  const stubs = purls.map((purl) => catalogue?.get(purl)?.map((advisory) => {
+    records.set(advisory.id, advisory);
+    return { id: advisory.id };
+  }));
+  return { stubs, catalogId: new Map<string, string>(), records };
+}
+
+export interface NewMatch { componentKey: string; vulnerabilityId: string }
+
+/**
+ * Reconciles matches only for purls covered by the lookup. An unavailable source or uncovered purl preserves prior findings.
+ */
+export async function matchComponents(purls: string[]): Promise<{ added: NewMatch[]; failed: number }> {
+  if (purls.length === 0) return { added: [], failed: 0 };
+  const offline = isOffline();
+  const { stubs, catalogId, records } = offline ? await localMatches(purls) : await onlineMatches(purls);
 
   const rows = new Map<string, ReturnType<typeof vulnerabilityRow>>();
   const wanted = new Map<string, Set<string>>();
@@ -104,6 +126,8 @@ export async function matchComponents(purls: string[]): Promise<{ added: NewMatc
     const set = new Set(list.map((s) => catalogId.get(s.id)).filter((id): id is string => !!id));
     for (const v of ofComponent) {
       const row = vulnerabilityRow(v);
+      // A local snapshot cannot certify freshness against the online source.
+      if (offline) row.fetchedAt = new Date(0);
       rows.set(row.id, row);
       set.add(row.id);
     }

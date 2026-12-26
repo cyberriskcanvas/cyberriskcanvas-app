@@ -2,11 +2,13 @@
 
 import Anthropic from '@anthropic-ai/sdk';
 import { requireSession } from '@/lib/auth';
+import { isOffline } from '@/lib/networkMode';
 import type { NodeData } from '@/types';
 
 const AI_MODEL = 'claude-sonnet-4-6';
 
 function getClient() {
+  if (isOffline()) throw new Error('AI suggestions are unavailable in offline mode.');
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error('ANTHROPIC_API_KEY not set. Please configure it in your environment.');
   return new Anthropic({ apiKey: key });

@@ -7,6 +7,7 @@ import { saveMeasureLinks } from '@/actions/measureVerification';
 import { reviewThreatSuggestion } from '@/actions/threatSuggestionReview';
 import { useCollaboration } from '@/hooks/useCollaboration';
 import { useRiskAssessmentT } from '@/i18n/riskAssessment';
+import { useResidualReviewT } from '@/i18n/residualRiskReview';
 import { useVerificationT } from '@/i18n/verification';
 import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
 import { useDiagramStore } from '@/store/diagramStore';
@@ -33,6 +34,7 @@ import { ProductRequirementsPanel } from './ProductRequirementsPanel';
 import { AssessmentTableFilters } from './AssessmentTableFilters';
 import { AssessmentSavedViews } from './AssessmentSavedViews';
 import { ThreatReviewForm, type ThreatReviewFormInput } from './ThreatReviewForm';
+import { ResidualRiskReviewPanel } from './ResidualRiskReviewPanel';
 
 const views = [...assessmentTableViews, 'requirements'] as const;
 type View = (typeof views)[number];
@@ -87,6 +89,8 @@ export function RiskAssessmentView({
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState(defaultAssessmentFilters);
   const [editing, setEditing] = useState<string | null>(null);
+  const [reviewingRisk, setReviewingRisk] = useState<string | null>(null);
+  const residualReviewT = useResidualReviewT();
   const [threatForm, setThreatForm] = useState<{ key: string; action: ThreatReviewFormInput['action']; revision: number } | null>(null);
   const [reviewPending, setReviewPending] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
@@ -227,6 +231,7 @@ export function RiskAssessmentView({
     setView(next);
     setSelectedRiskKey(null);
     setEditing(null);
+    setReviewingRisk(null);
     setThreatForm(null);
     setFeedback(null);
   }
@@ -479,6 +484,12 @@ export function RiskAssessmentView({
                             <Pencil size={14} /> {t.edit}
                           </button>
                         )}
+                        {risk?.residualRisk && currentVersionId && (
+                          <button type="button" aria-expanded={reviewingRisk === key} disabled={editing !== null}
+                            className={reviewButton} onClick={() => setReviewingRisk(reviewingRisk === key ? null : key)}>
+                            {residualReviewT.title}
+                          </button>
+                        )}
                         {linkable && editableVersionId && (
                           <button
                             type="button"
@@ -529,6 +540,15 @@ export function RiskAssessmentView({
                           </div>
                         </td>
                       </tr>
+                    )}
+                    {risk && reviewingRisk === key && !editing && currentVersionId && (
+                      <tr><td colSpan={columns.length + 2}>
+                        <div className="sticky left-0 max-w-[calc(100vw-2rem)] sm:max-w-none">
+                          <ResidualRiskReviewPanel key={currentVersionId} diagramId={diagramId} versionId={currentVersionId}
+                            componentId={risk.componentId} riskId={risk.id}
+                            assessmentKey={JSON.stringify([risk.likelihood, risk.impact, risk.residualRisk, risk.decisionEvidence, risk.ownerUserId])} />
+                        </div>
+                      </td></tr>
                     )}
                     {linkable && editableVersionId && editing === key && (
                       <tr className="bg-[#faf9f7]">

@@ -91,6 +91,7 @@ export interface Risk {
     impact: Risk['impact'];
     rationale: string;
     assessedBy: string;
+    assessedByUserId?: string;
     assessedAt: string;
   };
   acceptanceReason?: string;

@@ -5,6 +5,7 @@ import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { readFrozenDiagramSnapshots, readMeasureDiagrams } from '@/lib/releaseDiagrams';
 import { readRequirementEvidenceRecords } from '@/lib/requirementEvidence';
+import { collectResidualReviewReport } from '@/lib/residualRiskReviews';
 import { collectRiskDecisionEvidence } from '@/utils/riskDecisionEvidence';
 
 async function assertEvidenceAccess(projectId: string) {
@@ -48,12 +49,13 @@ export async function getRiskEvidenceReport(projectId: string, versionId?: strin
   const retained = new Set(Array.isArray(manifest) ? manifest : []);
   const ids = [...new Set(decisions.flatMap(({ evidence }) => [...evidence.residual, ...evidence.acceptance]))];
   const files = await readRequirementEvidenceRecords(projectId, frozen ? ids.filter((id) => retained.has(id)) : ids, !frozen);
+  const reviews = await collectResidualReviewReport(prisma, projectId, selected.id, diagrams, new Set(files.map(({ id }) => id)));
   if (!frozen && !await prisma.projectVersion.findUnique({
     where: { id: selected.id, projectId, status: 'active' }, select: { id: true },
   })) return { versions, report: null };
 
   return {
     versions,
-    report: { version: selected, decisions, files: files.map(({ id, name }) => ({ id, name })) },
+    report: { version: selected, decisions, reviews, files: files.map(({ id, name }) => ({ id, name })) },
   };
 }

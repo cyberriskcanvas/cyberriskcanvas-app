@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { portfolioHistory, portfolioIndicators, summarizeProduct, totalPortfolioIndicators } from '../portfolio';
+import { groupPortfolio, portfolioHistory, portfolioIndicators, portfolioSupportPeriod, summarizeProduct, totalPortfolioIndicators } from '../portfolio';
 import type { Station, StationId } from '../deriveJourney';
 
 const st = (id: StationId, status: Station['status']): Station => ({ id, status, checks: [], next: [] });
@@ -37,6 +37,23 @@ it('keeps partial days explicit and compares the same selection across dates', (
     { day: '2026-01-01', coverage: 1, totals: null },
   ]);
   expect(portfolioHistory(rows, new Set(['a']))[1]).toMatchObject({ day: '2026-01-01', totals: { critical: 2 } });
+});
+
+it('groups products by support end and counts security figures only for working versions', () => {
+  const indicators = { critical: 2, overdue: 3, verified: 1, applicable: 4, expiring: 0, docsReady: true, hasSbom: false };
+  const rows = [
+    { days: -1, indicators },
+    { days: 0, indicators: null },
+    { days: 180, indicators },
+    { days: 181, indicators },
+    { days: null, indicators: null },
+  ];
+  expect(groupPortfolio(rows, ({ days }) => portfolioSupportPeriod(days))).toMatchObject([
+    { key: 'ended', products: 1, active: 1 },
+    { key: 'endingSoon', products: 2, active: 1, totals: { critical: 2, docsReady: 1 } },
+    { key: 'longer', products: 1, active: 1 },
+    { key: 'unknown', products: 1, active: 0 },
+  ]);
 });
 
 it('counts all working diagrams and distinguishes current acceptance, expired acceptance and verification', () => {

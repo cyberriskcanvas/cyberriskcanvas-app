@@ -46,6 +46,31 @@ export function totalPortfolioIndicators(rows: readonly PortfolioIndicators[]) {
   }), { critical: 0, overdue: 0, verified: 0, applicable: 0, expiring: 0, docsReady: 0, hasSbom: 0 });
 }
 
+export const portfolioSupportPeriods = ['ended', 'endingSoon', 'longer', 'unknown'] as const;
+export type PortfolioSupportPeriod = typeof portfolioSupportPeriods[number];
+
+export function portfolioSupportPeriod(days: number | null): PortfolioSupportPeriod {
+  if (days === null) return 'unknown';
+  if (days < 0) return 'ended';
+  return days <= 180 ? 'endingSoon' : 'longer';
+}
+
+export function groupPortfolio<Key extends string | null, Row extends { indicators: PortfolioIndicators | null }>(
+  rows: readonly Row[], keyFor: (row: Row) => Key,
+) {
+  const groups = new Map<Key, Row[]>();
+  for (const row of rows) {
+    const key = keyFor(row);
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
+  }
+  return [...groups].map(([key, group]) => {
+    const indicators = group.flatMap(({ indicators }) => indicators ? [indicators] : []);
+    return { key, products: group.length, active: indicators.length, totals: totalPortfolioIndicators(indicators) };
+  });
+}
+
 export type PortfolioSnapshotRow = PortfolioIndicators & { projectId: string; day: string };
 
 export function portfolioHistory(snapshots: PortfolioSnapshotRow[], projectIds: ReadonlySet<string>) {

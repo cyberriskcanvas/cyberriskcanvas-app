@@ -1,15 +1,17 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import { Building2, CheckCircle2, Circle, CircleDot, ChevronRight } from 'lucide-react';
 import type { Portfolio, PortfolioRow } from '@/actions/portfolio';
 import { usePortfolioT } from '@/i18n/portfolio';
 import { useOrganisationT } from '@/i18n/organisation';
 import { useJourneyT } from '@/i18n/journey';
 import { cn } from '@/utils/cn';
-import { portfolioHistory, totalPortfolioIndicators, type PortfolioSnapshotRow } from '@/utils/portfolio';
+import { groupPortfolio, portfolioHistory, portfolioSupportPeriod, portfolioSupportPeriods, totalPortfolioIndicators, type PortfolioSnapshotRow } from '@/utils/portfolio';
 
 const CLASS_LABEL: Record<string, string> = { default: 'Default', 'class-i': 'I', 'class-ii': 'II', critical: 'Critical' };
+const supportTone = { ended: 'bad', endingSoon: 'warn', longer: 'muted', unknown: 'muted' } as const;
 
 function Chip({ tone, children }: { tone: 'ok' | 'bad' | 'warn' | 'muted'; children: React.ReactNode }) {
   const style = { ok: 'bg-green-50 text-green-700', bad: 'bg-red-50 text-red-700', warn: 'bg-amber-50 text-amber-700', muted: 'bg-[#f4f1ec] text-[#6b6460]' }[tone];
@@ -21,6 +23,58 @@ function gateChip(row: PortfolioRow, t: ReturnType<typeof usePortfolioT>['t']) {
   return <Chip tone={g === 'pass' ? 'ok' : g === 'fail' ? 'bad' : 'muted'}>{t.gate[g]}</Chip>;
 }
 
+function indicatorLabels(t: ReturnType<typeof usePortfolioT>['t']) {
+  return [t.critical, t.overdue, t.verified, t.docs, t.sbom, t.expiring];
+}
+
+function indicatorValues(totals: ReturnType<typeof totalPortfolioIndicators> | null, active: number, empty: string) {
+  if (!totals || !active) return Array<string>(6).fill(empty);
+  return [totals.critical, totals.overdue, totals.applicable ? `${totals.verified}/${totals.applicable}` : empty,
+    `${totals.docsReady}/${active}`, `${totals.hasSbom}/${active}`, totals.expiring];
+}
+
+function PortfolioBreakdown({ rows }: { rows: PortfolioRow[] }) {
+  const { t, lang } = usePortfolioT();
+  const [dimension, setDimension] = useState<'release' | 'support'>('release');
+  const groups = dimension === 'release'
+    ? groupPortfolio(rows, ({ lastRelease }) => lastRelease)
+      .sort((a, b) => a.key === null ? 1 : b.key === null ? -1 : a.key.localeCompare(b.key, lang, { numeric: true }))
+      .map((group) => ({ ...group, label: group.key ?? t.noRelease }))
+    : groupPortfolio(rows, ({ summary }) => portfolioSupportPeriod(summary.supportDays))
+      .sort((a, b) => portfolioSupportPeriods.indexOf(a.key) - portfolioSupportPeriods.indexOf(b.key))
+      .map((group) => ({ ...group, label: t.supportPeriods[group.key] }));
+
+  return <details className="mt-3 rounded-lg border border-[#e5e1d8] bg-white p-3">
+    <summary className="cursor-pointer text-sm font-medium">{t.breakdown}</summary>
+    {!groups.length ? <p className="mt-2 text-xs text-[#6b6460]">{t.breakdownEmpty}</p> : <>
+      <label className="mt-3 flex flex-wrap items-center gap-2 text-xs font-medium">
+        {t.groupBy}
+        <select className="rounded-md border border-[#aaa29a] bg-white px-2 py-1.5 text-sm" value={dimension}
+          onChange={(event) => setDimension(event.target.value === 'support' ? 'support' : 'release')}>
+          <option value="release">{t.lastRelease}</option>
+          <option value="support">{t.supportPeriod}</option>
+        </select>
+      </label>
+      {dimension === 'release' && <p className="mt-2 text-xs text-[#6b6460]">{t.releaseBasis}</p>}
+      <div className="mt-2 max-h-80 overflow-auto">
+        <table className="w-full text-left text-xs" aria-label={t.breakdown}>
+          <thead className="sticky top-0 bg-[#faf9f7]">
+            <tr>{[t.group, t.products, ...indicatorLabels(t)].map((label) =>
+              <th key={label} scope="col" className="px-2 py-2">{label}</th>)}</tr>
+          </thead>
+          <tbody>
+            {groups.map(({ key, label, products, active, totals }) => <tr key={key === null ? 'unreleased' : `group-${key}`} className="border-t border-[#eeeae4] tabular-nums">
+              <th scope="row" className="min-w-32 break-words px-2 py-2 font-medium">{label}</th>
+              <td className="px-2 py-2">{products}</td>
+              {indicatorValues(totals, active, t.none).map((value, index) => <td key={index} className="px-2 py-2">{value}</td>)}
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+    </>}
+  </details>;
+}
+
 export function PortfolioOverview({ rows, products, snapshots }: { rows: PortfolioRow[]; products: number; snapshots: PortfolioSnapshotRow[] }) {
   const { t, lang } = usePortfolioT();
   const indicators = rows.flatMap(({ indicators }) => indicators ? [indicators] : []);
@@ -28,37 +82,31 @@ export function PortfolioOverview({ rows, products, snapshots }: { rows: Portfol
   const active = indicators.length;
   const history = portfolioHistory(snapshots, new Set(rows.filter(({ indicators }) => indicators).map(({ projectId }) => projectId)));
   const date = new Intl.DateTimeFormat(lang === 'de' ? 'de-DE' : 'en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
-  const metrics = [
-    [t.products, products], [t.critical, totals.critical], [t.overdue, totals.overdue],
-    [t.verified, totals.applicable ? `${totals.verified}/${totals.applicable}` : t.none],
-    [t.docs, active ? `${totals.docsReady}/${active}` : t.none],
-    [t.sbom, active ? `${totals.hasSbom}/${active}` : t.none], [t.expiring, totals.expiring],
-  ];
+  const values = [products, ...indicatorValues(totals, active, t.none)];
   return <section aria-labelledby="portfolio-heading" className="mb-6">
     <h2 id="portfolio-heading" className="mb-3 text-base font-semibold">{t.portfolio}</h2>
     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-      {metrics.map(([label, value], index) => <div key={label} className="rounded-lg border border-[#e5e1d8] bg-white px-3 py-2.5">
+      {[t.products, ...indicatorLabels(t)].map((label, index) => <div key={label} className="rounded-lg border border-[#e5e1d8] bg-white px-3 py-2.5">
         <dt className="text-xs text-[#6b6460]">{label}</dt>
-        <dd className="mt-1 text-lg font-semibold tabular-nums text-[#1a1917]">{index === 0 || active ? value : t.none}</dd>
+        <dd className="mt-1 text-lg font-semibold tabular-nums text-[#1a1917]">{values[index]}</dd>
       </div>)}
     </dl>
     <p className="mt-2 text-xs text-[#6b6460]">{t.basis}</p>
+    <PortfolioBreakdown rows={rows} />
     <details className="mt-3 rounded-lg border border-[#e5e1d8] bg-white p-3">
       <summary className="cursor-pointer text-sm font-medium">{t.history}</summary>
       <p className="mt-2 text-xs text-[#6b6460]">{history.length ? t.historyBasis : t.historyEmpty}</p>
       {history.length > 0 && <div className="mt-2 max-h-80 overflow-auto">
         <table className="w-full text-left text-xs" aria-label={t.history}>
           <thead className="sticky top-0 bg-[#faf9f7]">
-            <tr>{[t.day, t.coverage, t.critical, t.overdue, t.verified, t.docs, t.sbom, t.expiring].map((label) =>
+            <tr>{[t.day, t.coverage, ...indicatorLabels(t)].map((label) =>
               <th key={label} scope="col" className="px-2 py-2">{label}</th>)}</tr>
           </thead>
           <tbody>
             {history.map(({ day, coverage, totals }) => <tr key={day} className="border-t border-[#eeeae4] tabular-nums">
               <th scope="row" className="whitespace-nowrap px-2 py-2 font-medium">{date.format(new Date(day))}</th>
               <td className="px-2 py-2">{coverage}/{active}</td>
-              {(totals ? [totals.critical, totals.overdue, totals.applicable ? `${totals.verified}/${totals.applicable}` : t.none,
-                `${totals.docsReady}/${active}`, `${totals.hasSbom}/${active}`, totals.expiring] : Array(6).fill(t.none))
-                .map((value, index) => <td key={index} className="px-2 py-2">{value}</td>)}
+              {indicatorValues(totals, active, t.none).map((value, index) => <td key={index} className="px-2 py-2">{value}</td>)}
             </tr>)}
           </tbody>
         </table>
@@ -130,7 +178,7 @@ export function ProductStatus({ row }: { row: PortfolioRow }) {
         {gateChip(row, t)}
         {s.openHigh !== null && s.openHigh > 0 && <Chip tone="bad">{t.high(s.openHigh)}</Chip>}
         {(s.art14.open > 0 || s.art14.overdue > 0) && <Chip tone={s.art14.overdue > 0 ? 'bad' : 'warn'}>{t.art14(s.art14.open, s.art14.overdue)}</Chip>}
-        {s.supportDays !== null && <Chip tone={s.supportDays < 0 ? 'bad' : s.supportDays < 180 ? 'warn' : 'muted'}>{t.support(s.supportDays)}</Chip>}
+        {s.supportDays !== null && <Chip tone={supportTone[portfolioSupportPeriod(s.supportDays)]}>{t.support(s.supportDays)}</Chip>}
         {s.assessment !== 'none' && <Chip tone={s.assessment === 'approved' ? 'ok' : s.assessment === 'rejected' ? 'bad' : 'muted'}>{t.assessment[s.assessment]}</Chip>}
       </div>
       <ProductIndicators row={row} />

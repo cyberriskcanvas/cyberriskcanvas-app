@@ -29,7 +29,7 @@ export interface PortfolioRow {
   teamName: string | null;
   craClass: string | null;
   versionNumber: number | null;
-  /** Label of the newest frozen version, i.e. the last release. */
+  /** Display name of the newest frozen version, i.e. the last release. */
   lastRelease: string | null;
   summary: ProductSummary;
   indicators: PortfolioIndicators | null;
@@ -81,6 +81,7 @@ export async function getPortfolio(): Promise<Portfolio> {
   // ponytail: one query set per product, fine for small teams; cache or materialise when lists grow to hundreds
   const rows = await Promise.all(projects.map(async (p): Promise<PortfolioRow> => {
     const active = p.versions.find((v) => v.status === 'active');
+    const release = p.versions.find((v) => v.status === 'frozen');
     const diagram = p.diagrams[0];
     const nodes = (diagram?.nodes ?? []) as unknown as DiagramNode[];
     const edges = (diagram?.edges ?? []) as unknown as DiagramEdge[];
@@ -105,7 +106,7 @@ export async function getPortfolio(): Promise<Portfolio> {
       teamName: p.team?.name ?? null,
       craClass: p.craClass,
       versionNumber: active?.number ?? null,
-      lastRelease: p.versions.find((v) => v.status === 'frozen')?.label || null,
+      lastRelease: release ? (release.label?.trim() || `v${release.number}`) : null,
       indicators: active ? portfolioIndicators(diagramsByProject.get(p.id) ?? [], ciLatest, today,
         !!data.docsReady?.annexII && !!data.docsReady.declaration, !!data.hasSbom) : null,
       summary: summarizeProduct({

@@ -35,6 +35,7 @@ import { TraceabilityGaps } from '@/components/Dashboard/TraceabilityGaps';
 import { RiskTreatmentPanel } from '@/components/Dashboard/RiskTreatmentPanel';
 import { RiskAssessmentHistory } from '@/components/DiagramEditor/RiskAssessmentHistory';
 import { RiskDecisionEvidencePanel } from '@/components/Dashboard/RiskDecisionEvidencePanel';
+import { ReleaseImpactPanel } from '@/components/Versioning/ReleaseImpactPanel';
 import { VersionComparisonPanel } from '@/components/Versioning/VersionComparisonPanel';
 import { useVersionComparisonT } from '@/i18n/versionComparison';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
@@ -368,8 +369,10 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
             requestedComment={isMeasureCommentId(discussion) ? discussion : undefined} />
         )}
 
-        {validTab === 'compare' && <VersionComparisonPanel key={projectId}
-          projectId={projectId} projectName={diagramName} dashboardDiagramId={diagramId} />}
+        {validTab === 'compare' && <>
+          <ReleaseImpactPanel key={`${projectId}:impact`} projectId={projectId} />
+          <VersionComparisonPanel key={projectId} projectId={projectId} projectName={diagramName} dashboardDiagramId={diagramId} />
+        </>}
       </main>
 
       <SecurityTxtModal

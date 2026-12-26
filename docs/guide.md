@@ -112,6 +112,8 @@ curl -fsS "$CRC_URL/ci/crc.sh" -o crc.sh
 sh crc.sh sbom=sbom.cdx.json secrets=secrets.sarif vulnscan=vuln.sarif
 ```
 
+After a manual or CI release, open **Release impact review** in the version comparison. The checklist compares the release snapshot with the previous release. It identifies changes to protection assumptions and flags related risk decisions, tests and evidence for review. Select a release and record a comment for each reviewed item. Releases without a comparable baseline show that status.
+
 Use the [GitHub Action](../ci/action.yml) or [GitLab template](../ci/gitlab-ci.yml) for a managed pipeline integration. SBOM submissions for the gate use CycloneDX 1.6 or newer or SPDX 3.0.1. Submit SAST, vulnerability-scanning and secret-scanning results as SARIF 2.1.0. For multi-part products, upload each run with its own `part` such as `frontend`, `backend`, or `image`.
 
 The gate can require scan sources, fail on findings or untriaged vulnerabilities, and check open high-severity architecture findings across the product's diagrams with `require=model`. Security tests linked to CI use the latest result for their source and version.

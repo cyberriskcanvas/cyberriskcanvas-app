@@ -267,10 +267,22 @@ model ProjectVersion {
   residualRiskReviews ResidualRiskReview[]
   measureJiraLinks MeasureJiraLink[]
   iecLevelAssessments IecLevelAssessment[]
+  releaseImpact    ReleaseImpact?
 
   @@unique([projectId, number])
   @@index([projectId])
   @@map("project_versions")
+}
+
+model ReleaseImpact {
+  versionId      String         @id
+  version        ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  baselineNumber Int?
+  status         String
+  items          Json
+  reviews        Json           @default("[]")
+
+  @@map("release_impacts")
 }
 
 model Diagram {

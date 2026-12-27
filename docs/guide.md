@@ -99,6 +99,8 @@ When editing a saved requirement, open **AI evidence suggestions** to compare it
 
 In **Reports & exports → Version comparison → Release impact review**, select a release and open **AI summary of changes**. The summary describes recorded release follow-up items and cites the checklist entries behind each observation. It uses up to 30 entries, with open items first. Team members can accept or dismiss the summary with a comment. A changed checklist requires a fresh summary before acceptance.
 
+In the **Portfolio**, open **AI management summary** and select a product. The summary uses the working version’s portfolio metrics. Each observation links to the group of metrics saved with the summary. Accept it for follow-up or dismiss it with a comment. A change to the metrics requires a fresh summary before acceptance.
+
 When using offline mode, set `CRC_AI_OFFLINE_ORIGIN` to the exact origin of your trusted internal endpoint, for example `http://ollama:11434`, to enable the OpenAI-compatible integration. Keep that origin reachable within the isolated network. [AI data flow and offline operation](data-flows.md)
 
 ### Jira Cloud work items

@@ -170,6 +170,7 @@ model Project {
   // Explicit versioning - replaces parentId / branches / lockedAt
   versions ProjectVersion[]
   portfolioSnapshots PortfolioSnapshot[]
+  managementSummaries ManagementAiSummary[]
 
   // CI/CD: pipeline tokens and uploaded scan results
   ciTokens CiToken[]
@@ -362,6 +363,22 @@ model ReleaseImpactAiSummary {
 
   @@index([versionId, createdAt])
   @@map("release_impact_ai_summaries")
+}
+model ManagementAiSummary {
+  id           String   @id @default(cuid())
+  projectId    String
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  basis        String
+  model        String
+  content      Json
+  createdAt    DateTime @default(now())
+  decision     String?
+  decisionNote String?
+  reviewedBy   String?
+  reviewedAt   DateTime?
+
+  @@index([projectId, createdAt])
+  @@map("management_ai_summaries")
 }
 model Diagram {
   id        String   @id @default(cuid())

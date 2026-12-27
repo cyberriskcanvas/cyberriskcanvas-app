@@ -5,29 +5,12 @@ import { decideRequirementAiReview, generateRequirementAiReview, listRequirement
 import { AiModelInfo, useAiAvailability } from '@/components/AI/AiModelInfo';
 import { useRequirementAiReviewT } from '@/i18n/requirementAiReview';
 import { useVerificationT } from '@/i18n/verification';
-import { requirementReviewDecisionLimit } from '@/lib/requirementAiReview';
+import { AiReviewDecisionForm } from '@/components/AI/AiReviewDecisionForm';
 
 const button = 'rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm font-medium hover:bg-[#f4f1ec] disabled:opacity-50';
 type Data = Awaited<ReturnType<typeof listRequirementAiReviews>>;
 type Row = NonNullable<Data>['reviews'][number];
 type Feedback = Exclude<Awaited<ReturnType<typeof generateRequirementAiReview>>, 'saved'>;
-
-function DecisionForm({ stale, busy, onDecide }: {
-  stale: boolean; busy: boolean; onDecide: (decision: 'accepted' | 'dismissed', note: string) => void;
-}) {
-  const { t } = useRequirementAiReviewT();
-  const [note, setNote] = useState('');
-  return <div className="space-y-2">
-    <label className="block text-xs font-medium">{t.comment}
-      <textarea className="mt-1 block w-full rounded-md border border-[#ded9cf] p-2 text-sm" rows={2}
-        disabled={busy} value={note} maxLength={requirementReviewDecisionLimit} onChange={(event) => setNote(event.target.value)} />
-    </label>
-    <div className="flex flex-wrap gap-2">
-      {!stale && <button type="button" className={button} disabled={busy || !note.trim()} onClick={() => onDecide('accepted', note)}>{t.accept}</button>}
-      <button type="button" className={button} disabled={busy || !note.trim()} onClick={() => onDecide('dismissed', note)}>{t.dismiss}</button>
-    </div>
-  </div>;
-}
 
 function ReviewContent({ review }: { review: Row }) {
   const { t } = useRequirementAiReviewT();
@@ -119,7 +102,7 @@ export function RequirementAiReview({ projectId, versionId, requirementId, revis
         <p className="font-medium">{review.decision === 'accepted' ? t.accepted : t.dismissed}</p>
         {review.reviewedAt && <p className="text-xs text-[#6b6460]">{review.reviewedBy} · {new Date(review.reviewedAt).toLocaleString(lang)}</p>}
         <p className="whitespace-pre-wrap">{review.decisionNote}</p>
-      </div> : editable && data?.current && <DecisionForm key={review.id} stale={review.stale} busy={!!pending}
+      </div> : editable && data?.current && <AiReviewDecisionForm key={review.id} stale={review.stale} busy={!!pending}
         onDecide={(decision, note) => void run(() => decideRequirementAiReview(target, review.id, decision, note), 'deciding')} />}
     </div>}
   </section>;

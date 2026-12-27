@@ -89,6 +89,8 @@ Before requesting suggestions, the interface shows the model and the product con
 
 In **Risk assessment → Requirements**, open **AI review** on a saved requirement. The model reviews the acceptance criteria and verification method against the titles and effective states of linked tests and the availability of linked attachments. Its suggestions cite the data used in that review. Team members can accept suggestions for follow-up or dismiss them with a comment. A changed requirement or changed verification data requires a new check before acceptance. The decision records the reviewer and time alongside the original context. The requirement, test results and evidence links keep their existing status.
 
+In the canvas, open **Analyse → Architecture check → AI architecture review** to check the saved diagram for gaps in component, interface and operating-assumption documentation. The model cites diagram elements that can be highlighted in the canvas. Accept suggestions for follow-up or dismiss them with a comment. The decision records the reviewer, time and original review context. A changed diagram context requires a fresh check before acceptance. The rule-based architecture check runs as usual.
+
 When using offline mode, set `CRC_AI_OFFLINE_ORIGIN` to the exact origin of your trusted internal endpoint, for example `http://ollama:11434`, to enable the OpenAI-compatible integration. Keep that origin reachable within the isolated network. [AI data flow and offline operation](data-flows.md)
 
 ### Jira Cloud work items

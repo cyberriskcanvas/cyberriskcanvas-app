@@ -4,13 +4,13 @@ import { createHash } from 'node:crypto';
 import type { Prisma } from '@/generated/prisma/client';
 import { assertProjectAccess, assertProjectWriteAccess } from '@/lib/access';
 import { getAiConfig, requestAiText } from '@/lib/aiProvider';
-import { readSuggestionList } from '@/lib/aiSuggestions';
+import { readAiReviewDecision, readSuggestionList } from '@/lib/aiSuggestions';
 import { requireSession } from '@/lib/auth';
 import { readCiTestRuns } from '@/lib/ciTestRuns';
 import { prisma } from '@/lib/db';
 import { readMeasureDiagrams } from '@/lib/releaseDiagrams';
 import { withProjectReleaseLock } from '@/lib/releaseLock';
-import { buildRequirementReviewContext, readRequirementReviewDecision, readRequirementReviewPoint, requirementReviewSources } from '@/lib/requirementAiReview';
+import { buildRequirementReviewContext, readRequirementReviewPoint, requirementReviewSources } from '@/lib/requirementAiReview';
 import { readRequirementEvidenceRecords } from '@/lib/requirementEvidence';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
 import { collectRequirementTests } from '@/utils/requirementVerification';
@@ -105,7 +105,7 @@ The area is one of criteria, testCoverage, evidence. Cite only R or references p
 }
 
 export async function decideRequirementAiReview(target: Target, id: string, value: unknown, note: unknown) {
-  const update = readRequirementReviewDecision(value, note);
+  const update = readAiReviewDecision(value, note);
   if (!validTarget(target) || !validId(id) || !update) return 'invalid' as const;
   const { user } = await requireSession();
   await assertProjectWriteAccess(target.projectId, user.id);

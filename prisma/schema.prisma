@@ -269,6 +269,7 @@ model ProjectVersion {
   iecLevelAssessments IecLevelAssessment[]
   releaseImpact        ReleaseImpact?
   requirementAiReviews RequirementAiReview[]
+  architectureAiReviews ArchitectureAiReview[]
 
   @@unique([projectId, number])
   @@index([projectId])
@@ -304,6 +305,25 @@ model RequirementAiReview {
   @@map("requirement_ai_reviews")
 }
 
+model ArchitectureAiReview {
+  id           String         @id @default(cuid())
+  versionId    String
+  version      ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  diagramId    String
+  diagram      Diagram        @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  basis        String
+  model        String
+  content      Json
+  createdAt    DateTime       @default(now())
+  decision     String?
+  decisionNote String?
+  reviewedBy   String?
+  reviewedAt   DateTime?
+
+  @@index([versionId, diagramId, createdAt])
+  @@map("architecture_ai_reviews")
+}
+
 model Diagram {
   id        String   @id @default(cuid())
   projectId String
@@ -318,6 +338,7 @@ model Diagram {
   deletedAt DateTime?
 
   versions         DiagramVersion[]
+  architectureAiReviews ArchitectureAiReview[]
   sbomComponents   SbomComponent[]
   measureEvidence  MeasureEvidence[]
   measureComments  MeasureComment[]

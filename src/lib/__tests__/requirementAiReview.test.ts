@@ -1,5 +1,6 @@
+import { readAiReviewDecision } from '../aiSuggestions';
 import { describe, expect, it } from 'vitest';
-import { buildRequirementReviewContext, readRequirementReviewDecision, readRequirementReviewPoint, requirementReviewSources } from '../requirementAiReview';
+import { buildRequirementReviewContext, readRequirementReviewPoint, requirementReviewSources } from '../requirementAiReview';
 import type { ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 
 describe('requirement review input and provenance', () => {
@@ -26,9 +27,9 @@ describe('requirement review input and provenance', () => {
     expect(readRequirementReviewPoint(point, allowed)).toEqual(point);
     expect(readRequirementReviewPoint({ ...point, sources: ['T1', 'E9'] }, allowed)).toBeNull();
     expect(readRequirementReviewPoint({ ...point, sources: [] }, allowed)).toBeNull();
-    expect(readRequirementReviewDecision('accepted', '  Discuss at review  ')).toEqual({
+    expect(readAiReviewDecision('accepted', '  Discuss at review  ')).toEqual({
       decision: 'accepted', decisionNote: 'Discuss at review',
     });
-    expect(readRequirementReviewDecision('dismissed', '')).toBeNull();
+    expect(readAiReviewDecision('dismissed', '')).toBeNull();
   });
 });

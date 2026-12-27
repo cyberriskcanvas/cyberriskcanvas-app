@@ -9,7 +9,6 @@ export type RequirementReviewPoint = {
   nextStep: string;
   sources: string[];
 };
-export const requirementReviewDecisionLimit = 1000;
 
 export function buildRequirementReviewContext(
   requirement: ProductSecurityRequirement, tests: RequirementTest[], availableFiles: ReadonlySet<string>,
@@ -46,10 +45,4 @@ export function readRequirementReviewPoint(raw: unknown, allowedSources: Readonl
   const nextStep = promptText(item.nextStep, 800);
   if (!area || !observation || !nextStep) return null;
   return { area, observation, nextStep, sources: [...new Set<string>(item.sources)] };
-}
-
-export function readRequirementReviewDecision(value: unknown, note: unknown) {
-  const decision = value === 'accepted' || value === 'dismissed' ? value : null;
-  if (!decision || typeof note !== 'string' || note.length > requirementReviewDecisionLimit || !note.trim()) return null;
-  return { decision, decisionNote: note.trim() };
 }

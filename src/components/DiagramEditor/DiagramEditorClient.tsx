@@ -327,6 +327,9 @@ export default function DiagramEditorClient({
             {showModelCheck && (
               <ModelCheckPanel
                 projectId={diagram.projectId}
+                diagramId={diagram.id}
+                versionId={currentVersionId}
+                editable={!!editableVersionId}
                 onClose={() => { setShowModelCheck(false); setHighlightedPath(null); }}
                 onHighlight={(path) => setHighlightedPath(path)}
               />

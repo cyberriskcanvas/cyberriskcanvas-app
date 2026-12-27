@@ -57,3 +57,11 @@ export function readThreatScenario(value: unknown, labels: ReadonlyMap<string, s
   const cweIds = Array.isArray(item.cweIds) ? [...new Set(item.cweIds.slice(0, 8).map((id) => promptText(id)).filter((id) => CWE.test(id)))] : [];
   return { name, description, stride, componentIds, cweIds, likelihood, impact };
 }
+
+export const aiReviewDecisionLimit = 1000;
+
+export function readAiReviewDecision(value: unknown, note: unknown) {
+  const decision = value === 'accepted' || value === 'dismissed' ? value : null;
+  if (!decision || typeof note !== 'string' || note.length > aiReviewDecisionLimit || !note.trim()) return null;
+  return { decision, decisionNote: note.trim() };
+}

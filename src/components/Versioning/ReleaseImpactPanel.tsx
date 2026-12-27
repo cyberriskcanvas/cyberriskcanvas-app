@@ -1,25 +1,37 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { completeReleaseImpact, getReleaseImpact } from '@/actions/releaseImpact';
 import { useReleaseImpactT } from '@/i18n/releaseImpact';
+import { useReleaseImpactAiT } from '@/i18n/releaseImpactAi';
+import { ReleaseImpactAiSummary } from './ReleaseImpactAiSummary';
 
 type State = Awaited<ReturnType<typeof getReleaseImpact>>;
 const button = 'rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-xs font-medium hover:bg-[#eeeae4] disabled:opacity-50';
 
 export function ReleaseImpactPanel({ projectId }: { projectId: string }) {
   const t = useReleaseImpactT();
+  const ai = useReleaseImpactAiT();
   const [state, setState] = useState<State | null>(null);
   const [loading, setLoading] = useState(false);
   const [feedback, setFeedback] = useState<'failed' | 'already' | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [showDone, setShowDone] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [focusedItem, setFocusedItem] = useState<string>();
+  const focusedRow = useRef<HTMLLIElement>(null);
+
+  useEffect(() => {
+    if (focusedItem) focusedRow.current?.focus();
+  }, [focusedItem, showDone]);
 
   async function load(versionId?: string) {
     setLoading(true);
     setFeedback(null);
     setEditing(null);
+    setAiOpen(false);
+    setFocusedItem(undefined);
     try {
       setState(await getReleaseImpact(projectId, versionId));
     } catch {
@@ -85,11 +97,23 @@ export function ReleaseImpactPanel({ projectId }: { projectId: string }) {
             {t.showDone}
           </label>}
         </div>
+        {state?.versionId && <div className="rounded-md border border-[#e5e1d8] bg-[#faf9f7] p-2.5">
+          <button type="button" aria-expanded={aiOpen} className="w-full text-left text-sm font-semibold text-indigo-800"
+            onClick={() => setAiOpen(!aiOpen)}>{ai.title}</button>
+          {aiOpen && <ReleaseImpactAiSummary key={state.versionId} projectId={projectId} versionId={state.versionId}
+            writable={state.writable} items={impact.items} reviewCount={reviews.size} onShow={(id) => {
+              setShowDone(true);
+              if (focusedItem === id && focusedRow.current) focusedRow.current.focus();
+              setFocusedItem(id);
+            }} />}
+        </div>}
         {!visible.length && <p>{t.allDone}</p>}
         {!!visible.length && <ul className="max-h-[28rem] divide-y divide-[#eeeae4] overflow-auto">
           {visible.map((item) => {
             const review = reviews.get(item.id);
-            return <li key={item.id} className="space-y-1 break-words py-2">
+            return <li key={item.id} tabIndex={focusedItem === item.id ? -1 : undefined}
+              ref={focusedItem === item.id ? focusedRow : undefined}
+              className={`space-y-1 break-words py-2 ${focusedItem === item.id ? 'rounded bg-indigo-50 px-1 focus-visible:outline-indigo-600' : ''}`}>
               <p className="font-medium">{t.kinds[item.kind]} · {item.label || t.product}</p>
               <p className="text-xs text-[#6b6460]">{[item.location, t.reasons[item.reason]].filter(Boolean).join(' · ')}</p>
               {review ? <>

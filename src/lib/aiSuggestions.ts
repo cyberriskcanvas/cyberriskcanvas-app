@@ -58,6 +58,18 @@ export function readThreatScenario(value: unknown, labels: ReadonlyMap<string, s
   return { name, description, stride, componentIds, cweIds, likelihood, impact };
 }
 
+export function readCitedReviewPoint<Area extends string>(
+  raw: unknown, areas: readonly Area[], allowedSources: ReadonlySet<string>,
+) {
+  const item = asRecord(raw);
+  if (!item || !Array.isArray(item.sources) || !item.sources.length ||
+    item.sources.length > 10 || item.sources.some((source: unknown) => typeof source !== 'string' || !allowedSources.has(source))) return null;
+  const area = areas.find((area) => area === item.area);
+  const observation = promptText(item.observation, 800);
+  const nextStep = promptText(item.nextStep, 800);
+  return area && observation && nextStep ? { area, observation, nextStep, sources: [...new Set<string>(item.sources)] } : null;
+}
+
 export const aiReviewDecisionLimit = 1000;
 
 export function readAiReviewDecision(value: unknown, note: unknown) {

@@ -1,4 +1,4 @@
-import { asRecord, promptText } from './aiSuggestions';
+import { promptText, readCitedReviewPoint } from './aiSuggestions';
 import type { ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 import { requirementTestKey, type RequirementTest } from '@/utils/requirementVerification';
 
@@ -37,12 +37,5 @@ export function requirementReviewSources(facts: ReturnType<typeof buildRequireme
 }
 
 export function readRequirementReviewPoint(raw: unknown, allowedSources: ReadonlySet<string>): RequirementReviewPoint | null {
-  const item = asRecord(raw);
-  if (!item || !Array.isArray(item.sources) || !item.sources.length ||
-    item.sources.length > 10 || item.sources.some((source: unknown) => typeof source !== 'string' || !allowedSources.has(source))) return null;
-  const area = requirementReviewAreas.find((area) => area === item.area);
-  const observation = promptText(item.observation, 800);
-  const nextStep = promptText(item.nextStep, 800);
-  if (!area || !observation || !nextStep) return null;
-  return { area, observation, nextStep, sources: [...new Set<string>(item.sources)] };
+  return readCitedReviewPoint(raw, requirementReviewAreas, allowedSources);
 }

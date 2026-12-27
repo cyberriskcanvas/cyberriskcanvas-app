@@ -91,6 +91,8 @@ In **Risk assessment → Requirements**, open **AI review** on a saved requireme
 
 In the canvas, open **Analyse → Architecture check → AI architecture review** to check the saved diagram for gaps in component, interface and operating-assumption documentation. The model cites diagram elements that can be highlighted in the canvas. Accept suggestions for follow-up or dismiss them with a comment. The decision records the reviewer, time and original review context. A changed diagram context requires a fresh check before acceptance. The rule-based architecture check runs as usual.
 
+In **Risk assessment → Risks**, edit a risk and open **AI plausibility review**. Check the saved initial, target and residual ratings, their rationale, the progress of linked measures and the availability of decision evidence. Each suggestion cites its review context. Team members can accept suggestions for follow-up or dismiss them with a comment. A changed assessment or changed review context requires a fresh check before acceptance. Review decisions record the reviewer and time. Change ratings and risk acceptance through their existing workflows.
+
 When using offline mode, set `CRC_AI_OFFLINE_ORIGIN` to the exact origin of your trusted internal endpoint, for example `http://ollama:11434`, to enable the OpenAI-compatible integration. Keep that origin reachable within the isolated network. [AI data flow and offline operation](data-flows.md)
 
 ### Jira Cloud work items

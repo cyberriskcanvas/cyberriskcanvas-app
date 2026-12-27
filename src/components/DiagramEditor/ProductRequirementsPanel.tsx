@@ -18,6 +18,8 @@ import { ProjectAssigneeField } from './ProjectAssigneeField';
 import { RequirementVerificationLinks } from './RequirementVerificationLinks';
 import { RequirementAiReview } from './RequirementAiReview';
 import { useRequirementAiReviewT } from '@/i18n/requirementAiReview';
+import { useEvidenceSuggestionsT } from '@/i18n/evidenceSuggestions';
+import { EvidenceSuggestions, type SuggestedEvidenceFile } from './EvidenceSuggestions';
 
 const blank: SecurityRequirementDraft = {
   title: '', rationale: '', acceptanceCriteria: '', references: '', archived: false,
@@ -44,9 +46,13 @@ export function ProductRequirementsPanel({
   const t = useSecurityRequirementsT();
   const library = useComponentLibraryT();
   const { t: reviewT } = useRequirementAiReviewT();
+  const { t: evidenceT } = useEvidenceSuggestionsT();
   const methodId = useId();
   const statusId = useId();
-  const [form, setForm] = useState<{ existing: ProductSecurityRequirement | null; draft: SecurityRequirementDraft } | null>(null);
+  const [form, setForm] = useState<{
+    existing: ProductSecurityRequirement | null; draft: SecurityRequirementDraft; suggestedFiles: SuggestedEvidenceFile[];
+  } | null>(null);
+  const [showEvidenceSuggestions, setShowEvidenceSuggestions] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const [archiveId, setArchiveId] = useState('');
@@ -94,7 +100,8 @@ export function ProductRequirementsPanel({
 
   function open(existing: ProductSecurityRequirement | null) {
     setFeedback(null);
-    setForm({ existing, draft: existing ?? blank });
+    setShowEvidenceSuggestions(false);
+    setForm({ existing, draft: existing ?? blank, suggestedFiles: [] });
   }
 
   async function save() {
@@ -107,7 +114,12 @@ export function ProductRequirementsPanel({
         projectId, versionId, draft, expected: existing ? { id: existing.id, revision: existing.revision } : null,
       });
       if ('requirements' in result) onChange(result.requirements);
-      if (result.status !== 'invalid' && result.status !== 'invalid-assignee') setForm(null);
+      if (result.status === 'links-changed') {
+        setShowEvidenceSuggestions(false);
+        setForm((current) => current && ({ ...current, suggestedFiles: [] }));
+        const refreshed = await getRequirementVerification(projectId, versionId).catch(() => null);
+        if (refreshed) setVerification({ id: versionId, result: refreshed });
+      } else if (result.status !== 'invalid' && result.status !== 'invalid-assignee') setForm(null);
       setFeedback({ text: t[result.status], error: result.status !== 'saved' });
     } catch {
       setFeedback({ text: t.failed, error: true });
@@ -184,8 +196,22 @@ export function ProductRequirementsPanel({
                 placeholder={t.verificationExample} className={fieldClass}
                 onChange={(event) => setForm({ ...form, draft: { ...form.draft, verificationMethod: event.target.value } })} />
             </div>
-            {catalogue && <RequirementVerificationLinks links={form.draft} catalogue={catalogue} projectId={projectId}
+            {catalogue && <RequirementVerificationLinks links={form.draft}
+              catalogue={{ ...catalogue, evidence: [...catalogue.evidence,
+                ...form.suggestedFiles.filter((file) => !catalogue.evidence.some(({ id }) => id === file.id))] }} projectId={projectId}
               onChange={(links) => setForm((current) => current && ({ ...current, draft: { ...current.draft, ...links } }))} />}
+            {form.existing && !form.existing.archived && !form.draft.archived && versionId && <div className="rounded-md border border-[#e5e1d8] bg-[#faf9f7] p-2.5">
+              <button type="button" aria-expanded={showEvidenceSuggestions} className="w-full text-left text-sm font-semibold text-indigo-800"
+                onClick={() => setShowEvidenceSuggestions(!showEvidenceSuggestions)}>{evidenceT.title}</button>
+              {showEvidenceSuggestions && <EvidenceSuggestions
+                target={{ projectId, versionId, requirementId: form.existing.id, revision: form.existing.revision }}
+                linkedIds={form.draft.evidenceIds ?? []} onSelect={(file) => setForm((current) => {
+                  if (!current || current.draft.evidenceIds?.includes(file.id)) return current;
+                  return { ...current, draft: { ...current.draft, evidenceIds: [...(current.draft.evidenceIds ?? []), file.id] },
+                    suggestedFiles: [...current.suggestedFiles.filter(({ id }) => id !== file.id), file] };
+                })} />}
+            </div>}
+
             {form.existing && <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={form.draft.archived}
                 onChange={(event) => setForm({ ...form, draft: { ...form.draft, archived: event.target.checked } })} />

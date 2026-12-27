@@ -95,6 +95,8 @@ In **Risk assessment → Risks**, edit a risk and open **AI plausibility review*
 
 In a component's **Tests** tab, open **AI test drafts**, choose a saved product security requirement and request draft cases. Review and edit the title, preconditions, steps and expected result, then save an individual draft as an untested manual test. The test records the source requirement revision and who reviewed it. Changes to the requirement or component context require a new draft. Use the requirement register's linked tests when adding an existing test to verification coverage.
 
+When editing a saved requirement, open **AI evidence suggestions** to compare its criteria with up to 30 unlinked file names from the same product. If more files are available, names with words matching the requirement are compared first. Open suggested files to check their contents and select the ones you want. The existing requirement form saves the selected links and checks whether those files are still available.
+
 When using offline mode, set `CRC_AI_OFFLINE_ORIGIN` to the exact origin of your trusted internal endpoint, for example `http://ollama:11434`, to enable the OpenAI-compatible integration. Keep that origin reachable within the isolated network. [AI data flow and offline operation](data-flows.md)
 
 ### Jira Cloud work items

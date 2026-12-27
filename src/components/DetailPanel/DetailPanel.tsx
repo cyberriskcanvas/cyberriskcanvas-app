@@ -285,7 +285,8 @@ export function DetailPanel({ editableVersionId, requirements, onRequirementsCha
         {activeTab === 'assets' && <AssetsTab nodeId={selectedNodeId} data={data} />}
         {activeTab === 'risks' && <RiskFlowTab key={selectedNodeId} nodeId={selectedNodeId} nodeType={nodeType} data={data} readOnly={isLocked} />}
         {activeTab === 'iec62443' && iec62443 && <IEC62443Tab nodeId={selectedNodeId} nodeType={nodeType} data={data} />}
-        {activeTab === 'security-tests' && <SecurityTestsTab key={selectedNodeId} nodeId={selectedNodeId} data={data} editableVersionId={editableVersionId} />}
+        {activeTab === 'security-tests' && <SecurityTestsTab key={selectedNodeId} nodeId={selectedNodeId} data={data}
+          editableVersionId={editableVersionId} requirements={requirements} />}
       </div>
 
     </div>

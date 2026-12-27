@@ -24,7 +24,12 @@ export async function saveSecurityTests(input: ComponentEditTarget & {
     if (securityTestsRevision(current, data.componentLibrary) !== input.expected) {
       return { result: { status: 'conflict', tests: current, library: libraryUpdatePayload(data) } };
     }
-    return { result: { status: 'saved', tests }, patch: { securityTests: tests } };
+    const origins = new Map(current.map((test) => [test.id, test.requirementOrigin]));
+    const updated = tests.map((test) => {
+      const requirementOrigin = origins.get(test.id);
+      return requirementOrigin ? { ...test, requirementOrigin } : test;
+    });
+    return { result: { status: 'saved', tests: updated }, patch: { securityTests: updated } };
   });
   if (result.status === 'saved') {
     emitDiagramEvent(input.diagramId, 'security-tests-saved', {

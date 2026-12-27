@@ -93,6 +93,8 @@ In the canvas, open **Analyse → Architecture check → AI architecture review*
 
 In **Risk assessment → Risks**, edit a risk and open **AI plausibility review**. Check the saved initial, target and residual ratings, their rationale, the progress of linked measures and the availability of decision evidence. Each suggestion cites its review context. Team members can accept suggestions for follow-up or dismiss them with a comment. A changed assessment or changed review context requires a fresh check before acceptance. Review decisions record the reviewer and time. Change ratings and risk acceptance through their existing workflows.
 
+In a component's **Tests** tab, open **AI test drafts**, choose a saved product security requirement and request draft cases. Review and edit the title, preconditions, steps and expected result, then save an individual draft as an untested manual test. The test records the source requirement revision and who reviewed it. Changes to the requirement or component context require a new draft. Use the requirement register's linked tests when adding an existing test to verification coverage.
+
 When using offline mode, set `CRC_AI_OFFLINE_ORIGIN` to the exact origin of your trusted internal endpoint, for example `http://ollama:11434`, to enable the OpenAI-compatible integration. Keep that origin reachable within the isolated network. [AI data flow and offline operation](data-flows.md)
 
 ### Jira Cloud work items

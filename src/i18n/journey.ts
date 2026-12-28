@@ -9,6 +9,8 @@ type StationText = { title: string; why: string };
 
 const en = {
   tab: 'Roadmap',
+  projectNavigation: 'Product navigation',
+  architecture: 'Architecture',
   tabs: { design: 'Architecture & risks', operations: 'SBOM & vulnerabilities', documents: 'Documents', csaf: 'Advisories & reporting' },
   bar: {
     label: (n: number, total: number) => `Next step · ${n}/${total}`,
@@ -163,6 +165,8 @@ const en = {
 
 const de: typeof en = {
   tab: 'Fahrplan',
+  projectNavigation: 'Produktnavigation',
+  architecture: 'Architektur',
   tabs: { design: 'Architektur & Risiken', operations: 'SBOM & Schwachstellen', documents: 'Dokumente', csaf: 'Advisories & Meldungen' },
   bar: {
     label: (n, total) => `Nächster Schritt · ${n}/${total}`,

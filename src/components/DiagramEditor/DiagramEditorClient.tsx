@@ -121,6 +121,15 @@ export default function DiagramEditorClient({
     setActiveTab(tab);
   };
 
+  const projectTabs = [
+    { id: 'tasks', label: journeyT.tab, icon: ListChecks },
+    { id: 'design', label: journeyT.architecture, icon: PenLine },
+    { id: 'assessment', label: riskAssessmentT.title, icon: Table2 },
+    { id: 'operations', label: journeyT.tabs.operations, icon: ShieldAlert },
+    { id: 'documents', label: journeyT.tabs.documents, icon: FileText },
+    { id: 'csaf', label: journeyT.tabs.csaf, icon: FileCheck2 },
+  ] as const;
+
   useEffect(() => {
     const store = useDiagramStore.getState();
     store.setDiagramId(diagram.id);
@@ -181,83 +190,21 @@ export default function DiagramEditorClient({
           onBranchProject={canEdit ? () => {/* replaced by version freeze */} : undefined}
         />
 
-        {/* ── Project-level tab bar ─────────────────────────────────────────── */}
-        <div className="flex shrink-0 items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-[#e5e1d8] bg-white px-4">
-          <button
-            onClick={() => setActiveTab('tasks')}
-            className={[
-              'flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors',
-              activeTab === 'tasks'
-                ? 'border-[#1a1714] text-[#1a1714]'
-                : 'border-transparent text-[#9b9590] hover:text-[#3d3a36]',
-            ].join(' ')}
-          >
-            <ListChecks className="h-3.5 w-3.5" />
-            {journeyT.tab}
-          </button>
-          <button
-            onClick={() => openTab('design')}
-            className={[
-              'flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors',
-              activeTab === 'design'
-                ? 'border-[#1a1714] text-[#1a1714]'
-                : 'border-transparent text-[#9b9590] hover:text-[#3d3a36]',
-            ].join(' ')}
-          >
-            <PenLine className="h-3.5 w-3.5" />
-            {journeyT.tabs.design}
-          </button>
-          <button
-            type="button"
-            onClick={() => openTab('assessment')}
-            aria-pressed={activeTab === 'assessment'}
-            className={[
-              'flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors',
-              activeTab === 'assessment'
-                ? 'border-[#1a1714] text-[#1a1714]'
-                : 'border-transparent text-[#9b9590] hover:text-[#3d3a36]',
-            ].join(' ')}
-          >
-            <Table2 className="h-3.5 w-3.5" />
-            {riskAssessmentT.title}
-          </button>
-          <button
-            onClick={() => openTab('operations')}
-            className={[
-              'flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors',
-              activeTab === 'operations'
-                ? 'border-[#1a1714] text-[#1a1714]'
-                : 'border-transparent text-[#9b9590] hover:text-[#3d3a36]',
-            ].join(' ')}
-          >
-            <ShieldAlert className="h-3.5 w-3.5" />
-            {journeyT.tabs.operations}
-          </button>
-          <button
-            onClick={() => openTab('documents')}
-            className={[
-              'flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors',
-              activeTab === 'documents'
-                ? 'border-[#1a1714] text-[#1a1714]'
-                : 'border-transparent text-[#9b9590] hover:text-[#3d3a36]',
-            ].join(' ')}
-          >
-            <FileText className="h-3.5 w-3.5" />
-            {journeyT.tabs.documents}
-          </button>
-          <button
-            onClick={() => openTab('csaf')}
-            className={[
-              'flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors',
-              activeTab === 'csaf'
-                ? 'border-[#1a1714] text-[#1a1714]'
-                : 'border-transparent text-[#9b9590] hover:text-[#3d3a36]',
-            ].join(' ')}
-          >
-            <FileCheck2 className="h-3.5 w-3.5" />
-            {journeyT.tabs.csaf}
-          </button>
-        </div>
+        <nav aria-label={journeyT.projectNavigation} className="flex shrink-0 flex-wrap items-center gap-x-1 border-b border-[#e5e1d8] bg-white px-2 sm:px-4">
+          {projectTabs.map(({ id, label, icon: Icon }) => (
+            <button key={id} type="button" aria-pressed={activeTab === id}
+              onClick={() => id === 'tasks' ? setActiveTab('tasks') : openTab(id)}
+              className={[
+                'flex items-center gap-1.5 border-b-2 px-2 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-700 sm:px-3',
+                activeTab === id
+                  ? 'border-[#1a1714] text-[#1a1714]'
+                  : 'border-transparent text-[#6b6460] hover:text-[#3d3a36]',
+              ].join(' ')}>
+              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+        </nav>
 
         <Art14Banner projectId={diagram.projectId} refreshKey={activeTab} onOpen={() => openTab('csaf', 'reporting')} />
         {activeTab !== 'tasks' && <NextStepBar currentTab={activeTab} onNavigate={openTab} onOpenRoadmap={() => setActiveTab('tasks')} />}
@@ -277,6 +224,7 @@ export default function DiagramEditorClient({
             target={riskAssessmentTarget}
             requirements={requirements}
             onRequirementsChange={mergeRequirements}
+            onOpenDesign={() => openTab('design')}
             initialView={initialAssessmentView}
             onOpenComponent={(componentId, tab) => {
               useDiagramStore.getState().openNodeTab(componentId, tab);

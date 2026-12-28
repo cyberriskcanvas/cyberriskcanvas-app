@@ -27,6 +27,10 @@ const en = {
     failed: 'The review could not be saved. Try again.',
   },
   search: 'Search assessment',
+  loading: 'Loading assessment…',
+  tableLabel: { assets: 'Asset table', threats: 'Threat table', risks: 'Risk table', measures: 'Measure table' },
+  rowActions: 'Row actions',
+  openArchitecture: 'Open architecture',
   empty: 'There are no entries in this diagram yet.',
   noMatches: 'No entries match the current filters.',
   filters: {
@@ -177,6 +181,10 @@ const de: typeof en = {
     failed: 'Die Entscheidung konnte nicht gespeichert werden. Versuche es erneut.',
   },
   search: 'Risikobewertung durchsuchen',
+  loading: 'Risikobewertung wird geladen …',
+  tableLabel: { assets: 'Schutzobjekttabelle', threats: 'Bedrohungstabelle', risks: 'Risikotabelle', measures: 'Maßnahmentabelle' },
+  rowActions: 'Zeilenaktionen',
+  openArchitecture: 'Architektur öffnen',
   empty: 'In diesem Diagramm gibt es noch keine Einträge.',
   noMatches: 'Keine Einträge entsprechen den aktuellen Filtern.',
   filters: {

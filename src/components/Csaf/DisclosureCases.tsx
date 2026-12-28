@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { createDisclosure, listDisclosures, updateDisclosure } from '@/actions/disclosures';
 import { useDisclosuresT } from '@/i18n/disclosures';
 import { DISCLOSURE_EVENTS, DISCLOSURE_LIMITS, type DisclosureEventKind } from '@/lib/disclosure';
+import { formatLocalDateTime } from '@/utils/dateFormat';
+import { downloadBlob } from '@/utils/download';
 
 type Workspace = Awaited<ReturnType<typeof listDisclosures>>;
 type Case = Workspace['cases'][number];
@@ -26,7 +28,10 @@ function DetailsForm({ current, members, disabled, busy, onCancel, onSave }: {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
     for (const key of ['receivedAt', 'dueAt']) {
-      if (data[key]) data[key] = new Date(String(data[key])).toISOString();
+      if (data[key]) {
+        const parsed = new Date(String(data[key]));
+        data[key] = Number.isFinite(parsed.getTime()) ? parsed.toISOString() : String(data[key]);
+      }
     }
     onSave(data);
   }
@@ -38,7 +43,7 @@ function DetailsForm({ current, members, disabled, busy, onCancel, onSave }: {
       <label>{t.affectedVersions}<input name="affectedVersions" className={field} maxLength={DISCLOSURE_LIMITS.affectedVersions} defaultValue={current?.affectedVersions} /></label>
       <label>{t.ownerId}<select name="ownerId" aria-label={t.ownerId} className={field} defaultValue={current?.ownerId ?? ''}>
         <option value="">{t.unassigned}</option>
-        {current?.ownerId && !members.some(({ id }) => id === current.ownerId) && <option disabled value={current.ownerId}>{t.formerOwner}</option>}
+        {current?.ownerId && !members.some(({ id }) => id === current.ownerId) && <option value={current.ownerId}>{t.formerOwner}</option>}
         {members.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
       </select></label>
       <label>{t.receivedAt}<input type="datetime-local" name="receivedAt" className={field} required defaultValue={localInput(current?.receivedAt ?? new Date())} /></label>
@@ -80,13 +85,19 @@ export function DisclosureCases({ projectId }: { projectId: string }) {
     finally { setBusy(false); }
   }
 
-  const fmt = (date: Date) => new Date(date).toLocaleString(lang === 'de' ? 'de-DE' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+  const fmt = (date: Date) => formatLocalDateTime(date, lang, 'medium');
   const label = (kind: string) => t.events[kind as DisclosureEventKind] ?? kind;
 
   function download(item: Case, projectName: string) {
+    const ownerName = item.ownerId
+      ? (workspace?.members.find(({ id }) => id === item.ownerId)?.name ?? t.formerOwner)
+      : t.unassigned;
     const report = [
       projectName, item.title, item.id,
       `${t.receivedAt} — ${fmt(item.receivedAt)}`,
+      ...(item.closedAt ? [`${t.closed} — ${fmt(item.closedAt)}`] : []),
+      `${t.reporter} — ${item.reporter || '—'}`,
+      `${t.ownerId} — ${ownerName}`,
       `${t.affectedVersions} — ${item.affectedVersions || '—'}`,
       item.summary,
       ...item.events.slice().reverse().map((entry) => [
@@ -94,12 +105,7 @@ export function DisclosureCases({ projectId }: { projectId: string }) {
         entry.note, entry.lessons && `${t.lessons}\n${entry.lessons}`,
       ].filter(Boolean).join('\n')),
     ].join('\n\n');
-    const url = URL.createObjectURL(new Blob([report], { type: 'text/plain;charset=utf-8' }));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `psirt-${item.id}.txt`;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadBlob(new Blob([report], { type: 'text/plain;charset=utf-8' }), `psirt-${item.id}.txt`);
   }
 
   return <section className="space-y-3">

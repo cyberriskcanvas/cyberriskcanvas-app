@@ -2,8 +2,10 @@
 
 import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
-import { assertDiagramAccess, assertDiagramWriteAccess } from '@/lib/access';
+import { assertDiagramAccess, assertDiagramWriteAccess, canWriteProject } from '@/lib/access';
+import { emitDiagramEvent } from '@/lib/diagramEvents';
 import { bufferDiagram, readBufferedDiagramPatches, withDiagramWriteLock } from '@/lib/redis';
+import { withProjectReleaseLock } from '@/lib/releaseLock';
 import { MANUAL_VERSION_LIMIT, selectVersionsToPrune } from '@/lib/versionRetention';
 
 const listSelect = {
@@ -76,16 +78,17 @@ export async function getVersion(diagramId: string, versionId: string) {
 
 export async function restoreVersion(diagramId: string, versionId: string) {
   const session = await requireSession();
-  await assertDiagramWriteAccess(diagramId, session.user.id);
+  const projectId = await assertDiagramWriteAccess(diagramId, session.user.id);
 
   const version = await prisma.diagramVersion.findFirst({ where: { id: versionId, diagramId } });
   if (!version) throw new Error('Version not found');
 
-  return withDiagramWriteLock(diagramId, async (tx) => {
-    const diagram = await tx.diagram.findUniqueOrThrow({ where: { id: diagramId, deletedAt: null } });
+  const result = await withProjectReleaseLock(projectId, (tx) => withDiagramWriteLock(diagramId, async (lockedTx) => {
+    if (!await canWriteProject(projectId, session.user.id, lockedTx)) throw new Error('Diagram not found');
+    const diagram = await lockedTx.diagram.findUniqueOrThrow({ where: { id: diagramId, deletedAt: null } });
     const pending = (await readBufferedDiagramPatches([diagramId])).get(diagramId);
     const current = { ...diagram, ...pending };
-    await tx.diagramVersion.create({
+    await lockedTx.diagramVersion.create({
       data: {
         diagramId,
         userId: session.user.id,
@@ -96,7 +99,10 @@ export async function restoreVersion(diagramId: string, versionId: string) {
       },
     });
     const restored = { nodes: version.nodes, edges: version.edges, viewport: version.viewport };
-    await bufferDiagram(diagramId, restored, session.user.id, tx, { strict: true });
+    await bufferDiagram(diagramId, restored, session.user.id, lockedTx, { strict: true });
     return { ...current, ...restored };
-  });
+  }, tx));
+  emitDiagramEvent(diagramId, 'nodes-changed', { nodes: result.nodes });
+  emitDiagramEvent(diagramId, 'edges-changed', { edges: result.edges });
+  return result;
 }

@@ -21,6 +21,9 @@ CREATE TABLE "risk_assessment_history" (
 CREATE UNIQUE INDEX "risk_assessment_history_eventId_key" ON "risk_assessment_history"("eventId");
 
 -- CreateIndex
+CREATE INDEX "risk_assessment_history_diagramId_sequence_idx" ON "risk_assessment_history"("diagramId", "sequence");
+
+-- CreateIndex
 CREATE INDEX "risk_assessment_history_diagramId_componentId_riskId_sequen_idx" ON "risk_assessment_history"("diagramId", "componentId", "riskId", "sequence");
 
 -- AddForeignKey

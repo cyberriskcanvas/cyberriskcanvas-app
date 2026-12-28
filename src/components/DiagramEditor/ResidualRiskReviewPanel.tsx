@@ -22,7 +22,8 @@ export function ResidualRiskReviewPanel({ diagramId, versionId, componentId, ris
     [diagramId, versionId, componentId, riskId]);
   useEffect(() => {
     let current = true;
-    fetchReview().then((result) => { if (current) setReview(result); })
+    setError(null);
+    fetchReview().then((result) => { if (current) { setReview(result); setError(null); } })
       .catch(() => { if (current) setError('failed'); });
     return () => { current = false; };
   }, [assessmentKey, fetchReview]);

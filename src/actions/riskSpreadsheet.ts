@@ -1,7 +1,7 @@
 'use server';
 
 import { createHash, randomUUID } from 'node:crypto';
-import { assignableProjectMember } from '@/lib/access';
+import { assignableProjectMember, listProjectAssignees } from '@/lib/access';
 import { emitDiagramEvent } from '@/lib/diagramEvents';
 import { editWorkingDiagram, parseWorkingDiagramTarget } from '@/lib/workingDiagramEdit';
 import {
@@ -25,10 +25,15 @@ export async function importRiskSpreadsheet(input: unknown): Promise<Result> {
   }
 
   const result = await editWorkingDiagram<Result>(target, async ({ nodes, projectId, tx, user }) => {
+    const hasEmails = entries.some(({ cells }) => Boolean(cells['Owner email'] && cells['Owner email'] !== '-'));
     const ids = [...new Set(entries.flatMap(({ cells }) => cells['Owner ID'] && cells['Owner ID'] !== '-' ? [cells['Owner ID']] : []))];
-    const assignees = ids.length ? await tx.user.findMany({
-      where: { ...assignableProjectMember(projectId), id: { in: ids } }, select: { id: true, name: true, email: true },
-    }) : [];
+    const assignees = hasEmails
+      ? await listProjectAssignees(projectId, {}, tx)
+      : ids.length
+        ? await tx.user.findMany({
+            where: { ...assignableProjectMember(projectId), id: { in: ids } }, select: { id: true, name: true, email: true },
+          })
+        : [];
     const plan = planRiskImport(nodes, entries, assignees);
     const valid = plan.rows.every((row) => !('issues' in row));
     const pending = plan.changes.filter(({ row }) => row.action !== 'unchanged');

@@ -197,7 +197,7 @@ export async function syncLibraryRequirements(input: ComponentEditTarget & {
   if (!input || ![input.diagramId, input.versionId, input.componentId, input.entryId].every(libraryRecordId) ||
       !libraryVersion(input.version)) return { status: 'invalid' } as const;
   const { acceptance } = input;
-  if (acceptance !== undefined && (!acceptance || typeof acceptance.token !== 'string' || !/^[a-f0-9]{64}$/.test(acceptance.token) ||
+  if (acceptance !== undefined && (!acceptance || !isSha256Hex(acceptance.token) ||
     !Array.isArray(acceptance.selected) || acceptance.selected.length === 0 || acceptance.selected.length > 1000 ||
     !acceptance.selected.every(libraryRecordId) || new Set(acceptance.selected).size !== acceptance.selected.length)) {
     return { status: 'invalid' } as const;
@@ -241,7 +241,7 @@ export async function syncLibraryRequirements(input: ComponentEditTarget & {
     await tx.projectVersion.update({ where: { id: input.versionId },
       data: { securityRequirements: applied.requirements.map((requirement) => ({ ...requirement })) } });
     return { result: { status: 'applied', ...applied } };
-  }, { lockProject: true });
+  });
 }
 
 type Usage = { project: string; diagramId: string; diagram: string; componentId: string;

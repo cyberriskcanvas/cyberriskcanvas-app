@@ -1,11 +1,12 @@
 import { useLanguageStore } from '@/store/languageStore';
+import { commonDe, commonEn } from './common';
 
 const en = {
   cra: 'CRA reporting', psirt: 'PSIRT cases', loading: 'Loading cases…',
   newCase: 'Record a report', receivedAt: 'Received', title: 'Title', summary: 'Report summary',
   reporter: 'Reporter or reference', affectedVersions: 'Affected versions', ownerId: 'Owner',
-  dueAt: 'Next follow-up', unassigned: 'Unassigned', formerOwner: 'Former project member',
-  save: 'Save', cancel: 'Cancel', none: 'No reports recorded yet.', select: 'Select a case',
+  dueAt: 'Next follow-up', unassigned: commonEn.unassigned, formerOwner: 'Former project member',
+  save: commonEn.save, cancel: commonEn.cancel, none: 'No reports recorded yet.', select: 'Select a case',
   open: 'Open', closed: 'Closed', overdue: 'Follow-up overdue', timeline: 'Case history',
   edit: 'Case details', record: 'Record activity', activity: 'Activity', note: 'Details and references',
   lessons: 'Lessons learned', download: 'Download closing report',
@@ -24,8 +25,8 @@ const de: typeof en = {
   cra: 'CRA-Meldungen', psirt: 'PSIRT-Fälle', loading: 'Fälle werden geladen …',
   newCase: 'Meldung erfassen', receivedAt: 'Eingang', title: 'Titel', summary: 'Zusammenfassung der Meldung',
   reporter: 'Meldende Person oder Referenz', affectedVersions: 'Betroffene Versionen', ownerId: 'Verantwortlich',
-  dueAt: 'Nächste Wiedervorlage', unassigned: 'Nicht zugewiesen', formerOwner: 'Ehemaliges Projektmitglied',
-  save: 'Speichern', cancel: 'Abbrechen', none: 'Bisher sind keine Meldungen erfasst.', select: 'Fall auswählen',
+  dueAt: 'Nächste Wiedervorlage', unassigned: commonDe.unassigned, formerOwner: 'Ehemaliges Projektmitglied',
+  save: commonDe.save, cancel: commonDe.cancel, none: 'Bisher sind keine Meldungen erfasst.', select: 'Fall auswählen',
   open: 'Offen', closed: 'Abgeschlossen', overdue: 'Wiedervorlage überfällig', timeline: 'Fallverlauf',
   edit: 'Falldetails', record: 'Aktivität erfassen', activity: 'Aktivität', note: 'Details und Referenzen',
   lessons: 'Erkenntnisse', download: 'Abschlussbericht herunterladen',

@@ -13,27 +13,34 @@ export function ComponentLibraryRequirementSync({ diagramId, componentId, versio
   diagramId: string; componentId: string; versionId: string; entryId: string; version: number; catalogueKey: string;
   onChange: (requirements: ProductSecurityRequirement[]) => void;
 }) {
-  const t = useComponentLibraryT().requirementSync;
+  const rootT = useComponentLibraryT();
+  const t = rootT.requirementSync;
   const [preview, setPreview] = useState<Preview | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [working, setWorking] = useState(false);
-  const [feedback, setFeedback] = useState<'failed' | 'changed' | null>(null);
+  const [feedback, setFeedback] = useState<'failed' | 'changed' | 'version-changed' | null>(null);
   const [saved, setSaved] = useState<number>();
+  const [reloadTick, setReloadTick] = useState(0);
   const load = useCallback(async () => {
-    const result = await syncLibraryRequirements({ diagramId, componentId, versionId, entryId, version });
-    return result.status === 'preview' ? result : null;
+    return syncLibraryRequirements({ diagramId, componentId, versionId, entryId, version });
   }, [diagramId, componentId, versionId, entryId, version]);
 
   useEffect(() => {
     let active = true;
     load().then((result) => {
       if (!active) return;
-      setPreview(result);
-      setChosen([]);
-      if (!result) setFeedback('failed');
+      if (result.status === 'preview') {
+        setPreview(result);
+        setChosen([]);
+        setFeedback(null);
+      } else {
+        setPreview(null);
+        setChosen([]);
+        setFeedback(result.status === 'version-changed' ? 'version-changed' : 'failed');
+      }
     }).catch(() => { if (active) setFeedback('failed'); });
     return () => { active = false; };
-  }, [load, catalogueKey]);
+  }, [load, catalogueKey, reloadTick]);
 
   async function apply() {
     if (!preview || !chosen.length || working || useDiagramStore.getState().diagramId !== diagramId) return;
@@ -46,9 +53,13 @@ export function ComponentLibraryRequirementSync({ diagramId, componentId, versio
       if (result.status === 'applied') {
         if (useDiagramStore.getState().diagramId === diagramId) onChange(result.requirements);
         setSaved(result.fields);
-      } else setFeedback(result.status === 'preview-changed' ? 'changed' : 'failed');
+        setChosen([]);
+        return;
+      }
+      setFeedback(result.status === 'preview-changed' ? 'changed'
+        : result.status === 'version-changed' ? 'version-changed' : 'failed');
       setChosen([]);
-      setPreview(await load());
+      setReloadTick((value) => value + 1);
     } catch { setFeedback('failed'); }
     finally { setWorking(false); }
   }
@@ -91,6 +102,6 @@ export function ComponentLibraryRequirementSync({ diagramId, componentId, versio
         </button>}
     </>}
     {saved !== undefined && <p role="status" className="text-xs text-green-800">{t.saved(saved)}</p>}
-    {feedback && <p role="alert" className="text-xs text-red-700">{t[feedback]}</p>}
+    {feedback && <p role="alert" className="text-xs text-red-700">{feedback === 'version-changed' ? rootT['version-changed'] : t[feedback]}</p>}
   </section>;
 }

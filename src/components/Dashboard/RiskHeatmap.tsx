@@ -52,7 +52,7 @@ export function RiskHeatmap({ risks, diagramId, versionId }: {
               {t.coverage(rated, risks.length)}{missing > 0 && ` · ${t.missing(missing)}`}
             </p>
           </div>
-          <table aria-labelledby={heading} className="w-full table-fixed border-separate border-spacing-0.5 text-center text-xs tabular-nums">
+          <table className="w-full table-fixed border-separate border-spacing-0.5 text-center text-xs tabular-nums">
             <caption className="pb-1 text-left text-xs text-[#6b6460]">{t.axes(assessment.impact, assessment.likelihood)}</caption>
             <thead className="text-[#6b6460]">
               <tr><td className="w-5" />{riskRatings.map((value) => <th key={value} scope="col">{value}</th>)}</tr>
@@ -87,7 +87,7 @@ export function RiskHeatmap({ risks, diagramId, versionId }: {
                   const status = acceptance === 'expired' ? assessment.status['acceptance-expired']
                     : acceptance === 'accepted' && risk.status !== 'mitigated'
                       ? (risk.acceptedByProfile ? t.acceptedByProfile : assessment.status['risk-accepted'])
-                      : assessment.status[risk.status];
+                      : (assessment.status[risk.status] ?? '—');
                   return <li key={assessmentRowKey(risk)} className="space-y-0.5 break-words py-1.5">
                     {versionId ? <Link className="font-medium text-indigo-700 hover:underline"
                       href={riskAssessmentHref({ diagramId, componentId: risk.componentId, riskId: risk.id }, versionId)}>{label}</Link>

@@ -1,4 +1,5 @@
 import type { DiagramNode, Risk } from '@/types';
+import { isComponentNode } from './diagramNodes';
 import { isRating } from './riskAssessment';
 import { assessmentRowKey } from './riskAssessmentTable';
 
@@ -18,7 +19,7 @@ function rating(value: Partial<Rating> | null | undefined): Rating | null {
 function snapshots(nodes: unknown[]) {
   const values = new Map<string, { componentId: string; riskId: string; componentName: string; riskName: string; value: AssessmentSnapshot }>();
   for (const node of nodes as DiagramNode[]) {
-    if (!node?.data || !Array.isArray(node.data.risks)) continue;
+    if (!isComponentNode(node) || !Array.isArray(node.data.risks)) continue;
     const threats = new Map((Array.isArray(node.data.threats) ? node.data.threats : [])
       .filter((threat) => typeof threat?.id === 'string' && typeof threat.name === 'string')
       .map(({ id, name }) => [id, name]));

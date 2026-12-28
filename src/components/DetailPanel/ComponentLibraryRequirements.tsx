@@ -95,10 +95,15 @@ export function ComponentLibraryRequirements({ pin, nodeId, versionId, requireme
               prefetch={false} className="text-xs text-indigo-800 underline">{t.requirements.open}</Link>}
           </div>
         </>}
-        {diagramId && <ComponentLibraryRequirementSync diagramId={diagramId} componentId={nodeId} versionId={versionId}
-          entryId={entryId} version={version} onChange={onChange}
-          catalogueKey={JSON.stringify(requirements.filter(({ librarySource }) => librarySource?.entryId === entryId &&
-            requirementHasComponent(librarySource, { diagramId, componentId: nodeId })).map(({ id, revision }) => [id, revision]))} />}
+        {(() => {
+          if (!diagramId) return null;
+          const synced = requirements.filter(({ librarySource }) => librarySource?.entryId === entryId &&
+            requirementHasComponent(librarySource, { diagramId, componentId: nodeId }));
+          if (!synced.length) return null;
+          return <ComponentLibraryRequirementSync diagramId={diagramId} componentId={nodeId} versionId={versionId}
+            entryId={entryId} version={version} onChange={onChange}
+            catalogueKey={JSON.stringify(synced.map(({ id, revision }) => [id, revision]))} />;
+        })()}
         {attached !== undefined && <p role="status" className="text-xs text-green-800">{t.requirements.added(attached)}</p>}
         {error && <p role="alert" className="text-xs text-red-700">
           {error === 'version-changed' ? t[error] : t.requirements[error]}

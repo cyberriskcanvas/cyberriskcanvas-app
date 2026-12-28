@@ -427,6 +427,7 @@ model RiskAssessmentHistory {
   before        Json?
   after         Json?
 
+  @@index([diagramId, sequence])
   @@index([diagramId, componentId, riskId, sequence])
   @@map("risk_assessment_history")
 }

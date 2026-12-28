@@ -337,7 +337,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
             </div>
             <RiskTreatmentPanel risks={summary.risks} diagramId={diagramId} versionId={versionId} />
             <RiskDecisionEvidencePanel key={projectId} projectId={projectId} />
-            <RiskAssessmentHistory key={diagramId} diagramId={diagramId} />
+            <div className="xl:col-span-2"><RiskAssessmentHistory key={diagramId} diagramId={diagramId} /></div>
             <div className="xl:col-span-2"><TraceabilityMatrix rows={summary.traceabilityRows} projectId={projectId} /></div>
           </div>
         )}

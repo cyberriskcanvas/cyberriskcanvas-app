@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Prisma } from '@/generated/prisma/client';
 import type { DiagramNode, Risk } from '@/types';
 import { presentMeasureReview } from './measureReviews';
+import { isComponentNode } from '@/utils/diagramNodes';
 import { isRating } from '@/utils/riskAssessment';
 import { readRiskDecisionEvidence } from '@/utils/riskDecisionEvidence';
 import { measureReviewStatus } from '@/utils/measureReview';
@@ -26,8 +27,22 @@ export function residualReviewBasis(risk: Risk, availableIds: ReadonlySet<string
   return { basis: createHash('sha256').update(content).digest('hex'), assessed, missingEvidence };
 }
 
-export function independentResidualReviewer(userId: string, requesterId: string, risk: Risk) {
-  return userId !== requesterId && userId !== risk.ownerUserId && userId !== risk.residualRisk?.assessedByUserId;
+export function independentResidualReviewer(
+  userId: string,
+  requesterId: string,
+  risk: Risk,
+  actorIdentifiers?: readonly (string | null | undefined)[],
+) {
+  if (userId === requesterId || userId === risk.ownerUserId) return false;
+  const assessedByUserId = risk.residualRisk?.assessedByUserId;
+  if (assessedByUserId) return userId !== assessedByUserId;
+  const assessedBy = risk.residualRisk?.assessedBy?.trim().toLowerCase();
+  if (assessedBy && actorIdentifiers?.length) {
+    if (actorIdentifiers.some((id) => typeof id === 'string' && id.trim().toLowerCase() === assessedBy)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export async function collectResidualReviewReport(
@@ -42,7 +57,7 @@ export async function collectResidualReviewReport(
   const byKey = new Map(records.map((record) => [JSON.stringify([record.diagramId, record.componentId, record.riskId]), record]));
   return diagrams.flatMap((diagram) => {
     if (!Array.isArray(diagram.nodes)) return [];
-    return (diagram.nodes as DiagramNode[]).flatMap((node) => (node?.data?.risks ?? []).flatMap((risk) => {
+    return (diagram.nodes as DiagramNode[]).flatMap((node) => isComponentNode(node) ? (node.data.risks ?? []).flatMap((risk) => {
       const record = byKey.get(JSON.stringify([diagram.id, node.id, risk.id]));
       if (!record) return [];
       return [{
@@ -51,6 +66,6 @@ export async function collectResidualReviewReport(
         status: measureReviewStatus(record, residualReviewBasis(risk, availableIds).basis),
         entry: presentMeasureReview(record),
       }];
-    }));
+    }) : []);
   });
 }

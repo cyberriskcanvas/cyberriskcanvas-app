@@ -1,4 +1,4 @@
-import { useLanguageStore } from '@/store/languageStore';
+import { createI18nHook } from './common';
 
 const en = {
   title: 'Risk heatmaps',
@@ -24,6 +24,4 @@ const de: typeof en = {
   acceptedByProfile: 'Durch Schutzprofil akzeptiert',
 };
 
-export function useRiskHeatmapT() {
-  return useLanguageStore((state) => state.lang) === 'de' ? de : en;
-}
+export const useRiskHeatmapT = createI18nHook(en, de);

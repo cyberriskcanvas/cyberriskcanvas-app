@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { listRiskAssessmentHistory } from '@/actions/riskAssessmentHistory';
 import { useRiskAssessmentHistoryT } from '@/i18n/riskAssessmentHistory';
 import { useRiskAssessmentT } from '@/i18n/riskAssessment';
+import { formatLocalDateTime } from '@/utils/dateFormat';
 import type { AssessmentSnapshot } from '@/utils/riskAssessmentHistory';
 
 type Page = Awaited<ReturnType<typeof listRiskAssessmentHistory>>;
@@ -23,15 +24,16 @@ export function RiskAssessmentHistory({ diagramId, target }: {
     ['target', assessmentT.targetRisk],
     ['residual', assessmentT.residual],
   ] as const;
-  const date = new Intl.DateTimeFormat(lang, { dateStyle: 'medium', timeStyle: 'short' });
 
   const componentId = target?.componentId;
   const riskId = target?.riskId;
   useEffect(() => {
     if (!componentId || !riskId) return;
     let active = true;
+    setPage(null);
+    setFailed(false);
     listRiskAssessmentHistory(diagramId, { componentId, riskId })
-      .then((result) => { if (active) setPage(result); })
+      .then((result) => { if (active) { setPage(result); setFailed(false); } })
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [diagramId, componentId, riskId]);
@@ -74,7 +76,7 @@ export function RiskAssessmentHistory({ diagramId, target }: {
               {entry.before ? (entry.after ? t.updated : t.removed) : t.added}
             </p>
             <p className="text-[#6b6460]">
-              <time dateTime={entry.recordedAt.toISOString()}>{date.format(entry.recordedAt)}</time>
+              <time dateTime={entry.recordedAt.toISOString()}>{formatLocalDateTime(entry.recordedAt, lang, 'medium')}</time>
               {' · '}{entry.actorName}{entry.versionNumber !== null && ` · v${entry.versionNumber}`}
             </p>
             {ratings.map(([field, label]) => {

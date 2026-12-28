@@ -23,7 +23,7 @@ const DIRTY_SET = 'diagrams:dirty';
 const TTL_SECONDS = 3600;
 
 type DiagramPatch = { nodes?: unknown; edges?: unknown; viewport?: unknown; name?: string };
-type BufferedRiskChange = AssessmentChange & {
+export type BufferedRiskChange = AssessmentChange & {
   eventId: string; versionNumber: number | null; actorId: string; actorName: string; recordedAt: string;
 };
 type DiagramBuffer = { patch: DiagramPatch; userId: string; riskHistory?: BufferedRiskChange[] };
@@ -63,6 +63,14 @@ async function recordRiskChanges(
   const recordedAt = new Date().toISOString();
   return changes.map((change) => ({ ...change, eventId: randomUUID(), versionNumber: version?.number ?? null,
     actorId: userId, actorName: actor?.name || actor?.email || userId, recordedAt }));
+}
+
+export async function readBufferedRiskHistory(id: string): Promise<BufferedRiskChange[]> {
+  try {
+    return (await readDiagramBuffer(id))?.buffer.riskHistory ?? [];
+  } catch {
+    return [];
+  }
 }
 
 export async function readBufferedDiagramPatches(ids: string[], { strict = true } = {}): Promise<Map<string, DiagramPatch>> {
@@ -126,6 +134,7 @@ export async function bufferDiagram(
   }
   await tx.diagram.update({ where: { id, deletedAt: null }, data: merged as Record<string, unknown> });
   await persistRiskHistory(tx, id, history);
+  if (redisAvailable) await discardDiagramBuffer(id);
 }
 
 export async function retainBufferedRiskHistory(id: string, tx: Prisma.TransactionClient) {
@@ -152,23 +161,35 @@ export async function flushDiagram(id: string): Promise<void> {
   const key = `diagram:${id}`;
   try {
     if (await redis.exists(key) === 0) return;
-    const raw = await withDiagramWriteLock(id, async (tx) => {
+    const flushed = await withDiagramWriteLock(id, async (tx) => {
       const current = await readDiagramBuffer(id);
       if (!current) return null;
       const { patch, riskHistory } = current.buffer;
       await tx.diagram.update({ where: { id, deletedAt: null }, data: patch as Record<string, unknown> });
       await persistRiskHistory(tx, id, riskHistory);
-      return current.raw;
+      return { raw: current.raw, flushedIds: new Set((riskHistory ?? []).map(({ eventId }) => eventId)) };
     });
-    if (!raw) return;
-    await redis.eval(
+    if (!flushed) return;
+    const deleted = await redis.eval(
       `if redis.call('GET', KEYS[1]) == ARGV[1] then
          redis.call('DEL', KEYS[1])
          redis.call('SREM', KEYS[2], ARGV[2])
+         return 1
        end
        return 0`,
-      2, key, DIRTY_SET, raw, id,
+      2, key, DIRTY_SET, flushed.raw, id,
     );
+    // If a concurrent edit landed before DEL, prune already-persisted history entries so Redis cannot grow unbounded.
+    if (deleted === 0 && flushed.flushedIds.size > 0) {
+      await withDiagramWriteLock(id, async () => {
+        const latest = await readDiagramBuffer(id);
+        if (!latest?.buffer.riskHistory?.length) return;
+        const remaining = latest.buffer.riskHistory.filter(({ eventId }) => !flushed.flushedIds.has(eventId));
+        if (remaining.length === latest.buffer.riskHistory.length) return;
+        const next: DiagramBuffer = { patch: latest.buffer.patch, userId: latest.buffer.userId, ...(remaining.length && { riskHistory: remaining }) };
+        await redis.set(key, JSON.stringify(next), 'EX', TTL_SECONDS);
+      });
+    }
   } catch (err) {
     console.error(`[redis] flush failed for diagram ${id}:`, err);
   }

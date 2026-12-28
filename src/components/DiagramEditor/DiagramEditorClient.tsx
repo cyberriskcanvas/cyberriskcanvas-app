@@ -177,8 +177,8 @@ export default function DiagramEditorClient({
           modelCheckOpen={showModelCheck}
           notesOpen={showNotes}
           user={user}
-          onFreezeBaseline={() => setShowFreezeModal(true)}
-          onBranchProject={() => {/* replaced by version freeze */}}
+          onFreezeBaseline={canEdit ? () => setShowFreezeModal(true) : undefined}
+          onBranchProject={canEdit ? () => {/* replaced by version freeze */} : undefined}
         />
 
         {/* ── Project-level tab bar ─────────────────────────────────────────── */}

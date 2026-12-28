@@ -393,9 +393,9 @@ export function Toolbar({
           <StickyNote size={16} />
         </ToolbarBtn>
 
-        <ToolbarDivider />
+        {(isLocked ? onBranchProject : onFreezeBaseline) && <ToolbarDivider />}
 
-        {isLocked ? (
+        {isLocked && onBranchProject && (
           <button
             onClick={onBranchProject}
             title={t.toolbar.branchProject}
@@ -404,7 +404,8 @@ export function Toolbar({
             <GitBranch size={14} />
             <span className="hidden md:inline">{t.toolbar.branchProject}</span>
           </button>
-        ) : (
+        )}
+        {!isLocked && onFreezeBaseline && (
           <button
             onClick={onFreezeBaseline}
             title={t.toolbar.freezeBaseline}

@@ -1,4 +1,6 @@
 import Redis from 'ioredis';
+import { randomUUID } from 'node:crypto';
+import { riskAssessmentChanges, type AssessmentChange } from '@/utils/riskAssessmentHistory';
 import { prisma } from './db';
 import type { Prisma } from '../generated/prisma/client';
 
@@ -21,7 +23,47 @@ const DIRTY_SET = 'diagrams:dirty';
 const TTL_SECONDS = 3600;
 
 type DiagramPatch = { nodes?: unknown; edges?: unknown; viewport?: unknown; name?: string };
-type DiagramBuffer = { patch: DiagramPatch; userId: string };
+type BufferedRiskChange = AssessmentChange & {
+  eventId: string; versionNumber: number | null; actorId: string; actorName: string; recordedAt: string;
+};
+type DiagramBuffer = { patch: DiagramPatch; userId: string; riskHistory?: BufferedRiskChange[] };
+
+async function readDiagramBuffer(id: string) {
+  if (redis.status === 'wait') await redis.connect();
+  const raw = await redis.get(`diagram:${id}`);
+  return raw ? { raw, buffer: JSON.parse(raw) as DiagramBuffer } : null;
+}
+
+async function persistRiskHistory(tx: Prisma.TransactionClient, diagramId: string, history: BufferedRiskChange[] = []) {
+  if (!history.length) return;
+  await tx.riskAssessmentHistory.createMany({
+    data: history.map(({ before, after, ...entry }) => ({ ...entry, diagramId,
+      before: before ?? undefined, after: after ?? undefined })),
+    // A flush may commit while a subsequent edit has already copied its buffer.
+    skipDuplicates: true,
+  });
+}
+
+async function recordRiskChanges(
+  tx: Prisma.TransactionClient, id: string, userId: string, previous: unknown, incoming: unknown,
+): Promise<BufferedRiskChange[]> {
+  if (!Array.isArray(incoming)) return [];
+  const stored = Array.isArray(previous) ? previous : (await tx.diagram.findUniqueOrThrow({
+    where: { id }, select: { nodes: true },
+  })).nodes;
+  const changes = riskAssessmentChanges(Array.isArray(stored) ? stored : [], incoming);
+  if (!changes.length) return [];
+  const [version, actor] = await Promise.all([
+    tx.projectVersion.findFirst({
+      where: { status: 'active', project: { diagrams: { some: { id } } } },
+      orderBy: { number: 'desc' }, select: { number: true },
+    }),
+    tx.user.findUnique({ where: { id: userId }, select: { name: true, email: true } }),
+  ]);
+  const recordedAt = new Date().toISOString();
+  return changes.map((change) => ({ ...change, eventId: randomUUID(), versionNumber: version?.number ?? null,
+    actorId: userId, actorName: actor?.name || actor?.email || userId, recordedAt }));
+}
 
 export async function readBufferedDiagramPatches(ids: string[], { strict = true } = {}): Promise<Map<string, DiagramPatch>> {
   const patches = new Map<string, DiagramPatch>();
@@ -55,25 +97,46 @@ export async function bufferDiagram(
   id: string, patch: DiagramPatch, userId: string, tx?: Prisma.TransactionClient, { strict = false } = {},
 ): Promise<void> {
   if (!tx) return withDiagramWriteLock(id, (locked) => bufferDiagram(id, patch, userId, locked, { strict }));
-  const key = `diagram:${id}`;
+  let current: DiagramBuffer | undefined;
+  let redisAvailable = true;
   try {
-    const existing = await redis.get(key);
-    const current: DiagramBuffer = existing ? JSON.parse(existing) : { patch: {}, userId };
-    const merged: DiagramPatch = { ...current.patch };
-    if (patch.nodes !== undefined) merged.nodes = patch.nodes;
-    if (patch.edges !== undefined) merged.edges = patch.edges;
-    if (patch.viewport !== undefined) merged.viewport = patch.viewport;
-    if (patch.name !== undefined) merged.name = patch.name;
-    const results = await redis.multi()
-      .set(key, JSON.stringify({ patch: merged, userId }), 'EX', TTL_SECONDS)
-      .sadd(DIRTY_SET, id)
-      .exec();
-    if (!results || results.some(([error]) => error)) throw new Error('Diagram buffer write failed.');
+    current = (await readDiagramBuffer(id))?.buffer;
   } catch (error) {
     if (strict && process.env.REDIS_URL) throw error;
-    // Redis unavailable - write directly to Postgres as fallback
-    await tx.diagram.update({ where: { id, deletedAt: null }, data: patch as Record<string, unknown> });
+    redisAvailable = false;
   }
+  const changes = await recordRiskChanges(tx, id, userId, current?.patch.nodes, patch.nodes);
+  const history = [...(current?.riskHistory ?? []), ...changes];
+  const merged: DiagramPatch = { ...current?.patch };
+  if (patch.nodes !== undefined) merged.nodes = patch.nodes;
+  if (patch.edges !== undefined) merged.edges = patch.edges;
+  if (patch.viewport !== undefined) merged.viewport = patch.viewport;
+  if (patch.name !== undefined) merged.name = patch.name;
+  if (redisAvailable) {
+    try {
+      const results = await redis.multi()
+        .set(`diagram:${id}`, JSON.stringify({ patch: merged, userId, ...(history.length && { riskHistory: history }) }), 'EX', TTL_SECONDS)
+        .sadd(DIRTY_SET, id)
+        .exec();
+      if (!results || results.some(([error]) => error)) throw new Error('Diagram buffer write failed.');
+      return;
+    } catch (error) {
+      if (strict && process.env.REDIS_URL) throw error;
+    }
+  }
+  await tx.diagram.update({ where: { id, deletedAt: null }, data: merged as Record<string, unknown> });
+  await persistRiskHistory(tx, id, history);
+}
+
+export async function retainBufferedRiskHistory(id: string, tx: Prisma.TransactionClient) {
+  let current: Awaited<ReturnType<typeof readDiagramBuffer>>;
+  try {
+    current = await readDiagramBuffer(id);
+  } catch (error) {
+    if (process.env.REDIS_URL) throw error;
+    return;
+  }
+  await persistRiskHistory(tx, id, current?.buffer.riskHistory);
 }
 
 /** Drops buffered edits of a diagram without writing them, e.g. when the diagram is deleted. */
@@ -90,11 +153,12 @@ export async function flushDiagram(id: string): Promise<void> {
   try {
     if (await redis.exists(key) === 0) return;
     const raw = await withDiagramWriteLock(id, async (tx) => {
-      const current = await redis.get(key);
+      const current = await readDiagramBuffer(id);
       if (!current) return null;
-      const { patch }: DiagramBuffer = JSON.parse(current);
+      const { patch, riskHistory } = current.buffer;
       await tx.diagram.update({ where: { id, deletedAt: null }, data: patch as Record<string, unknown> });
-      return current;
+      await persistRiskHistory(tx, id, riskHistory);
+      return current.raw;
     });
     if (!raw) return;
     await redis.eval(

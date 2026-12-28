@@ -71,6 +71,7 @@ export async function saveRiskAssessment(input: ComponentEditTarget & {
     }
     const risk = applyRiskEdit(current, next, {
       assessedBy: user.name || user.email || user.id,
+      assessedByUserId: user.id,
       assessedAt: new Date().toISOString(),
     }, owner);
     const evidence = readRiskDecisionEvidence(risk);

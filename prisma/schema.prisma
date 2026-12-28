@@ -163,6 +163,7 @@ model Project {
   measureEvidence  MeasureEvidence[]
   measureComments  MeasureComment[]
   measureReviews   MeasureReview[]
+  residualRiskReviews ResidualRiskReview[]
   measureJiraLinks MeasureJiraLink[]
   iecLevelAssessments IecLevelAssessment[]
 
@@ -263,6 +264,7 @@ model ProjectVersion {
   diagramSnapshots DiagramVersion[]
   measureComments  MeasureComment[]
   measureReviews   MeasureReview[]
+  residualRiskReviews ResidualRiskReview[]
   measureJiraLinks MeasureJiraLink[]
   iecLevelAssessments IecLevelAssessment[]
 
@@ -289,6 +291,8 @@ model Diagram {
   measureEvidence  MeasureEvidence[]
   measureComments  MeasureComment[]
   measureReviews   MeasureReview[]
+  residualRiskReviews ResidualRiskReview[]
+  riskAssessmentHistory RiskAssessmentHistory[]
   measureJiraLinks MeasureJiraLink[]
   iecLevelAssessments IecLevelAssessment[]
 
@@ -405,6 +409,53 @@ model MeasureReview {
   @@index([projectId])
   @@index([diagramId])
   @@map("measure_reviews")
+}
+
+model RiskAssessmentHistory {
+  sequence      BigInt   @id @default(autoincrement())
+  eventId       String   @unique
+  diagramId     String
+  diagram       Diagram  @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  componentId   String
+  riskId        String
+  componentName String
+  riskName      String
+  versionNumber Int?
+  actorId       String
+  actorName     String
+  recordedAt    DateTime
+  before        Json?
+  after         Json?
+
+  @@index([diagramId, componentId, riskId, sequence])
+  @@map("risk_assessment_history")
+}
+
+model ResidualRiskReview {
+  id            String         @id @default(cuid())
+  projectId     String
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versionId     String
+  version       ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  diagramId     String
+  diagram       Diagram        @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  componentId   String
+  riskId        String
+  attempt       Int
+  basis         String
+  requesterId   String
+  requesterName String
+  requestedAt   DateTime       @default(now())
+  decision      String?
+  reviewerId    String?
+  reviewerName  String?
+  decidedAt     DateTime?
+  note          String?
+
+  @@unique([versionId, diagramId, componentId, riskId, attempt])
+  @@index([projectId])
+  @@index([diagramId])
+  @@map("residual_risk_reviews")
 }
 
 model MeasureJiraLink {

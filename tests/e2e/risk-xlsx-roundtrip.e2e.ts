@@ -47,10 +47,24 @@ test('risk planning values survive Excel export, preview and import', async ({ p
     await expect(riskRow).toBeVisible();
     await expect(otherRisk).toBeVisible();
 
+    await test.step('Show bulk actions only when a risk is selected', async () => {
+      const selection = riskRow.getByRole('checkbox');
+      const clearSelection = page.getByRole('button', { name: 'Clear selection', exact: true });
+      await expect(clearSelection).toHaveCount(0);
+      await selection.check();
+      await expect(clearSelection).toBeVisible();
+      await clearSelection.click();
+      await expect(selection).not.toBeChecked();
+      await expect(clearSelection).toHaveCount(0);
+    });
+
     let exportedPath = '';
     await test.step('Export only the risk matched by the table filter', async () => {
       await page.getByRole('searchbox', { name: 'Search assessment', exact: true }).fill(threatName);
       await expect(otherRisk).toHaveCount(0);
+      const transfer = page.getByText('Import and export', { exact: true });
+      await expect(page.getByRole('button', { name: 'Export table as XLSX', exact: true })).toBeHidden();
+      await transfer.press('Enter');
       exportedPath = await downloadWorkbookPath(page, 'Export table as XLSX');
 
       const assessmentRows = await readSheet(exportedPath, 'Assessment');

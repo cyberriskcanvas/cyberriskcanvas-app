@@ -81,6 +81,7 @@ const en = {
     unavailable: 'Browser storage is unavailable.',
     storageError: 'The browser could not update saved views.',
   },
+  tableActions: 'Import and export',
   csv: {
     download: 'Export table as CSV',
     scope: 'Exports the matching rows in the selected order.',
@@ -227,6 +228,7 @@ const de: typeof en = {
     unavailable: 'Der Browserspeicher ist nicht verfügbar.',
     storageError: 'Der Browser konnte die gespeicherten Ansichten nicht aktualisieren.',
   },
+  tableActions: 'Import und Export',
   csv: {
     download: 'Tabelle als CSV exportieren',
     scope: 'Exportiert die passenden Zeilen in der gewählten Reihenfolge.',

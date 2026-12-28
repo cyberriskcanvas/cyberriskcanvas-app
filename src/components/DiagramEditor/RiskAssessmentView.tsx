@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, Download, Link2, Pencil, Search, Upload } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Download, Link2, Pencil, Search, Upload } from 'lucide-react';
 import { saveBulkRiskPlanning } from '@/actions/bulkRiskPlanning';
 import { saveRiskAssessment } from '@/actions/riskAssessment';
 import { saveMeasureLinks } from '@/actions/measureVerification';
@@ -55,6 +55,7 @@ type ThreatRow = Row & {
   reviewStatus: 'draft' | 'rejected' | 'assessed' | 'needsRating';
 };
 const reviewButton = 'rounded-md border border-[#ded9cf] bg-white px-2 py-1 text-xs font-medium text-[#1e293b] hover:bg-[#eeeae4] disabled:opacity-50';
+const transferButton = 'inline-flex min-w-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-[#eeeae4] disabled:opacity-50';
 const primaryThreatAction = { draft: 'confirm', needsRating: 'assess', rejected: 'restore', assessed: null } as const;
 
 function groupByKey<T>(entries: T[], keyOf: (entry: T) => string) {
@@ -430,26 +431,31 @@ export function RiskAssessmentView({
   return (
     <main className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
       <div className="mx-auto max-w-[90rem]">
-        <header className="flex flex-wrap items-center justify-between gap-2">
+        <header className="flex flex-wrap items-start justify-between gap-2">
           <h1 className="text-xl font-semibold text-[#1a1917]">{t.title}</h1>
           {view !== 'requirements' && (
-            <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={!diagramReady || matchingRows.length === 0} title={t.csv.scope} onClick={exportTable}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm hover:bg-[#eeeae4] disabled:opacity-50">
-                <Download size={14} /> {t.csv.download}
-              </button>
-              <button type="button" disabled={!diagramReady || matchingRows.length === 0 || xlsxPending} title={t.csv.scope}
-                onClick={() => void exportXlsx()}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm hover:bg-[#eeeae4] disabled:opacity-50">
-                <Download size={14} /> {xt.export}
-              </button>
-              {bulkAvailable && (
-                <button type="button" aria-expanded={importOpen} onClick={() => setImportOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm hover:bg-[#eeeae4]">
-                  <Upload size={14} /> {xt.title}
+            <details key={view} className="group min-w-0 rounded-md border border-[#ded9cf] bg-white">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm hover:bg-[#eeeae4] [&::-webkit-details-marker]:hidden">
+                {t.tableActions}
+                <ChevronDown size={14} aria-hidden="true" className="shrink-0 group-open:rotate-180" />
+              </summary>
+              <div className="flex flex-col border-t border-[#ded9cf] p-1">
+                <button type="button" disabled={!diagramReady || matchingRows.length === 0} title={t.csv.scope} onClick={exportTable}
+                  className={transferButton}>
+                  <Download size={14} aria-hidden="true" className="shrink-0" /> {t.csv.download}
                 </button>
-              )}
-            </div>
+                <button type="button" disabled={!diagramReady || matchingRows.length === 0 || xlsxPending} title={t.csv.scope}
+                  onClick={() => void exportXlsx()} className={transferButton}>
+                  <Download size={14} aria-hidden="true" className="shrink-0" /> {xt.export}
+                </button>
+                {bulkAvailable && (
+                  <button type="button" aria-expanded={importOpen} onClick={() => setImportOpen(!importOpen)}
+                    className={transferButton}>
+                    <Upload size={14} aria-hidden="true" className="shrink-0" /> {xt.title}
+                  </button>
+                )}
+              </div>
+            </details>
           )}
         </header>
         <div className="my-4 flex flex-wrap items-center justify-between gap-3">
@@ -515,15 +521,17 @@ export function RiskAssessmentView({
             )}
           </>
         )}
-        {bulkAvailable && (matchingRows.length > 0 || selected.size > 0) && (
-          <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+        {bulkAvailable && (
+          <div className={selected.size ? 'mb-3 flex flex-wrap items-center gap-2 text-sm' : 'sr-only'}>
             <span role="status">{t.bulk.selected(selected.size)}</span>
-            <button type="button" className={reviewButton} disabled={!selected.size || Boolean(editing) || bulkOpen}
-              onClick={() => { setBulkOpen(true); setFeedback(null); }}>{t.bulk.title}</button>
             {selected.size > 0 && (
-              <button type="button" className={reviewButton} disabled={bulkPending} onClick={clearBulkSelection}>
-                {t.bulk.clearSelection}
-              </button>
+              <>
+                <button type="button" className={reviewButton} disabled={Boolean(editing) || bulkOpen}
+                  onClick={() => { setBulkOpen(true); setFeedback(null); }}>{t.bulk.title}</button>
+                <button type="button" className={reviewButton} disabled={bulkPending} onClick={clearBulkSelection}>
+                  {t.bulk.clearSelection}
+                </button>
+              </>
             )}
           </div>
         )}

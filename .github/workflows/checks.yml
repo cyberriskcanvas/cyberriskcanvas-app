@@ -1,4 +1,4 @@
-# Lint, type check, unit tests and the dependency audit. Called by CI before any image is published.
+# Lint, type check, tests and dependency audit before publishing an image.
 name: Checks
 
 on:
@@ -40,7 +40,93 @@ jobs:
       - name: Unit tests (Vitest)
         run: yarn test
 
-  # ── 2. Security Audit ─────────────────────────────────────────────────────
+  e2e:
+    name: Browser end-to-end tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/canvas_e2e
+      REDIS_URL: redis://localhost:6379
+      AUTH_URL: http://localhost:3000
+      APP_URL: http://localhost:3000
+      CRC_OFFLINE_MODE: "1"
+      CVE_SCAN_INTERVAL_HOURS: "0"
+      NEXT_TELEMETRY_DISABLED: "1"
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: canvas_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d canvas_e2e"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Yarn
+        run: npm install -g yarn
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Prepare the PostgreSQL test database
+        run: |
+          yarn prisma:generate
+          yarn prisma:migrate-deploy
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+
+      - name: Install Chromium and system dependencies
+        run: yarn playwright install --with-deps --only-shell chromium
+
+      - name: Install PDF text extractor
+        run: |
+          if ! command -v pdftotext >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends poppler-utils
+          fi
+
+      - name: Run Playwright tests
+        env:
+          E2E_START_SERVER: "1"
+          E2E_DATABASE_URL: ${{ env.DATABASE_URL }}
+        run: |
+          export AUTH_SECRET="$(openssl rand -hex 32)"
+          yarn test:e2e
+
+      - name: Upload Playwright failure traces
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-failures
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ── Security Audit ─────────────────────────────────────────────────────
   audit:
     name: Security Audit
     runs-on: ubuntu-latest

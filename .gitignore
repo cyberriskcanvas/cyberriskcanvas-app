@@ -41,3 +41,7 @@ data/documents/
 memory/
 # Prisma generated client
 src/generated/
+
+# Playwright test artifacts
+/test-results/
+/playwright-report/

@@ -3,17 +3,11 @@ import { X, Sparkles, Loader2, AlertCircle, Plus, CheckCircle2, Brain } from 'lu
 import { analyzeThreats } from '@/actions/ai';
 import type { ThreatScenario } from '@/types/ai';
 import { useDiagramStore } from '@/store/diagramStore';
-import type { NodeData, Threat, Risk } from '@/types';
+import type { NodeData, Threat } from '@/types';
+import { calcRiskLevel } from '@/utils/riskAssessment';
+import { useAiT } from '@/i18n/ai';
+import { AiModelInfo, useAiAvailability } from './AiModelInfo';
 import { cn } from '@/utils/cn';
-
-function calcLevel(l: number, i: number): Risk['level'] {
-  const s = l * i;
-  if (s >= 20) return 'critical';
-  if (s >= 12) return 'high';
-  if (s >= 6) return 'medium';
-  if (s >= 2) return 'low';
-  return 'negligible';
-}
 
 const STRIDE_COLORS: Record<string, string> = {
   S: 'bg-red-900/60 text-red-300', T: 'bg-orange-900/60 text-orange-300',
@@ -27,16 +21,19 @@ const LEVEL_COLORS: Record<string, string> = {
   negligible: 'bg-gray-800 text-gray-500',
 };
 
-interface Props { diagramName: string; onClose: () => void }
+interface Props { diagramName: string; canApply: boolean; onClose: () => void }
 
-export function AIAnalysisModal({ diagramName, onClose }: Props) {
-  const { nodes, updateNodeData } = useDiagramStore();
+export function AIAnalysisModal({ diagramName, canApply, onClose }: Props) {
+  const diagramId = useDiagramStore((state) => state.diagramId);
+  const nodes = useDiagramStore((state) => state.nodes);
+  const t = useAiT();
+  const config = useAiAvailability();
   const [loading, setLoading] = useState(false);
   const [scenarios, setScenarios] = useState<ThreatScenario[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [applied, setApplied] = useState<Set<number>>(new Set());
 
-  const nonBoundaryNodes = nodes.filter((n) => n.type !== 'boundary');
+  const componentNodes = nodes.filter(({ type }) => type === 'hardware' || type === 'software');
 
   const analyze = async () => {
     setLoading(true);
@@ -45,62 +42,45 @@ export function AIAnalysisModal({ diagramName, onClose }: Props) {
     setApplied(new Set());
 
     try {
-      const components = nonBoundaryNodes.map((n) => {
+      const components = componentNodes.map((n) => {
         const data = n.data as NodeData;
         return {
+          id: n.id,
           label: String(data.label ?? n.id),
           type: n.type ?? 'hardware',
           componentType: data.componentType ? String(data.componentType) : undefined,
-          assets: (data.assets as { name: string; category: string }[] | undefined) ?? [],
-          existingThreats: (data.threats as Threat[] | undefined)?.map((t) => ({ name: t.name, stride: t.stride })) ?? [],
+          assets: data.assets?.map(({ name }) => name),
+          existingThreats: data.threats?.map((threat) => `${threat.name} (${threat.stride})`),
         };
       });
 
-      const result = await analyzeThreats(diagramName, components) as ThreatScenario[];
-      setScenarios(result);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Request failed';
-      setError(
-        msg.includes('503') || msg.includes('AI not configured')
-          ? 'Set ANTHROPIC_API_KEY in backend/.env to enable AI features.'
-          : `Analysis failed: ${msg}`,
-      );
+      const result = await analyzeThreats(diagramId, diagramName, components);
+      if (result.status === 'ready') {
+        setScenarios(result.items);
+        if (!result.items.length) setError(t.empty);
+      } else setError(t[result.status]);
+    } catch {
+      setError(t.failed);
     } finally {
       setLoading(false);
     }
   };
 
   const applyScenario = (scenario: ThreatScenario, idx: number) => {
-    // Find the first matching component node
-    for (const componentLabel of scenario.affectedComponents) {
-      const node = nonBoundaryNodes.find(
-        (n) => String((n.data as NodeData).label ?? '').toLowerCase() === componentLabel.toLowerCase(),
-      ) ?? nonBoundaryNodes[0]; // fallback to first node
+    const state = useDiagramStore.getState();
+    if (!canApply || state.diagramId !== diagramId) return;
+    const targets = scenario.componentIds.map((id) => state.nodes.find((node) => node.id === id && (node.type === 'hardware' || node.type === 'software')));
+    if (targets.some((node) => !node)) { setError(t.targetChanged); return; }
 
+    for (const node of targets) {
       if (!node) continue;
-      const data = node.data as NodeData;
-
-      const newThreat: Threat = {
-        id: crypto.randomUUID(),
-        name: scenario.name,
-        stride: scenario.stride as Threat['stride'],
-        cweId: scenario.cweIds?.[0],
-        description: scenario.description,
+      const threats = node.data.threats ?? [];
+      if (threats.some(({ name, stride }) => name.toLowerCase() === scenario.name.toLowerCase() && stride === scenario.stride)) continue;
+      const threat: Threat = {
+        id: crypto.randomUUID(), name: scenario.name, stride: scenario.stride, cweId: scenario.cweIds[0],
+        description: scenario.description, source: 'ai', draft: true,
       };
-
-      const newRisk: Risk = {
-        id: crypto.randomUUID(),
-        threatId: newThreat.id,
-        likelihood: scenario.likelihood,
-        impact: scenario.impact,
-        level: calcLevel(scenario.likelihood, scenario.impact),
-        status: 'open',
-      };
-
-      updateNodeData(node.id, {
-        threats: [...((data.threats ?? []) as Threat[]), newThreat],
-        risks: [...((data.risks ?? []) as Risk[]), newRisk],
-      });
+      state.updateNodeData(node.id, { threats: [...threats, threat] });
     }
 
     setApplied((prev) => new Set(prev).add(idx));
@@ -122,11 +102,10 @@ export function AIAnalysisModal({ diagramName, onClose }: Props) {
               <Brain size={16} className="text-white" />
             </div>
             <div>
-              <h2 className="font-semibold text-white text-sm">AI Threat Analysis</h2>
-              <p className="text-[11px] text-gray-500">Powered by Claude - {nonBoundaryNodes.length} components</p>
+              <h2 className="font-semibold text-white text-sm">{t.analysis}</h2>
             </div>
           </div>
-          <button onClick={onClose} className="text-gray-600 hover:text-white">
+          <button aria-label={t.close} onClick={onClose} className="text-gray-600 hover:text-white">
             <X size={18} />
           </button>
         </div>
@@ -139,19 +118,14 @@ export function AIAnalysisModal({ diagramName, onClose }: Props) {
               <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-900/40 border border-indigo-800">
                 <Sparkles size={28} className="text-indigo-400" />
               </div>
-              <div>
-                <p className="font-medium text-white">Analyze your architecture for threats</p>
-                <p className="mt-1 text-sm text-gray-500 max-w-sm">
-                  Claude will analyze all {nonBoundaryNodes.length} components and suggest complex, cross-component attack scenarios not yet in your assessment.
-                </p>
-              </div>
+              <AiModelInfo config={config} context={t.analysisContext(componentNodes.length)} />
               <button
                 onClick={analyze}
-                disabled={nonBoundaryNodes.length === 0}
+                disabled={!config || !diagramId || componentNodes.length === 0}
                 className="flex items-center gap-2 rounded-xl bg-indigo-600 px-6 py-3 font-semibold text-white hover:bg-indigo-500 disabled:opacity-40 transition-colors"
               >
                 <Sparkles size={16} />
-                Start Analysis
+                {t.start}
               </button>
             </div>
           )}
@@ -160,18 +134,17 @@ export function AIAnalysisModal({ diagramName, onClose }: Props) {
           {loading && (
             <div className="flex flex-col items-center gap-4 py-12">
               <Loader2 size={36} className="animate-spin text-indigo-400" />
-              <p className="text-sm text-gray-400">Claude is analyzing your system architecture…</p>
-              <p className="text-xs text-gray-600">Identifying cross-component attack paths and complex threat scenarios</p>
+              <p className="text-sm text-gray-400">{t.loading}</p>
             </div>
           )}
 
           {/* Error */}
           {error && (
-            <div className="flex items-start gap-3 rounded-xl border border-red-800/50 bg-red-900/20 p-4">
+            <div role="status" className="flex items-start gap-3 rounded-xl border border-red-800/50 bg-red-900/20 p-4">
               <AlertCircle size={18} className="mt-0.5 shrink-0 text-red-400" />
               <div>
-                <p className="text-sm font-medium text-red-300">Analysis failed</p>
-                <p className="mt-1 text-xs text-red-500">{error}</p>
+                <p className="text-sm text-red-300">{error}</p>
+                {config && !scenarios.length && <button className="mt-2 text-xs text-white underline" onClick={analyze}>{t.retry}</button>}
               </div>
             </div>
           )}
@@ -181,20 +154,21 @@ export function AIAnalysisModal({ diagramName, onClose }: Props) {
             <>
               <div className="flex items-center justify-between">
                 <p className="text-sm font-semibold text-white">
-                  {scenarios.length} additional threat{scenarios.length !== 1 ? 's' : ''} identified
+                  {t.suggestions} ({scenarios.length})
                 </p>
-                <button
+                {canApply && <button
                   onClick={applyAll}
                   disabled={applied.size === scenarios.length}
                   className="flex items-center gap-1.5 rounded-lg bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-600 disabled:opacity-40"
                 >
-                  <Plus size={12} /> Apply All
-                </button>
+                  <Plus size={12} /> {t.addAll}
+                </button>}
               </div>
 
+              {canApply && <p className="text-xs text-gray-400">{t.draftNote}</p>}
               <div className="space-y-3">
                 {scenarios.map((s, idx) => {
-                  const level = calcLevel(s.likelihood, s.impact);
+                  const level = calcRiskLevel(s.likelihood, s.impact);
                   const isApplied = applied.has(idx);
                   return (
                     <div
@@ -222,7 +196,7 @@ export function AIAnalysisModal({ diagramName, onClose }: Props) {
 
                           <div className="mt-2 flex items-center gap-3 flex-wrap text-[11px]">
                             <span className="text-gray-600">
-                              Affects: <span className="text-gray-400">{s.affectedComponents.join(', ')}</span>
+                              {t.affects}: <span className="text-gray-400">{s.componentIds.map((id) => String(nodes.find((node) => node.id === id)?.data.label ?? id)).join(', ')}</span>
                             </span>
                             {s.cweIds?.length > 0 && (
                               <span className="text-gray-600">
@@ -234,7 +208,7 @@ export function AIAnalysisModal({ diagramName, onClose }: Props) {
                           </div>
                         </div>
 
-                        <button
+                        {canApply && <button
                           onClick={() => applyScenario(s, idx)}
                           disabled={isApplied}
                           className={cn(
@@ -244,8 +218,8 @@ export function AIAnalysisModal({ diagramName, onClose }: Props) {
                               : 'bg-indigo-700 text-white hover:bg-indigo-600',
                           )}
                         >
-                          {isApplied ? <><CheckCircle2 size={12} /> Applied</> : <><Plus size={12} /> Apply</>}
-                        </button>
+                          {isApplied ? <><CheckCircle2 size={12} /> {t.saved}</> : <><Plus size={12} /> {t.addDraft}</>}
+                        </button>}
                       </div>
                     </div>
                   );
@@ -256,7 +230,7 @@ export function AIAnalysisModal({ diagramName, onClose }: Props) {
                 onClick={analyze}
                 className="w-full flex items-center justify-center gap-2 rounded-lg border border-gray-800 py-2 text-xs text-gray-500 hover:bg-gray-900 hover:text-gray-300"
               >
-                <Sparkles size={12} /> Run analysis again
+                <Sparkles size={12} /> {t.retry}
               </button>
             </>
           )}

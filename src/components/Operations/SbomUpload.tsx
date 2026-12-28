@@ -17,6 +17,7 @@ export function SbomUpload({ projectId, currentSbom, onUploaded }: Props) {
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unmatched, setUnmatched] = useState(0);
   const [success, setSuccess] = useState<string | null>(null);
 
   async function upload(file: File) {
@@ -27,6 +28,7 @@ export function SbomUpload({ projectId, currentSbom, onUploaded }: Props) {
     setUploading(true);
     setError(null);
     setSuccess(null);
+    setUnmatched(0);
     try {
       const fd = new FormData();
       fd.append('file', file);
@@ -46,6 +48,7 @@ export function SbomUpload({ projectId, currentSbom, onUploaded }: Props) {
         },
         data.vulnCount,
       );
+      setUnmatched(data.unmatchedPackages ?? 0);
       setSuccess(t.sbom.done(data.componentCount, data.vulnCount, data.criticalCount, data.highCount));
     } catch {
       setError(t.sbom.network);
@@ -105,6 +108,10 @@ export function SbomUpload({ projectId, currentSbom, onUploaded }: Props) {
         </span>
         <span className="text-xs text-[#9b9590]">{t.sbom.hint}</span>
       </div>
+
+      {unmatched > 0 && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        {t.sbom.unmatched(unmatched)}
+      </p>}
 
       {error && (
         <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">

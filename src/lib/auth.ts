@@ -6,6 +6,7 @@ import { prisma } from './db';
 import { AVATAR_COLORS } from './constants';
 import { isLoginBlocked, registerFailedLogin, clearLoginFailures } from './loginRateLimit';
 import { verifiedSsoEmail } from './ssoEmail';
+import { isOffline } from './networkMode';
 
 /**
  * External identity providers (SSO) are active only when their required
@@ -13,11 +14,11 @@ import { verifiedSsoEmail } from './ssoEmail';
  */
 const SSO_PROVIDERS = {
   oidc: {
-    enabled: Boolean(process.env.OIDC_ISSUER && process.env.OIDC_CLIENT_ID && process.env.OIDC_CLIENT_SECRET),
+    enabled: !isOffline() && Boolean(process.env.OIDC_ISSUER && process.env.OIDC_CLIENT_ID && process.env.OIDC_CLIENT_SECRET),
     name: process.env.OIDC_NAME || 'SSO',
   },
   'microsoft-entra-id': {
-    enabled: Boolean(
+    enabled: !isOffline() && Boolean(
       process.env.ENTRA_ID_CLIENT_ID && process.env.ENTRA_ID_CLIENT_SECRET && process.env.ENTRA_ID_TENANT_ID
     ),
     name: 'Microsoft',

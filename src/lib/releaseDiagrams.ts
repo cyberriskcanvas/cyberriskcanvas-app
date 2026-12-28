@@ -46,8 +46,10 @@ export async function readMeasureDiagrams(projectIds: string[], database: Pick<P
 }
 
 /** Snapshot graph content is retained when a diagram is soft-deleted. */
-export async function readFrozenDiagramSnapshots(projectId: string, versionIds: string[]) {
-  const rows = await prisma.diagramVersion.findMany({
+export async function readFrozenDiagramSnapshots(
+  projectId: string, versionIds: string[], database: Pick<Prisma.TransactionClient, 'diagramVersion'> = prisma,
+) {
+  const rows = await database.diagramVersion.findMany({
     where: { projectVersionId: { in: versionIds }, diagram: { projectId } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: { projectVersionId: true, diagramId: true, diagramName: true, diagram: { select: { name: true } }, nodes: true, edges: true, viewport: true },

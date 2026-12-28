@@ -34,6 +34,8 @@ import { requirementCode, type ProductSecurityRequirement } from '@/utils/produc
 import type { Threat, ThreatSuggestionReview } from '@/types';
 import { BulkRiskPlanningForm } from './BulkRiskPlanningForm';
 import { RiskSpreadsheetImport } from './RiskSpreadsheetImport';
+import { RiskAiReview } from './RiskAiReview';
+import { useRiskAiReviewT } from '@/i18n/riskAiReview';
 import { RiskAssessmentForm } from './RiskAssessmentForm';
 import { MeasureLinksForm, type MeasureLinks } from './MeasureLinksForm';
 import { ProductRequirementsPanel } from './ProductRequirementsPanel';
@@ -85,6 +87,7 @@ export function RiskAssessmentView({
 }) {
   const t = useRiskAssessmentT();
   const xt = useRiskSpreadsheetT();
+  const ai = useRiskAiReviewT();
   const vt = useVerificationT();
   const rt = useSecurityRequirementsT();
   const locale = useLanguageStore((state) => state.lang);
@@ -108,6 +111,7 @@ export function RiskAssessmentView({
   const { t: historyT } = useRiskAssessmentHistoryT();
   const [reviewingRisk, setReviewingRisk] = useState<string | null>(null);
   const residualReviewT = useResidualReviewT();
+  const [aiReviewKey, setAiReviewKey] = useState<string | null>(null);
   const [threatForm, setThreatForm] = useState<{ key: string; action: ThreatReviewFormInput['action']; revision: number } | null>(null);
   const [reviewPending, setReviewPending] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
@@ -646,7 +650,7 @@ export function RiskAssessmentView({
                             <button
                               type="button"
                               disabled={editing !== null || bulkOpen}
-                              onClick={() => { setEditing(key); setFeedback(null); }}
+                              onClick={() => { setEditing(key); setAiReviewKey(null); setFeedback(null); }}
                               className="mr-1 inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#1e293b] hover:bg-[#eeeae4] disabled:opacity-50"
                             >
                               <Pencil size={14} /> {t.edit}
@@ -707,6 +711,11 @@ export function RiskAssessmentView({
                         <tr className="bg-[#faf9f7]">
                           <td colSpan={columns.length + extraColumns}>
                             <div className="sticky left-0 max-w-[calc(100vw-2rem)] sm:max-w-none">
+                              <div className="mx-4 mt-4 rounded-md border border-[#e5e1d8] bg-white p-3">
+                                <button type="button" aria-expanded={aiReviewKey === key} className="w-full text-left text-sm font-semibold text-indigo-800"
+                                  onClick={() => setAiReviewKey(aiReviewKey === key ? null : key)}>{ai.title}</button>
+                                {aiReviewKey === key && <RiskAiReview target={{ diagramId, versionId: editableVersionId, componentId: risk.componentId, riskId: risk.id }} />}
+                              </div>
                               <RiskAssessmentForm risk={risk} projectId={projectId} requirements={requirements}
                                 assets={assetsByComponent.get(risk.componentId) ?? []}
                                 onSave={(expected, edit, newMeasure) => save(row, expected, edit, newMeasure)}

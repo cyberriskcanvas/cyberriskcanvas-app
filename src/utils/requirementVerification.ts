@@ -4,7 +4,7 @@ import { iterDiagramComponents } from './diagramNodes';
 import { isRecordId } from './validation';
 
 export type RequirementTestLink = { diagramId: string; componentId: string; testId: string };
-type RequirementTest = RequirementTestLink & {
+export type RequirementTest = RequirementTestLink & {
   diagramName: string;
   componentLabel: string;
   title: string;

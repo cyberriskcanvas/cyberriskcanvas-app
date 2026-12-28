@@ -170,6 +170,7 @@ model Project {
   // Explicit versioning - replaces parentId / branches / lockedAt
   versions ProjectVersion[]
   portfolioSnapshots PortfolioSnapshot[]
+  aiReviews           AiReview[]
 
   // CI/CD: pipeline tokens and uploaded scan results
   ciTokens CiToken[]
@@ -267,12 +268,50 @@ model ProjectVersion {
   residualRiskReviews ResidualRiskReview[]
   measureJiraLinks MeasureJiraLink[]
   iecLevelAssessments IecLevelAssessment[]
+  releaseImpact    ReleaseImpact?
+  aiReviews        AiReview[]
 
   @@unique([projectId, number])
   @@index([projectId])
   @@map("project_versions")
 }
 
+model ReleaseImpact {
+  versionId      String         @id
+  version        ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  baselineNumber Int?
+  status         String
+  items          Json
+  reviews        Json           @default("[]")
+
+  @@map("release_impacts")
+}
+
+model AiReview {
+  id           String          @id @default(cuid())
+  projectId    String
+  project      Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versionId    String?
+  version      ProjectVersion? @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  diagramId    String?
+  diagram      Diagram?        @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  kind         String
+  targetKey    String
+  basis        String
+  model        String
+  content      Json
+  createdAt    DateTime        @default(now())
+  decision     String?
+  decisionNote String?
+  reviewedById String?
+  reviewedBy   String?
+  reviewedAt   DateTime?
+
+  @@index([projectId, kind, targetKey, createdAt])
+  @@index([versionId])
+  @@index([diagramId])
+  @@map("ai_reviews")
+}
 model Diagram {
   id        String   @id @default(cuid())
   projectId String
@@ -287,6 +326,7 @@ model Diagram {
   deletedAt DateTime?
 
   versions         DiagramVersion[]
+  aiReviews        AiReview[]
   sbomComponents   SbomComponent[]
   measureEvidence  MeasureEvidence[]
   measureComments  MeasureComment[]

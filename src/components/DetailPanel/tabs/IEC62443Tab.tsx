@@ -108,7 +108,7 @@ export function IEC62443Tab({ nodeId, nodeType, data }: Props) {
       </div>
 
       {/* AI IEC priority suggestions */}
-      <AISuggestIEC nodeType={nodeType} data={data} />
+      <AISuggestIEC key={nodeId} nodeType={nodeType} data={data} />
 
       {/* Requirements by category */}
       {Object.entries(grouped).map(([cat, reqs]) => (

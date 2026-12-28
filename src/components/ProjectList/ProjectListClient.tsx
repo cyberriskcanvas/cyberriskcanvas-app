@@ -5,6 +5,7 @@ import { usePortfolioT } from '@/i18n/portfolio';
 import { useProtectionProfileT } from '@/i18n/protectionProfile';
 import { getPortfolio, type Portfolio, type PortfolioRow } from '@/actions/portfolio';
 import { OrganisationStrip, PortfolioOverview, ProductStatus, ProductTable } from './PortfolioParts';
+import { ManagementAiSummary } from './ManagementAiSummary';
 import { MyMeasures } from './MyMeasures';
 import { MyMeasureMentions } from './MyMeasureMentions';
 import { useEffect, useRef, useState, useTransition } from 'react';
@@ -429,6 +430,7 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
               : portfolioError ? <p role="alert" className="mb-4 text-sm text-red-700">{ptf.unavailable}{' '}
                 <button type="button" className="underline" onClick={() => setPortfolioRequest((value) => value + 1)}>{ptf.retry}</button>
               </p> : <p role="status" className="mb-4 text-sm text-[#6b6460]">{ptf.loading}</p>}
+            {portfolio && <ManagementAiSummary rows={portfolioRows} />}
             {view === 'table' && portfolio ? (
               <ProductTable
                 rows={portfolioRows}

@@ -1,3 +1,4 @@
+import { isOffline } from './networkMode';
 import { prisma } from './db';
 import { dispatchNotice } from './alerting';
 import { deadlines, type IncidentKind, type IncidentTimes, type Step } from './craIncident';
@@ -51,6 +52,7 @@ export function planSupportReminders(
 const STEP_NAME: Record<Step, string> = { early: 'early warning (24 h)', notification: 'notification (72 h)', final: 'final report' };
 
 export async function runReminders(now = new Date()): Promise<{ incidents: number; support: number }> {
+  if (isOffline()) return { incidents: 0, support: 0 };
   // ── Art. 14 deadlines ──
   const open = await prisma.craIncident.findMany({ where: { closedAt: null }, include: { project: { select: { name: true } } } });
   const plan = planIncidentReminders(

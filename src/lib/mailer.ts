@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import { prisma } from './db';
+import { isOffline } from './networkMode';
 
 // Optional email notifications next to the webhooks. Off unless SMTP_URL is set, e.g.
 //   SMTP_URL=smtps://user:password@smtp.example.com:465   MAIL_FROM="Canvas <canvas@example.com>"
@@ -7,7 +8,7 @@ import { prisma } from './db';
 // A failed delivery is logged, never thrown.
 
 export function mailConfigured(): boolean {
-  return !!process.env.SMTP_URL?.trim();
+  return !isOffline() && !!process.env.SMTP_URL?.trim();
 }
 
 /** Pure: recipients from the environment, falling back to the admin addresses. */

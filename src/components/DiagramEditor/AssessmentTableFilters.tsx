@@ -39,31 +39,46 @@ export function AssessmentTableFilters({ rows, view, t, filters, locale, onChang
     ['name', labels.byName],
   ];
 
+  const riskOptions = view === 'risks';
+  const advancedCount = Number((view === 'measures' || riskOptions) && Boolean(filters.owner))
+    + Number(filters.sort !== 'default')
+    + Number(riskOptions && filters.groupBy !== 'none')
+    + Number(riskOptions && filters.reviewDue);
+
   return (
-    <div role="group" aria-label={labels.group} className="mb-3 flex flex-wrap items-center gap-2">
-      <FilterSelect label={t.columns.component} all={labels.allComponents} value={filters.component} options={components}
-        unavailable={labels.unavailable}
-        onChange={(component) => onChange({ ...filters, component })} />
-      {view === 'risks' && <FilterSelect label={t.columns.rating} all={labels.allLevels} value={filters.level} options={Object.entries(t.levels)}
-        unavailable={labels.unavailable}
-        onChange={(level) => onChange({ ...filters, level })} />}
-      {view !== 'assets' && <FilterSelect label={t.columns.status} all={labels.allStatuses} value={filters.status} options={statuses}
-        unavailable={labels.unavailable}
-        onChange={(status) => onChange({ ...filters, status })} />}
-      {(view === 'measures' || view === 'risks') && <FilterSelect label={t.columns.owner} all={labels.allOwners} value={filters.owner} options={owners}
-        unavailable={labels.unavailable}
-        onChange={(owner) => onChange({ ...filters, owner })} />}
-      <FilterSelect label={labels.sort} value={filters.sort} options={sorts}
-        unavailable={labels.unavailable}
-        onChange={(selected) => onChange({ ...filters, sort: sorts.find(([id]) => id === selected)?.[0] ?? 'default' })} />
-      {view === 'risks' && <FilterSelect label={labels.groupBy} value={filters.groupBy}
-        options={riskAssessmentGroupings.map((value) => [value, labels.groupings[value]])}
-        unavailable={labels.unavailable}
-        onChange={(selected) => onChange({ ...filters, groupBy: riskAssessmentGroupings.find((value) => value === selected) ?? 'none' })} />}
-      {view === 'risks' && <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={filters.reviewDue} onChange={(event) => onChange({ ...filters, reviewDue: event.target.checked })} />
-        {labels.dueReviews}
-      </label>}
-    </div>
+    <>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <FilterSelect label={t.columns.component} all={labels.allComponents} value={filters.component} options={components}
+          unavailable={labels.unavailable}
+          onChange={(component) => onChange({ ...filters, component })} />
+        {view === 'risks' && <FilterSelect label={t.columns.rating} all={labels.allLevels} value={filters.level} options={Object.entries(t.levels)}
+          unavailable={labels.unavailable}
+          onChange={(level) => onChange({ ...filters, level })} />}
+        {view !== 'assets' && <FilterSelect label={t.columns.status} all={labels.allStatuses} value={filters.status} options={statuses}
+          unavailable={labels.unavailable}
+          onChange={(status) => onChange({ ...filters, status })} />}
+      </div>
+      <details className="min-w-0 rounded-md border border-[#ded9cf] bg-white open:basis-full">
+        <summary className="cursor-pointer rounded-md px-2.5 py-1.5 text-sm font-medium hover:bg-[#eeeae4]">
+          {advancedCount > 0 ? labels.moreActive(advancedCount) : labels.more}
+        </summary>
+        <div className="flex flex-wrap items-center gap-2 border-t border-[#ded9cf] p-2">
+          {(view === 'measures' || view === 'risks') && <FilterSelect label={t.columns.owner} all={labels.allOwners} value={filters.owner} options={owners}
+            unavailable={labels.unavailable}
+            onChange={(owner) => onChange({ ...filters, owner })} />}
+          <FilterSelect label={labels.sort} value={filters.sort} options={sorts}
+            unavailable={labels.unavailable}
+            onChange={(selected) => onChange({ ...filters, sort: sorts.find(([id]) => id === selected)?.[0] ?? 'default' })} />
+          {view === 'risks' && <FilterSelect label={labels.groupBy} value={filters.groupBy}
+            options={riskAssessmentGroupings.map((value) => [value, labels.groupings[value]])}
+            unavailable={labels.unavailable}
+            onChange={(selected) => onChange({ ...filters, groupBy: riskAssessmentGroupings.find((value) => value === selected) ?? 'none' })} />}
+          {view === 'risks' && <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={filters.reviewDue} onChange={(event) => onChange({ ...filters, reviewDue: event.target.checked })} />
+            {labels.dueReviews}
+          </label>}
+        </div>
+      </details>
+    </>
   );
 }

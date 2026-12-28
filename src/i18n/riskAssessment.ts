@@ -31,6 +31,8 @@ const en = {
   noMatches: 'No entries match the current filters.',
   filters: {
     group: 'Table filters',
+    more: 'More options',
+    moreActive: (count: number) => `More options (${count} active)`,
     allComponents: 'All components',
     allStatuses: 'All statuses',
     allOwners: 'All owners',
@@ -70,6 +72,7 @@ const en = {
   },
   savedViews: {
     title: 'Saved views',
+    count: (count: number) => `Saved views (${count})`,
     scope: 'Stored in this browser for this table and diagram.',
     name: 'View name',
     save: 'Save current view',
@@ -178,6 +181,8 @@ const de: typeof en = {
   noMatches: 'Keine Einträge entsprechen den aktuellen Filtern.',
   filters: {
     group: 'Tabellenfilter',
+    more: 'Weitere Optionen',
+    moreActive: (count) => `Weitere Optionen (${count} aktiv)`,
     allComponents: 'Alle Komponenten',
     allStatuses: 'Alle Statuswerte',
     allOwners: 'Alle Verantwortlichen',
@@ -217,6 +222,7 @@ const de: typeof en = {
   },
   savedViews: {
     title: 'Gespeicherte Ansichten',
+    count: (count) => `Gespeicherte Ansichten (${count})`,
     scope: 'Für diese Tabelle und dieses Diagramm im Browser gespeichert.',
     name: 'Name der Ansicht',
     save: 'Aktuelle Ansicht speichern',

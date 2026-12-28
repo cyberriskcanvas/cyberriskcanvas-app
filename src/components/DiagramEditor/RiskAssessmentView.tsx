@@ -493,22 +493,24 @@ export function RiskAssessmentView({
           <RiskSpreadsheetImport diagramId={diagramId} versionId={editableVersionId} onClose={() => setImportOpen(false)} />
         )}
         {view !== 'requirements' && (
-          <AssessmentSavedViews key={view} prefix={assessmentViewStoragePrefix(userId, diagramId, view)}
-            labels={t.savedViews} selection={{ search, filters }}
-            onApply={(saved) => {
-              if (bulkPending) return;
-              clearBulkSelection();
-              setFilters(saved.filters);
-              setSearch(saved.search);
-            }} />
-        )}
-        {view !== 'requirements' && (rows.length > 0 || filtered) && (
           <>
-            <AssessmentTableFilters rows={rows} view={view} t={t} filters={filters} locale={locale} onChange={(next) => {
-              if (bulkPending) return;
-              clearBulkSelection();
-              setFilters(next);
-            }} />
+            <fieldset disabled={bulkPending} className="mb-3 flex min-w-0 flex-wrap items-start gap-2">
+              <legend className="sr-only">{t.filters.group}</legend>
+              {(rows.length > 0 || filtered) && (
+                <AssessmentTableFilters key={`filters-${view}`} rows={rows} view={view} t={t} filters={filters} locale={locale}
+                  onChange={(next) => {
+                    clearBulkSelection();
+                    setFilters(next);
+                  }} />
+              )}
+              <AssessmentSavedViews key={view} prefix={assessmentViewStoragePrefix(userId, diagramId, view)}
+                labels={t.savedViews} selection={{ search, filters }}
+                onApply={(saved) => {
+                  clearBulkSelection();
+                  setFilters(saved.filters);
+                  setSearch(saved.search);
+                }} />
+            </fieldset>
             {filtered && (
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-[#6b6460]">
                 <p role="status">{t.filters.results(matchingRows.length, rows.length)}</p>

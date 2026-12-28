@@ -14,7 +14,7 @@ env:
   NODE_VERSION: "26.15.1"
 
 jobs:
-  # ── 1. Lint, type check, tests, dependency audit ─────────────────────────
+  # ── 1. Lint, type check, unit and browser tests, dependency audit ─────────────────────────
   checks:
     name: Checks
     uses: ./.github/workflows/checks.yml

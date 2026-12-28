@@ -1,6 +1,11 @@
+import { unzipSync } from 'fflate';
 import type { Row, Sheet, FileContent } from 'write-excel-file/browser';
 import type { Risk } from '@/types';
 import { formulaCell, maxRiskImportCellLength, readRiskImportSheet, riskImportColumns, riskImportSheetName } from './riskSpreadsheet';
+
+const maxZipEntryBytes = 8 * 1024 * 1024;
+const maxZipTotalBytes = 20 * 1024 * 1024;
+const exportImportColumns = riskImportColumns.filter((column) => column !== 'Owner email');
 
 type RiskExport = Risk & { componentId: string; componentLabel: string; threatName?: string };
 type SheetData = { columns: readonly string[]; records: readonly (readonly (string | number)[])[] };
@@ -25,7 +30,7 @@ export async function downloadAssessmentXlsx(filename: string, data?: SheetData,
   if (data) sheets.push(workbookSheet('Assessment', data));
   if (risks || !data) {
     sheets.push(workbookSheet(riskImportSheetName, {
-      columns: riskImportColumns,
+      columns: exportImportColumns,
       records: (risks ?? []).map((risk) => [
         risk.componentId, risk.componentLabel.slice(0, maxRiskImportCellLength),
         risk.threatId, (risk.threatName ?? '').slice(0, maxRiskImportCellLength), risk.id,
@@ -37,6 +42,25 @@ export async function downloadAssessmentXlsx(filename: string, data?: SheetData,
 }
 
 export async function readRiskImportWorkbook(file: File) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let totalUncompressed = 0;
+  let exceeded = false;
+  const entries = unzipSync(bytes, {
+    filter: (info) => {
+      totalUncompressed += info.originalSize;
+      if (info.originalSize > maxZipEntryBytes || totalUncompressed > maxZipTotalBytes) {
+        exceeded = true;
+        return false;
+      }
+      return info.name.toLowerCase().endsWith('.xml');
+    },
+  });
+  if (exceeded) return { error: 'too-large' } as const;
+  const decoder = new TextDecoder();
+  for (const content of Object.values(entries)) {
+    if (content.byteLength > maxZipEntryBytes) return { error: 'too-large' } as const;
+    if (/<!DOCTYPE/i.test(decoder.decode(content.subarray(0, 4096)))) throw new Error('Unsafe XML');
+  }
   const { readSheet, SheetNotFoundError } = await import('read-excel-file/browser');
   const options = { detailed: true } as const;
   const cells = await readSheet(file, riskImportSheetName, options).catch((error: unknown) => {

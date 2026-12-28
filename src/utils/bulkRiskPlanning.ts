@@ -13,10 +13,13 @@ function isId(value: unknown): value is string {
   return isRecordId(value, { nonBlank: true });
 }
 
+export const maxBulkRiskSelection = 500;
+
 export function parseBulkRiskPlanning(input: unknown) {
   if (!input || typeof input !== 'object') return null;
   const { diagramId, versionId, selection, changes } = input as Record<string, unknown>;
   if (!isId(diagramId) || !isId(versionId) || !Array.isArray(selection) || !selection.length ||
+      selection.length > maxBulkRiskSelection ||
       !changes || typeof changes !== 'object' || Array.isArray(changes)) return null;
   const { ownerUserId, reviewDueOn } = changes as Record<string, unknown>;
   if ((ownerUserId === undefined && reviewDueOn === undefined) ||

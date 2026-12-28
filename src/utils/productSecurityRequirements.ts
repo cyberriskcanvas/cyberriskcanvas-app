@@ -27,7 +27,12 @@ type RequirementInput = Omit<SecurityRequirementDraft, OptionalRequirementFields
   Partial<Pick<SecurityRequirementDraft, OptionalRequirementFields>>;
 
 export type RequirementLibraryComponent = { diagramId: string; componentId: string };
-export type RequirementLibrarySource = { entryId: string; version: number; templateId: string; name: string; components: RequirementLibraryComponent[] };
+export const libraryRequirementTextFields = ['title', 'rationale', 'acceptanceCriteria', 'references', 'verificationMethod'] as const;
+export type LibraryRequirementTextField = typeof libraryRequirementTextFields[number];
+export type RequirementLibrarySource = {
+  entryId: string; version: number; templateId: string; name: string; components: RequirementLibraryComponent[];
+  textVersions?: Partial<Record<LibraryRequirementTextField, number>>;
+};
 
 export interface ProductSecurityRequirement extends SecurityRequirementDraft {
   id: string;
@@ -47,7 +52,14 @@ function readLibrarySource(value: unknown): RequirementLibrarySource | undefined
     typeof name !== 'string' || name.length > 120 || !Array.isArray(components)) return undefined;
   const targets = components.flatMap((item) => item && validId(item.diagramId) && validId(item.componentId)
     ? [{ diagramId: item.diagramId, componentId: item.componentId }] : []);
-  return { entryId, templateId, version, name, components: targets };
+  const versions = (value as { textVersions?: Record<string, unknown> }).textVersions;
+  const textVersions = Object.fromEntries(libraryRequirementTextFields.flatMap((field) => {
+    const number = versions?.[field];
+    return typeof number === 'number' && Number.isInteger(number) && number >= version && number <= 2_147_483_647
+      ? [[field, number]] : [];
+  }));
+  return { entryId, templateId, version, name, components: targets,
+    ...(Object.keys(textVersions).length && { textVersions }) };
 }
 
 export function parseRequirementDraft(value: unknown): RequirementInput | null {

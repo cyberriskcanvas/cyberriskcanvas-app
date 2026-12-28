@@ -36,7 +36,7 @@ export async function ingestSbom({ projectId, versionId, fileName, format, compo
       direct: c.direct ?? null,
     };
   });
-  await matchComponents([...new Set(rows.map((r) => r.purl).filter(isAnalysable))]);
+  const { failed: unmatchedPackages } = await matchComponents([...new Set(rows.map((r) => r.purl).filter(isAnalysable))]);
 
   const sbom = await withProjectReleaseLock(projectId, async (tx) => {
     const active = await tx.projectVersion.findUnique({ where: { id: versionId, projectId, status: 'active' }, select: { id: true } });
@@ -57,6 +57,7 @@ export async function ingestSbom({ projectId, versionId, fileName, format, compo
     sbomId: sbom.id,
     format: sbom.format,
     componentCount: sbom.componentCount,
+    unmatchedPackages,
     unanalysable: rows.filter((r) => !isAnalysable(r.purl)).length,
     vulnCount: findings.length,
     criticalCount: findings.filter((f) => f.severity === 'CRITICAL').length,

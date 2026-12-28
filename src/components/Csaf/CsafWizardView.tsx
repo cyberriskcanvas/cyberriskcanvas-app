@@ -7,7 +7,7 @@ import { CheckCircle2, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
 import { CsafStepGate } from './CsafStepGate';
 import { CsafStepMetadata } from './CsafStepMetadata';
 import { CsafStepPreview } from './CsafStepPreview';
-import { CraIncidentTracker } from './CraIncidentTracker';
+import { ProductSecurityReporting } from './ProductSecurityReporting';
 import type { CsafDraft, TriageInfo, WizardStep } from './types';
 
 const STEP_IDS: WizardStep[] = ['gate', 'metadata', 'preview', 'reporting'];
@@ -130,12 +130,13 @@ export function CsafWizardView({ projectId, projectName, companyName, initialSte
                 <button
                   onClick={() => reachable && setStep(id)}
                   disabled={!reachable}
+                  aria-current={isActive ? 'step' : undefined}
                   className={[
                     'flex items-center gap-1.5 px-2 py-1 rounded text-xs font-medium transition-colors',
                     isActive ? 'text-[#1a1714]' : isDone ? 'text-[#4f46e5] cursor-pointer' : reachable ? 'text-[#6b6460] cursor-pointer' : 'text-[#c0bab4] cursor-default',
                   ].join(' ')}
                 >
-                  <span className={[
+                  <span aria-hidden="true" className={[
                     'flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold',
                     isActive ? 'bg-[#1a1714] text-white' : isDone ? 'bg-[#4f46e5] text-white' : 'bg-[#e8e4de] text-[#9b9590]',
                   ].join(' ')}>
@@ -170,7 +171,7 @@ export function CsafWizardView({ projectId, projectName, companyName, initialSte
           <CsafStepPreview projectId={projectId} />
         )}
         {step === 'reporting' && (
-          <CraIncidentTracker projectId={projectId} projectName={projectName} />
+          <ProductSecurityReporting projectId={projectId} projectName={projectName} />
         )}
       </div>
 

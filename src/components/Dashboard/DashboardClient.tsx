@@ -33,7 +33,9 @@ import { ProductMeasuresPanel } from '@/components/Dashboard/ProductMeasuresPane
 import { TraceabilityMatrix } from '@/components/Dashboard/TraceabilityMatrix';
 import { TraceabilityGaps } from '@/components/Dashboard/TraceabilityGaps';
 import { RiskTreatmentPanel } from '@/components/Dashboard/RiskTreatmentPanel';
+import { RiskAssessmentHistory } from '@/components/DiagramEditor/RiskAssessmentHistory';
 import { RiskDecisionEvidencePanel } from '@/components/Dashboard/RiskDecisionEvidencePanel';
+import { ReleaseImpactPanel } from '@/components/Versioning/ReleaseImpactPanel';
 import { VersionComparisonPanel } from '@/components/Versioning/VersionComparisonPanel';
 import { useVersionComparisonT } from '@/i18n/versionComparison';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
@@ -323,7 +325,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
             <p className="text-sm text-[#6b6460]">{pt.reports.intro}</p>
             <NextSteps summary={summary} iec62443={iec62443} />
             <SummaryCards summary={summary} iec62443={iec62443} />
-            <RiskHeatmap risks={summary.risks} />
+            <RiskHeatmap key={`${diagramId}:${versionId}`} risks={summary.risks} diagramId={diagramId} versionId={versionId} />
           </>
         )}
 
@@ -336,6 +338,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
             </div>
             <RiskTreatmentPanel risks={summary.risks} diagramId={diagramId} versionId={versionId} />
             <RiskDecisionEvidencePanel key={projectId} projectId={projectId} />
+            <div className="xl:col-span-2"><RiskAssessmentHistory key={diagramId} diagramId={diagramId} /></div>
             <div className="xl:col-span-2"><TraceabilityMatrix rows={summary.traceabilityRows} projectId={projectId} /></div>
           </div>
         )}
@@ -366,8 +369,10 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
             requestedComment={isMeasureCommentId(discussion) ? discussion : undefined} />
         )}
 
-        {validTab === 'compare' && <VersionComparisonPanel key={projectId}
-          projectId={projectId} projectName={diagramName} dashboardDiagramId={diagramId} />}
+        {validTab === 'compare' && <>
+          <ReleaseImpactPanel key={`${projectId}:impact`} projectId={projectId} />
+          <VersionComparisonPanel key={projectId} projectId={projectId} projectName={diagramName} dashboardDiagramId={diagramId} />
+        </>}
       </main>
 
       <SecurityTxtModal

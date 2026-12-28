@@ -1,4 +1,5 @@
-import { type NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
+import { isOffline } from '@/lib/networkMode';
 
 // Pinned versions - update together when upgrading
 const SWAGGER_UI_VERSION = '5.17.14';
@@ -6,9 +7,9 @@ const CDN = `https://cdn.jsdelivr.net/npm/swagger-ui-dist@${SWAGGER_UI_VERSION}`
 
 export const dynamic = 'force-dynamic';
 
-export function GET(req: NextRequest) {
-  const origin = new URL(req.url).origin;
-  const specUrl = `${origin}/api/openapi.json`;
+export function GET() {
+  const specUrl = '/api/openapi.json';
+  if (isOffline()) return new NextResponse(null, { status: 307, headers: { Location: specUrl } });
 
   const html = /* html */ `<!DOCTYPE html>
 <html lang="en">
@@ -167,6 +168,7 @@ export function GET(req: NextRequest) {
   <script>
     window.addEventListener('DOMContentLoaded', function () {
       SwaggerUIBundle({
+        validatorUrl: null,
         url: ${JSON.stringify(specUrl)},
         dom_id: '#swagger-ui',
         presets: [

@@ -15,7 +15,9 @@ import { captureLibraryComponent, libraryName, libraryRecordId, librarySnapshotL
 import { additionsThrough, compareLibraryUpdate, libraryUpdatePayload, libraryUsage, prepareLibraryAdditions, preserveLibraryUpdates } from '@/utils/componentLibraryUpdates';
 import { applyLibraryRevisions, latestLibraryRevision, libraryRevisionFloor, libraryRevisionImpact, libraryRevisionVersions, planLibraryLifecycle, planLibraryRevisions, type LibraryRevision } from '@/utils/componentLibraryRevisions';
 import { componentLifecycleRevision, lifecyclePatch, parseComponentLifecycle, readComponentLifecycle } from '@/utils/componentLifecycle';
-import { applyLibraryRequirements, captureLibraryRequirements, readLibraryRequirements } from '@/utils/componentLibraryRequirements';
+import { applyLibraryRequirements, captureLibraryRequirements, readLibraryRequirements, requirementHasComponent } from '@/utils/componentLibraryRequirements';
+import { applyLibraryRequirementUpdates, planLibraryRequirementUpdates, requirementUpdateVersions,
+  type RequirementUpdate } from '@/utils/componentLibraryRequirementUpdates';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
 import { isSha256Hex } from '@/utils/validation';
 import { librarySbomReferences, matchingLibrarySbomReferences } from '@/utils/componentLibrarySbom';
@@ -181,6 +183,64 @@ export async function importLibraryRequirements(input: ComponentEditTarget & { e
       await tx.projectVersion.update({ where: { id: active.id }, data: { securityRequirements: applied.requirements.map((requirement) => ({ ...requirement })) } });
     }
     return { status: 'saved', ...applied } as const;
+  });
+}
+
+type RequirementSyncResult =
+  | { status: 'preview'; latest: number; token: string; updates: RequirementUpdate[] }
+  | ({ status: 'applied' } & ReturnType<typeof applyLibraryRequirementUpdates>)
+  | { status: 'invalid' | 'unavailable' | 'preview-changed' };
+
+export async function syncLibraryRequirements(input: ComponentEditTarget & {
+  entryId: string; version: number; acceptance?: { token: string; selected: string[] };
+}) {
+  if (!input || ![input.diagramId, input.versionId, input.componentId, input.entryId].every(libraryRecordId) ||
+      !libraryVersion(input.version)) return { status: 'invalid' } as const;
+  const { acceptance } = input;
+  if (acceptance !== undefined && (!acceptance || !isSha256Hex(acceptance.token) ||
+    !Array.isArray(acceptance.selected) || acceptance.selected.length === 0 || acceptance.selected.length > 1000 ||
+    !acceptance.selected.every(libraryRecordId) || new Set(acceptance.selected).size !== acceptance.selected.length)) {
+    return { status: 'invalid' } as const;
+  }
+
+  return editActiveComponent<RequirementSyncResult>(input, async (data, user, rawCatalogue, { tx, projectId, nodeType }) => {
+    const pin = libraryUsage(data);
+    if (!pin || pin.entryId !== input.entryId || pin.version !== input.version ||
+        (nodeType !== 'hardware' && nodeType !== 'software')) return { result: { status: 'unavailable' } };
+    const scope = await libraryScope(tx, projectId, user.id);
+    if (!scope) return { result: { status: 'unavailable' } };
+    const library = { entryId: pin.entryId, entry: { ...scope, nodeType } };
+    const newest = await tx.componentLibraryVersion.findFirst({
+      where: library, orderBy: { number: 'desc' }, select: { number: true, snapshot: true },
+    });
+    if (!newest) return { result: { status: 'unavailable' } };
+    const target = { diagramId: input.diagramId, componentId: input.componentId };
+    const catalogue = readSecurityRequirements(rawCatalogue);
+    const previous = [...new Set(catalogue.flatMap(({ librarySource, archived }) =>
+      !archived && librarySource?.entryId === pin.entryId && requirementHasComponent(librarySource, target)
+        ? requirementUpdateVersions(librarySource).filter((number) => number < newest.number) : []))];
+    const records = previous.length ? await tx.componentLibraryVersion.findMany({
+      where: { ...library, number: { in: previous } }, select: { number: true, snapshot: true },
+    }) : [];
+    const snapshots = new Map([...records, newest].flatMap(({ number, snapshot }) => {
+      const row = readLibrarySnapshot(nodeType, snapshot);
+      return row ? [[number, row] as const] : [];
+    }));
+    if (!snapshots.has(newest.number)) return { result: { status: 'unavailable' } };
+
+    const updates = planLibraryRequirementUpdates(catalogue, target, pin, data, snapshots, newest.number);
+    const token = createHash('sha256').update(JSON.stringify([
+      input.diagramId, input.versionId, input.componentId, pin.entryId, pin.version, newest.number, updates,
+    ])).digest('hex');
+    if (!acceptance) return { result: { status: 'preview', latest: newest.number, token, updates } };
+    const eligible = new Set(updates.filter(({ fields }) => fields.some(({ safe }) => safe)).map(({ id }) => id));
+    if (acceptance.token !== token || acceptance.selected.some((id) => !eligible.has(id))) {
+      return { result: { status: 'preview-changed' } };
+    }
+    const applied = applyLibraryRequirementUpdates(catalogue, updates, new Set(acceptance.selected), newest.number);
+    await tx.projectVersion.update({ where: { id: input.versionId },
+      data: { securityRequirements: applied.requirements.map((requirement) => ({ ...requirement })) } });
+    return { result: { status: 'applied', ...applied } };
   });
 }
 

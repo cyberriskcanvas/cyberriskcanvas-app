@@ -11,9 +11,14 @@ import { findingText, useModelCheckT } from '@/i18n/modelCheck';
 import { useProtectionProfileT } from '@/i18n/protectionProfile';
 import type { AttackPath } from '@/utils/attackPaths';
 import type { Threat } from '@/types';
+import { useArchitectureAiReviewT } from '@/i18n/architectureAiReview';
+import { ArchitectureAiReview } from './ArchitectureAiReview';
 
 interface Props {
   projectId: string;
+  diagramId: string;
+  versionId: string | null;
+  editable: boolean;
   onClose: () => void;
   onHighlight: (path: AttackPath | null) => void;
 }
@@ -21,7 +26,7 @@ interface Props {
 const SEVERITY_STYLE = { high: 'bg-red-100 text-red-800', medium: 'bg-amber-100 text-amber-800', low: 'bg-slate-100 text-slate-700' } as const;
 
 /** Highlights the elements of a finding with the attack-path mechanism of the canvas. */
-function asPath(f: Finding): AttackPath {
+function asPath(f: Pick<Finding, 'id' | 'nodeIds' | 'edgeIds' | 'severity'>): AttackPath {
   return {
     id: f.id, nodeIds: f.nodeIds, edgeIds: f.edgeIds, entryNodeId: f.nodeIds[0] ?? '', targetNodeId: f.nodeIds.at(-1) ?? '',
     score: f.severity === 'high' ? 85 : f.severity === 'medium' ? 60 : 30,
@@ -30,8 +35,10 @@ function asPath(f: Finding): AttackPath {
   };
 }
 
-export function ModelCheckPanel({ projectId, onClose, onHighlight }: Props) {
+export function ModelCheckPanel({ projectId, diagramId, versionId, editable, onClose, onHighlight }: Props) {
   const t = useModelCheckT();
+  const ai = useArchitectureAiReviewT();
+  const [aiOpen, setAiOpen] = useState(false);
   const { t: pt } = useProtectionProfileT();
   const nodes = useDiagramStore((s) => s.nodes);
   const edges = useDiagramStore((s) => s.edges);
@@ -90,6 +97,18 @@ export function ModelCheckPanel({ projectId, onClose, onHighlight }: Props) {
       <div className="flex-1 space-y-3 overflow-y-auto p-4">
         <p className="text-xs text-[#6b6460]">{t.panel.intro}</p>
         <p className="text-[11px] text-[#9b9590]">{t.panel.howto}</p>
+
+        {versionId && <div className="rounded-lg border border-[#e5e1d8] bg-[#faf9f7] p-2">
+          <button type="button" className="w-full rounded px-1 py-1 text-left text-xs font-semibold hover:bg-[#f4f1ec]"
+            aria-expanded={aiOpen} onClick={() => setAiOpen(!aiOpen)}>{ai.title}</button>
+          {aiOpen && <ArchitectureAiReview key={`${diagramId}:${versionId}`} projectId={projectId}
+            diagramId={diagramId} versionId={versionId} editable={editable}
+            onShow={(nodeIds, edgeIds) => {
+              const knownNodes = nodeIds.filter((id) => nodes.some((node) => node.id === id));
+              const knownEdges = edgeIds.filter((id) => edges.some((edge) => edge.id === id));
+              onHighlight(knownNodes.length || knownEdges.length ? asPath({ id: 'ai-review', nodeIds: knownNodes, edgeIds: knownEdges, severity: 'low' }) : null);
+            }} />}
+        </div>}
 
         {open.length === 0 && <p className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-800">{t.panel.clean}</p>}
 

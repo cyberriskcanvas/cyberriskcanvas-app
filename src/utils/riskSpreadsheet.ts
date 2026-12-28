@@ -13,7 +13,7 @@ const maxImportPayloadBytes = 512 * 1024;
 export const maxRiskImportCellLength = 400;
 export const riskImportColumns = [
   'Component ID', 'Component', 'Threat ID', 'Threat', 'Risk ID',
-  'Likelihood', 'Impact', 'Status', 'Owner ID', 'Review date',
+  'Likelihood', 'Impact', 'Status', 'Owner ID', 'Owner email', 'Review date',
 ] as const;
 type Column = typeof riskImportColumns[number];
 type ImportCells = Partial<Record<Column, string>>;
@@ -55,7 +55,7 @@ export function readRiskImportSheet(sheet: readonly (readonly unknown[])[]) {
   });
   const has = (column: Column) => byName.has(column.toLowerCase());
   if ((!has('Component ID') && !has('Component')) || (!has('Threat ID') && !has('Threat') && !has('Risk ID')) ||
-      (!has('Likelihood') && !has('Impact') && !has('Status') && !has('Owner ID') && !has('Review date'))) {
+      (!has('Likelihood') && !has('Impact') && !has('Status') && !has('Owner ID') && !has('Owner email') && !has('Review date'))) {
     return { error: 'invalid-header' } as const;
   }
 
@@ -158,6 +158,13 @@ export function planRiskImport(
 ): { rows: RiskImportPreviewRow[]; changes: PlannedRow[] } {
   const components = nodes.filter(({ type }) => type !== 'boundary' && type !== 'note');
   const members = new Map(assignees.map((member) => [member.id, member]));
+  const membersByEmail = new Map<string, RiskImportAssignee[]>();
+  for (const member of assignees) {
+    const key = member.email.trim().toLowerCase();
+    const list = membersByEmail.get(key);
+    if (list) list.push(member);
+    else membersByEmail.set(key, [member]);
+  }
   const outcomes = rows.map((entry): Outcome => {
     if (entry.hasFormula) return { row: { line: entry.line, label: '', issues: ['formula-cell'] } };
     if (entry.cellTooLong) return { row: { line: entry.line, label: '', issues: ['cell-too-long'] } };
@@ -172,14 +179,30 @@ export function planRiskImport(
     const likelihood = rating(cells.Likelihood, risk?.likelihood);
     const impact = rating(cells.Impact, risk?.impact);
     const status = cells.Status?.toLowerCase() ?? risk?.status ?? 'open';
-    const ownerId = cells['Owner ID'];
-    const member = ownerId && ownerId !== '-' ? members.get(ownerId) : undefined;
+    const ownerIdCell = cells['Owner ID'];
+    const ownerEmailCell = cells['Owner email'];
+    let ownerId = ownerIdCell;
+    let member = ownerId && ownerId !== '-' ? members.get(ownerId) : undefined;
+    let ownerInvalid = Boolean(ownerId && ownerId !== '-' && ownerId !== risk?.ownerUserId && !member);
+    if (!ownerId && ownerEmailCell) {
+      if (ownerEmailCell === '-') {
+        ownerId = '-';
+      } else {
+        const matches = membersByEmail.get(ownerEmailCell.trim().toLowerCase()) ?? [];
+        if (matches.length === 1) {
+          member = matches[0];
+          ownerId = member.id;
+        } else {
+          ownerInvalid = true;
+        }
+      }
+    }
     const date = cells['Review date'];
     if (!isRating(likelihood)) issues.push('invalid-likelihood');
     if (!isRating(impact)) issues.push('invalid-impact');
     const validStatus = riskStatuses.find((candidate) => candidate === status);
     if (!validStatus) issues.push('invalid-status');
-    if (ownerId && ownerId !== '-' && ownerId !== risk?.ownerUserId && !member) issues.push('invalid-owner');
+    if (ownerInvalid) issues.push('invalid-owner');
     if (date && date !== '-' && !isDateKey(date)) issues.push('invalid-date');
     if (!isRating(likelihood) || !isRating(impact) || !validStatus || issues.length) return { row: { line, label, issues } };
 

@@ -16,6 +16,9 @@ import { generateSecurityTests } from '@/data/securityTestMappings';
 import { cn } from '@/utils/cn';
 import { saveSecurityTests } from '@/actions/securityTests';
 import { useVerificationT } from '@/i18n/verification';
+import { useSecurityTestDraftT } from '@/i18n/securityTestDraft';
+import { requirementCode, type ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
+import { SecurityTestDrafts } from '../SecurityTestDrafts';
 import { securityTestsRevision } from '@/utils/securityTestEdits';
 import { preserveLibraryUpdates } from '@/utils/componentLibraryUpdates';
 
@@ -39,12 +42,16 @@ interface Props {
   nodeId: string;
   data: NodeData;
   editableVersionId: string | null;
+  requirements: ProductSecurityRequirement[];
 }
 
-export function SecurityTestsTab({ nodeId, data, editableVersionId }: Props) {
+export function SecurityTestsTab({ nodeId, data, editableVersionId, requirements }: Props) {
   const updateNodeData = useDiagramStore((state) => state.updateNodeData);
   const diagramId = useDiagramStore((state) => state.diagramId);
   const text = useVerificationT();
+  const { t: draftT, lang } = useSecurityTestDraftT();
+  const activeRequirements = requirements.filter(({ archived }) => !archived);
+  const [showDrafts, setShowDrafts] = useState(false);
   const tests = (data.securityTests ?? []) as SecurityTest[];
   const threats = (data.threats ?? []) as Threat[];
   const iecMappings = (data.iec62443 ?? []) as IEC62443Mapping[];
@@ -181,9 +188,12 @@ export function SecurityTestsTab({ nodeId, data, editableVersionId }: Props) {
             >
               <Zap size={12} /> Auto-Generate
             </button>
-            <button onClick={() => setShowAddForm((v) => !v)} disabled={saving} className={outlineBtn}>
+            <button onClick={() => { setShowDrafts(false); setShowAddForm((v) => !v); }} disabled={saving} className={outlineBtn}>
               <Plus size={12} /> Add Manual
             </button>
+            {diagramId && activeRequirements.length > 0 && <button type="button" className={outlineBtn}
+              aria-expanded={showDrafts} disabled={saving}
+              onClick={() => { setShowAddForm(false); setShowDrafts(!showDrafts); }}>{draftT.title}</button>}
           </>
         )}
         {tests.length > 0 && (
@@ -198,6 +208,14 @@ export function SecurityTestsTab({ nodeId, data, editableVersionId }: Props) {
           {feedback.message}
         </p>
       )}
+
+      {showDrafts && diagramId && editableVersionId && activeRequirements.length > 0 &&
+        <SecurityTestDrafts key={editableVersionId} diagramId={diagramId} componentId={nodeId} versionId={editableVersionId}
+          requirements={activeRequirements} onSaved={(tests, id) => {
+            if (useDiagramStore.getState().diagramId !== diagramId) return;
+            updateNodeData(nodeId, { securityTests: tests });
+            setExpandedId(id);
+          }} />}
 
       {/* Stats */}
       {tests.length > 0 && (
@@ -283,6 +301,10 @@ export function SecurityTestsTab({ nodeId, data, editableVersionId }: Props) {
                         {t.source === 'auto' ? 'Auto-generated' : 'Manual'}
                       </span>
                     </div>
+                    {t.requirementOrigin && <div className="space-y-0.5 text-xs text-[#6b6460]">
+                      <p>{draftT.origin(requirementCode(t.requirementOrigin.number), t.requirementOrigin.revision)}</p>
+                      <p>{draftT.review(t.requirementOrigin.reviewedBy, new Date(t.requirementOrigin.reviewedAt).toLocaleString(lang))}</p>
+                    </div>}
                     <div>
                       <p className="text-[10px] font-bold uppercase tracking-widest text-[#6b6460] mb-1">Precondition</p>
                       <p className="text-xs text-[#1a1917]">{t.precondition}</p>

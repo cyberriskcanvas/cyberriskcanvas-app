@@ -10,9 +10,12 @@ export async function hasActiveEvidenceFiles(
   }) === ids.length;
 }
 
-export async function readRequirementEvidenceRecords(projectId: string, ids?: string[], activeOnly = false) {
+export async function readRequirementEvidenceRecords(
+  projectId: string, ids?: string[], activeOnly = false,
+  database: Pick<Prisma.TransactionClient, 'measureEvidence'> = prisma,
+) {
   if (ids?.length === 0) return [];
-  const records = await prisma.measureEvidence.findMany({
+  const records = await database.measureEvidence.findMany({
     where: {
       projectId, diagram: { projectId },
       ...(ids && { id: { in: ids } }), ...(activeOnly && { removedAt: null }),

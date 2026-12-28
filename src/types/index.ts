@@ -39,7 +39,7 @@ export interface Threat {
   cweId?: string;
   description?: string;
   source?: 'manual' | 'sbom' | 'ai' | 'template' | 'rule';
-  /** Drafted by the guided TARA and not yet confirmed by a person. Never counts as done. */
+  /** Proposed threat awaiting human confirmation. */
   draft?: boolean;
 }
 
@@ -93,6 +93,7 @@ export interface Risk {
     impact: Risk['impact'];
     rationale: string;
     assessedBy: string;
+    assessedByUserId?: string;
     assessedAt: string;
   };
   acceptanceReason?: string;
@@ -157,6 +158,14 @@ export interface SecurityTest {
   threatId?: string;
   requirementId?: string;
   source: 'auto' | 'manual';
+  /** Original product requirement behind a reviewed manual test draft. */
+  requirementOrigin?: {
+    id: string;
+    number: number;
+    revision: number;
+    reviewedBy: string;
+    reviewedAt: string;
+  };
   /** When set, the status comes from the newest CI runs of this source instead of manual buttons. */
   ciSource?: 'sbom' | 'sast' | 'secrets' | 'vulnscan' | 'dast' | 'tls' | 'ports';
 }

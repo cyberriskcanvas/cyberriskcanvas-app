@@ -163,12 +163,14 @@ model Project {
   measureEvidence  MeasureEvidence[]
   measureComments  MeasureComment[]
   measureReviews   MeasureReview[]
+  residualRiskReviews ResidualRiskReview[]
   measureJiraLinks MeasureJiraLink[]
   iecLevelAssessments IecLevelAssessment[]
 
   // Explicit versioning - replaces parentId / branches / lockedAt
   versions ProjectVersion[]
   portfolioSnapshots PortfolioSnapshot[]
+  aiReviews           AiReview[]
 
   // CI/CD: pipeline tokens and uploaded scan results
   ciTokens CiToken[]
@@ -178,6 +180,7 @@ model Project {
 
   // CRA Art. 14 reporting cases (actively exploited vulnerabilities, severe incidents)
   craIncidents CraIncident[]
+  disclosureCases DisclosureCase[]
   ownVulnerabilities OwnVulnerability[]
 
   // Triage decisions per component and vulnerability; they survive SBOM re-uploads and new versions
@@ -262,14 +265,53 @@ model ProjectVersion {
   diagramSnapshots DiagramVersion[]
   measureComments  MeasureComment[]
   measureReviews   MeasureReview[]
+  residualRiskReviews ResidualRiskReview[]
   measureJiraLinks MeasureJiraLink[]
   iecLevelAssessments IecLevelAssessment[]
+  releaseImpact    ReleaseImpact?
+  aiReviews        AiReview[]
 
   @@unique([projectId, number])
   @@index([projectId])
   @@map("project_versions")
 }
 
+model ReleaseImpact {
+  versionId      String         @id
+  version        ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  baselineNumber Int?
+  status         String
+  items          Json
+  reviews        Json           @default("[]")
+
+  @@map("release_impacts")
+}
+
+model AiReview {
+  id           String          @id @default(cuid())
+  projectId    String
+  project      Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versionId    String?
+  version      ProjectVersion? @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  diagramId    String?
+  diagram      Diagram?        @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  kind         String
+  targetKey    String
+  basis        String
+  model        String
+  content      Json
+  createdAt    DateTime        @default(now())
+  decision     String?
+  decisionNote String?
+  reviewedById String?
+  reviewedBy   String?
+  reviewedAt   DateTime?
+
+  @@index([projectId, kind, targetKey, createdAt])
+  @@index([versionId])
+  @@index([diagramId])
+  @@map("ai_reviews")
+}
 model Diagram {
   id        String   @id @default(cuid())
   projectId String
@@ -284,10 +326,13 @@ model Diagram {
   deletedAt DateTime?
 
   versions         DiagramVersion[]
+  aiReviews        AiReview[]
   sbomComponents   SbomComponent[]
   measureEvidence  MeasureEvidence[]
   measureComments  MeasureComment[]
   measureReviews   MeasureReview[]
+  residualRiskReviews ResidualRiskReview[]
+  riskAssessmentHistory RiskAssessmentHistory[]
   measureJiraLinks MeasureJiraLink[]
   iecLevelAssessments IecLevelAssessment[]
 
@@ -404,6 +449,54 @@ model MeasureReview {
   @@index([projectId])
   @@index([diagramId])
   @@map("measure_reviews")
+}
+
+model RiskAssessmentHistory {
+  sequence      BigInt   @id @default(autoincrement())
+  eventId       String   @unique
+  diagramId     String
+  diagram       Diagram  @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  componentId   String
+  riskId        String
+  componentName String
+  riskName      String
+  versionNumber Int?
+  actorId       String
+  actorName     String
+  recordedAt    DateTime
+  before        Json?
+  after         Json?
+
+  @@index([diagramId, sequence])
+  @@index([diagramId, componentId, riskId, sequence])
+  @@map("risk_assessment_history")
+}
+
+model ResidualRiskReview {
+  id            String         @id @default(cuid())
+  projectId     String
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versionId     String
+  version       ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  diagramId     String
+  diagram       Diagram        @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  componentId   String
+  riskId        String
+  attempt       Int
+  basis         String
+  requesterId   String
+  requesterName String
+  requestedAt   DateTime       @default(now())
+  decision      String?
+  reviewerId    String?
+  reviewerName  String?
+  decidedAt     DateTime?
+  note          String?
+
+  @@unique([versionId, diagramId, componentId, riskId, attempt])
+  @@index([projectId])
+  @@index([diagramId])
+  @@map("residual_risk_reviews")
 }
 
 model MeasureJiraLink {
@@ -1075,4 +1168,38 @@ model CraIncident {
 
   @@index([projectId])
   @@map("cra_incidents")
+}
+
+model DisclosureCase {
+  id               String    @id @default(cuid())
+  projectId        String
+  project          Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title            String
+  summary          String
+  reporter         String
+  affectedVersions String    @default("")
+  ownerId          String?
+  dueAt            DateTime?
+  receivedAt       DateTime
+  closedAt         DateTime?
+  revision         Int       @default(0)
+  events           DisclosureEvent[]
+
+  @@index([projectId, receivedAt])
+  @@map("disclosure_cases")
+}
+
+model DisclosureEvent {
+  id        String         @id @default(cuid())
+  caseId    String
+  disclosure DisclosureCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  sequence  Int
+  kind      String
+  note      String
+  lessons   String?
+  author    String
+  createdAt DateTime       @default(now())
+
+  @@unique([caseId, sequence])
+  @@map("disclosure_events")
 }

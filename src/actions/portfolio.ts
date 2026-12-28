@@ -1,5 +1,6 @@
 'use server';
 
+import { assertProjectAccess } from '@/lib/access';
 import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { getOrg } from '@/lib/organisationStore';
@@ -48,19 +49,9 @@ const ORG_QUESTION_IDS = READINESS_QUESTIONS.filter((q) => q.scope === 'org').ma
 /** Roadmap progress, release gate, findings, Art. 14 cases and support end of every product the user can see, plus the organisation's own roadmap. */
 export async function getPortfolio(): Promise<Portfolio> {
   const session = await requireSession();
-  const ids = await visibleProjectIds(session.user.id);
-
-  const [projects, org, orgReadiness] = await Promise.all([
-    prisma.project.findMany({
-      where: ids !== null ? { id: { in: ids } } : undefined,
-      orderBy: { updatedAt: 'desc' },
-      select: {
-        id: true, name: true, craClass: true, modelCheckDismissed: true, gateFailOn: true,
-        team: { select: { name: true } },
-        diagrams: { where: { deletedAt: null }, select: { id: true, nodes: true, edges: true }, orderBy: { createdAt: 'asc' }, take: 1 },
-        versions: { orderBy: { number: 'desc' }, select: { id: true, number: true, label: true, status: true } },
-      },
-    }),
+  const visible = await visibleProjectIds(session.user.id);
+  const [rows, org, orgReadiness] = await Promise.all([
+    readPortfolioRows(visible),
     getOrg(),
     prisma.orgReadiness.findUnique({ where: { id: 'org' } }),
   ]);
@@ -71,6 +62,29 @@ export async function getPortfolio(): Promise<Portfolio> {
     sdlTotal: TR03185_REQUIREMENTS.length, readiness: sanitizeReadiness(orgReadiness?.answers), readinessQuestionIds: ORG_QUESTION_IDS,
   });
 
+  const snapshots = await readPortfolioSnapshots(rows.flatMap(({ projectId, indicators }) => indicators ? [projectId] : []));
+  return { org: orgStations, rows, snapshots };
+}
+
+export async function getPortfolioProduct(projectId: string): Promise<PortfolioRow | null> {
+  if (typeof projectId !== 'string' || !projectId || projectId.length > 200 || projectId.includes('\0')) return null;
+  const { user } = await requireSession();
+  await assertProjectAccess(projectId, user.id);
+  const [row] = await readPortfolioRows([projectId]);
+  return row ?? null;
+}
+
+async function readPortfolioRows(ids: string[] | null): Promise<PortfolioRow[]> {
+  const projects = await prisma.project.findMany({
+    where: ids !== null ? { id: { in: ids } } : undefined,
+    orderBy: { updatedAt: 'desc' },
+    select: {
+      id: true, name: true, craClass: true, modelCheckDismissed: true, gateFailOn: true,
+      team: { select: { name: true } },
+      diagrams: { where: { deletedAt: null }, select: { id: true, nodes: true, edges: true }, orderBy: { createdAt: 'asc' }, take: 1 },
+      versions: { orderBy: { number: 'desc' }, select: { id: true, number: true, label: true, status: true } },
+    },
+  });
   const diagramsByProject = new Map<string, Awaited<ReturnType<typeof readMeasureDiagrams>>>();
   const today = riskPlanningDate();
   for (const diagram of await readMeasureDiagrams(projects.map(({ id }) => id))) {
@@ -80,7 +94,7 @@ export async function getPortfolio(): Promise<Portfolio> {
   }
 
   // ponytail: one query set per product, fine for small teams; cache or materialise when lists grow to hundreds
-  const rows = await Promise.all(projects.map(async (p): Promise<PortfolioRow> => {
+  return Promise.all(projects.map(async (p): Promise<PortfolioRow> => {
     const active = p.versions.find((v) => v.status === 'active');
     const release = p.versions.find((v) => v.status === 'frozen');
     const diagram = p.diagrams[0];
@@ -117,7 +131,4 @@ export async function getPortfolio(): Promise<Portfolio> {
       }),
     };
   }));
-
-  const snapshots = await readPortfolioSnapshots(rows.flatMap(({ projectId, indicators }) => indicators ? [projectId] : []));
-  return { org: orgStations, rows, snapshots };
 }

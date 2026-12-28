@@ -11,6 +11,7 @@ import { collectRequirementTests } from '@/utils/requirementVerification';
 import { riskAssessmentMethod } from '@/utils/riskAssessment';
 import { readProductCompliance } from './releaseComplianceStore';
 import type { ReleaseComplianceSnapshot } from './releaseCompliance';
+import { recordReleaseImpact } from './releaseImpactStore';
 import { captureReleaseDocumentation } from './releaseDocumentation';
 import type { CiLatest } from './ciTestStatus';
 
@@ -95,6 +96,7 @@ export async function freezeActiveVersionInTx(tx: Prisma.TransactionClient, opts
       })),
     });
   }
+  await recordReleaseImpact(tx, active, snapshots, frozenRequirements ?? requirements, frozenCiTestRuns, compliance.operatingProfile);
   const next = await tx.projectVersion.create({
     data: {
       projectId,

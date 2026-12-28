@@ -1,9 +1,11 @@
+import { isOffline } from './networkMode';
 import type { Prisma } from '@/generated/prisma/client';
 import { jiraCloudOrigin, jiraIssueHref, jiraMappedProject, readJiraIssue, type MeasureJiraLink } from '@/utils/measureJira';
 
 export const jiraLinkSelect = { jiraOrigin: true, issueKey: true, issueStatus: true, syncedAt: true, revision: true } satisfies Prisma.MeasureJiraLinkSelect;
 
 export function jiraConfig(projectId: string) {
+  if (isOffline()) return null;
   const origin = jiraCloudOrigin(process.env.JIRA_CLOUD_URL);
   const project = jiraMappedProject(process.env.JIRA_PROJECT_MAP, projectId);
   const email = process.env.JIRA_EMAIL?.trim();

@@ -327,6 +327,9 @@ export default function DiagramEditorClient({
             {showModelCheck && (
               <ModelCheckPanel
                 projectId={diagram.projectId}
+                diagramId={diagram.id}
+                versionId={currentVersionId}
+                editable={!!editableVersionId}
                 onClose={() => { setShowModelCheck(false); setHighlightedPath(null); }}
                 onHighlight={(path) => setHighlightedPath(path)}
               />
@@ -396,7 +399,7 @@ export default function DiagramEditorClient({
       </div>
 
       {showTemplates && <TemplateModal onClose={() => setShowTemplates(false)} />}
-      {showAI && <AIAnalysisModal diagramName={diagram.name} onClose={() => setShowAI(false)} />}
+      {showAI && <AIAnalysisModal diagramName={diagram.name} canApply={!!editableVersionId} onClose={() => setShowAI(false)} />}
       {showNotes && (
         <ProjectNotesPanel
           projectId={diagram.projectId}

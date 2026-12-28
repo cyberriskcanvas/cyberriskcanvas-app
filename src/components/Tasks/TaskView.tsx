@@ -44,7 +44,7 @@ export function TaskList({ gateReasons, modelFindings, onOpenCanvas, onOpenOpera
     const node = nodes.find((n) => n.id === nodeId);
     if (!node) return;
     updateNodeData(nodeId, {
-      threats: ((node.data.threats ?? []) as Threat[]).map(({ draft: _d, ...x }) => x),
+      threats: ((node.data.threats ?? []) as Threat[]).map((threat) => threat.source === 'ai' ? threat : { ...threat, draft: undefined }),
       assets: ((node.data.assets ?? []) as Asset[]).map(({ draft: _d, ...x }) => x),
     });
   }
@@ -64,7 +64,7 @@ export function TaskList({ gateReasons, modelFindings, onOpenCanvas, onOpenOpera
           <li key={task.id} className="flex items-center gap-3 rounded-xl border border-[#e5e1d8] bg-white px-4 py-3">
             <span className={`h-2 w-2 shrink-0 rounded-full ${LEVEL_DOT[task.level]}`} />
             <p className="flex-1 text-sm text-[#1a1714]">{t.text(task)}</p>
-            {task.kind === 'confirm_draft' && task.nodeId && (
+            {task.kind === 'confirm_draft' && task.nodeId && !nodes.find(({ id }) => id === task.nodeId)?.data.threats?.some((threat) => threat.draft && threat.source === 'ai') && (
               <button onClick={() => confirmDrafts(task.nodeId!)} className="shrink-0 rounded-lg border border-[#e5e1d8] px-2.5 py-1 text-xs font-medium text-[#6b6460] hover:bg-[#f4f1ec]">
                 {t.confirmAll}
               </button>

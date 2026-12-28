@@ -28,6 +28,8 @@ On a hardware or software component, expand **Manufacturer and lifecycle** in **
 
 A version includes active product requirements linked to the published component through its risks, measures or security tests. After inserting the component, expand **Library requirements** in **Overview** and select the templates to add to the product register. Each new requirement starts open and unassigned with the available copied tests linked for verification. Copies from the same library version share a requirement within the product, and the register shows its source. Use the register to maintain product decisions, risk links and evidence.
 
+On a component copy, **Library requirements** also checks previously imported requirements against the latest library version. Review the existing and new text, then select which requirements to update. The update applies text fields that still match their library baseline or already match the new text. Local conflicts, removed templates and changed test links or test definitions are listed for manual review. A text update affects every component that shares the same product requirement.
+
 A version also records linked packages with versioned package URLs from the source SBOM. On a library copy, expand **Library SBOM references** in **Overview**. Choose the original or a newer library version, then select packages whose exact identities exist in the product's working SBOM. The confirmed links appear in **Operations** with the component as their deployment location. You can reopen this section after importing an SBOM to check for additional matches.
 
 **My measures** on the product dashboard highlights your implementation deadlines up to seven days ahead, on the due date and after it passes. In a product's working version, **Escalations** shows open or in-progress measures at least seven calendar days overdue and due measures without an assignee. Use the filtered list or board to assign, reschedule or implement them. Measures awaiting verification stay under **To verify**.
@@ -43,7 +45,15 @@ A version also records linked packages with versioned package URLs from the sour
 | IEC 62443 | Zones and conduits, security levels, and control mapping |
 | NIS-2 Arts. 21 and 23 | Risk-assessment and incident-reporting records |
 
+In **Reports & exports → Overview**, compare the original, planned target and residual risk heatmaps for the current diagram. Each uses the same likelihood and impact scale and shows its own rating coverage. Select a cell to see the risks in it and open the relevant assessment.
+
 Reports include PDF, CSV and OSCAL exports. The organisation settings contain the publisher profile, SDL checklist, and security.txt and coordinated vulnerability disclosure policy builder.
+
+In the CSAF workspace, open **Reporting → PSIRT cases** to record incoming reports, assign a product team member and set a follow-up date. Add escalations, decisions on CRA reporting, reporter and customer updates, or advisory publication references to the case history. Record a closing report and lessons learned to close the case and download an internal text report. Reopen it with a reason if new information arrives. Submit required notifications in the existing CRA workflow and publish advisories through your established CSAF channel.
+
+Use **Review residual risk** in the risk table to request a second-person review of a saved assessment. A product team lead who is neither the requester, the named owner nor the recorded assessor can approve or request changes with a comment. Changes to the assessment or its linked evidence obsolete the approval. Under **Reports & exports → Risks → Evidence for risk decisions**, choose a release to see its recorded reviews.
+
+Open **History** on a risk to compare its original, target and residual ratings before and after each recorded change. The diagram-wide **Risk assessment history** in **Reports & exports → Risks** also covers removed risks. Each entry shows the editor, time and working version. The history starts when this feature is enabled, and new entries appear after the diagram is saved.
 
 For IEC 62443 products, open a connection that crosses a zone boundary and expand **IEC 62443 · Conduit assessment**. Select a target Security Level and link an endpoint test or document why a requirement does not apply. Under **Reports & exports → Compliance**, the Conduits section shows the coverage of the included IEC 62443-3-3 catalogue and flags assessments for review after changes to the connection.
 
@@ -69,7 +79,29 @@ Use the [container image](https://github.com/cyberriskcanvas/cyberriskcanvas-app
 
 The built-in job rescans SBOMs for working versions and releases in their support period. Rescans preserve existing VEX status and justification. Review teams and admins can review cross-product findings at `/security`.
 
-Vulnerability matching sends package URLs to [OSV.dev](https://osv.dev/). When configured with `ANTHROPIC_API_KEY`, AI suggestions send the selected component or diagram context to Anthropic.
+Vulnerability matching uses OSV by default. You can point the connected integration at a compatible mirror or run matching against a local catalogue. The [data flow and deployment guide](data-flows.md) lists the destinations and data sent by each integration.
+
+### AI suggestions
+
+For a self-hosted model such as Ollama, set the server variables `CRC_AI_PROVIDER=openai-compatible`, `CRC_AI_BASE_URL=http://ollama:11434/v1` and `CRC_AI_MODEL` to an installed model name. The endpoint must be reachable from the Canvas app container and implement OpenAI-compatible Chat Completions. Set `CRC_AI_API_KEY` only if the endpoint uses bearer authentication. Restart Canvas after changing the configuration. Deployments already using Anthropic can keep `ANTHROPIC_API_KEY` and can optionally set `CRC_AI_MODEL`. Use `CRC_AI_PROVIDER=disabled` to turn suggestions off explicitly.
+
+Before requesting suggestions, the interface shows the model and the product context included in the request. CWE and architecture suggestions can be saved as threat drafts. Review them in the **Threats** view of the risk assessment, then confirm or reject them. Confirmation records the reviewer and time. Risk scoring is a separate step. IEC 62443 suggestions provide guidance for manual review.
+
+In **Risk assessment → Requirements**, open **AI review** on a saved requirement. The model reviews the acceptance criteria and verification method against the titles and effective states of linked tests and the availability of linked attachments. Its suggestions cite the data used in that review. Team members can accept suggestions for follow-up or dismiss them with a comment. A changed requirement or changed verification data requires a new check before acceptance. The decision records the reviewer and time alongside the original context. The requirement, test results and evidence links keep their existing status.
+
+In the canvas, open **Analyse → Architecture check → AI architecture review** to check the saved diagram for gaps in component, interface and operating-assumption documentation. The model cites diagram elements that can be highlighted in the canvas. Accept suggestions for follow-up or dismiss them with a comment. The decision records the reviewer, time and original review context. A changed diagram context requires a fresh check before acceptance. The rule-based architecture check runs as usual.
+
+In **Risk assessment → Risks**, edit a risk and open **AI plausibility review**. Check the saved initial, target and residual ratings, their rationale, the progress of linked measures and the availability of decision evidence. Each suggestion cites its review context. Team members can accept suggestions for follow-up or dismiss them with a comment. A changed assessment or changed review context requires a fresh check before acceptance. Review decisions record the reviewer and time. Change ratings and risk acceptance through their existing workflows.
+
+In a component's **Tests** tab, open **AI test drafts**, choose a saved product security requirement and request draft cases. Review and edit the title, preconditions, steps and expected result, then save an individual draft as an untested manual test. The test records the source requirement revision and who reviewed it. Changes to the requirement or component context require a new draft. Use the requirement register's linked tests when adding an existing test to verification coverage.
+
+When editing a saved requirement, open **AI evidence suggestions** to compare its criteria with up to 30 unlinked file names from the same product. If more files are available, names with words matching the requirement are compared first. Open suggested files to check their contents and select the ones you want. The existing requirement form saves the selected links and checks whether those files are still available.
+
+In **Reports & exports → Version comparison → Release impact review**, select a release and open **AI summary of changes**. The summary describes recorded release follow-up items and cites the checklist entries behind each observation. It uses up to 30 entries, with open items first. Team members can accept or dismiss the summary with a comment. A changed checklist requires a fresh summary before acceptance.
+
+In the **Portfolio**, open **AI management summary** and select a product. The summary uses the working version’s portfolio metrics. Each observation links to the group of metrics saved with the summary. Accept it for follow-up or dismiss it with a comment. A change to the metrics requires a fresh summary before acceptance.
+
+When using offline mode, set `CRC_AI_OFFLINE_ORIGIN` to the exact origin of your trusted internal endpoint, for example `http://ollama:11434`, to enable the OpenAI-compatible integration. Keep that origin reachable within the isolated network. [AI data flow and offline operation](data-flows.md)
 
 ### Jira Cloud work items
 
@@ -101,6 +133,8 @@ export CRC_URL=https://canvas.example.com CRC_TOKEN=crci_...
 curl -fsS "$CRC_URL/ci/crc.sh" -o crc.sh
 sh crc.sh sbom=sbom.cdx.json secrets=secrets.sarif vulnscan=vuln.sarif
 ```
+
+After a manual or CI release, open **Release impact review** in the version comparison. The checklist compares the release snapshot with the previous release. It identifies changes to protection assumptions and flags related risk decisions, tests and evidence for review. Select a release and record a comment for each reviewed item. Releases without a comparable baseline show that status.
 
 Use the [GitHub Action](../ci/action.yml) or [GitLab template](../ci/gitlab-ci.yml) for a managed pipeline integration. SBOM submissions for the gate use CycloneDX 1.6 or newer or SPDX 3.0.1. Submit SAST, vulnerability-scanning and secret-scanning results as SARIF 2.1.0. For multi-part products, upload each run with its own `part` such as `frontend`, `backend`, or `image`.
 

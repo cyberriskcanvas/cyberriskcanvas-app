@@ -16,6 +16,10 @@ import type { RequirementRiskReference } from '@/utils/requirementRiskReferences
 import { cn } from '@/utils/cn';
 import { ProjectAssigneeField } from './ProjectAssigneeField';
 import { RequirementVerificationLinks } from './RequirementVerificationLinks';
+import { RequirementAiReview } from './RequirementAiReview';
+import { useRequirementAiReviewT } from '@/i18n/requirementAiReview';
+import { useEvidenceSuggestionsT } from '@/i18n/evidenceSuggestions';
+import { EvidenceSuggestions, type SuggestedEvidenceFile } from './EvidenceSuggestions';
 
 const blank: SecurityRequirementDraft = {
   title: '', rationale: '', acceptanceCriteria: '', references: '', archived: false,
@@ -41,12 +45,18 @@ export function ProductRequirementsPanel({
 }) {
   const t = useSecurityRequirementsT();
   const library = useComponentLibraryT();
+  const { t: reviewT } = useRequirementAiReviewT();
+  const { t: evidenceT } = useEvidenceSuggestionsT();
   const methodId = useId();
   const statusId = useId();
-  const [form, setForm] = useState<{ existing: ProductSecurityRequirement | null; draft: SecurityRequirementDraft } | null>(null);
+  const [form, setForm] = useState<{
+    existing: ProductSecurityRequirement | null; draft: SecurityRequirementDraft; suggestedFiles: SuggestedEvidenceFile[];
+  } | null>(null);
+  const [showEvidenceSuggestions, setShowEvidenceSuggestions] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const [archiveId, setArchiveId] = useState('');
+  const [openReview, setOpenReview] = useState<{ requirementId: string; versionId: string }>();
   const [versions, setVersions] = useState<Awaited<ReturnType<typeof getRequirementVerification>>['versions']>([]);
   const [verification, setVerification] = useState<{
     id: string;
@@ -90,7 +100,8 @@ export function ProductRequirementsPanel({
 
   function open(existing: ProductSecurityRequirement | null) {
     setFeedback(null);
-    setForm({ existing, draft: existing ?? blank });
+    setShowEvidenceSuggestions(false);
+    setForm({ existing, draft: existing ?? blank, suggestedFiles: [] });
   }
 
   async function save() {
@@ -103,7 +114,12 @@ export function ProductRequirementsPanel({
         projectId, versionId, draft, expected: existing ? { id: existing.id, revision: existing.revision } : null,
       });
       if ('requirements' in result) onChange(result.requirements);
-      if (result.status !== 'invalid' && result.status !== 'invalid-assignee') setForm(null);
+      if (result.status === 'links-changed') {
+        setShowEvidenceSuggestions(false);
+        setForm((current) => current && ({ ...current, suggestedFiles: [] }));
+        const refreshed = await getRequirementVerification(projectId, versionId).catch(() => null);
+        if (refreshed) setVerification({ id: versionId, result: refreshed });
+      } else if (result.status !== 'invalid' && result.status !== 'invalid-assignee') setForm(null);
       setFeedback({ text: t[result.status], error: result.status !== 'saved' });
     } catch {
       setFeedback({ text: t.failed, error: true });
@@ -180,8 +196,22 @@ export function ProductRequirementsPanel({
                 placeholder={t.verificationExample} className={fieldClass}
                 onChange={(event) => setForm({ ...form, draft: { ...form.draft, verificationMethod: event.target.value } })} />
             </div>
-            {catalogue && <RequirementVerificationLinks links={form.draft} catalogue={catalogue} projectId={projectId}
+            {catalogue && <RequirementVerificationLinks links={form.draft}
+              catalogue={{ ...catalogue, evidence: [...catalogue.evidence,
+                ...form.suggestedFiles.filter((file) => !catalogue.evidence.some(({ id }) => id === file.id))] }} projectId={projectId}
               onChange={(links) => setForm((current) => current && ({ ...current, draft: { ...current.draft, ...links } }))} />}
+            {form.existing && !form.existing.archived && !form.draft.archived && versionId && <div className="rounded-md border border-[#e5e1d8] bg-[#faf9f7] p-2.5">
+              <button type="button" aria-expanded={showEvidenceSuggestions} className="w-full text-left text-sm font-semibold text-indigo-800"
+                onClick={() => setShowEvidenceSuggestions(!showEvidenceSuggestions)}>{evidenceT.title}</button>
+              {showEvidenceSuggestions && <EvidenceSuggestions
+                target={{ projectId, versionId, requirementId: form.existing.id, revision: form.existing.revision }}
+                linkedIds={form.draft.evidenceIds ?? []} onSelect={(file) => setForm((current) => {
+                  if (!current || current.draft.evidenceIds?.includes(file.id)) return current;
+                  return { ...current, draft: { ...current.draft, evidenceIds: [...(current.draft.evidenceIds ?? []), file.id] },
+                    suggestedFiles: [...current.suggestedFiles.filter(({ id }) => id !== file.id), file] };
+                })} />}
+            </div>}
+
             {form.existing && <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={form.draft.archived}
                 onChange={(event) => setForm({ ...form, draft: { ...form.draft, archived: event.target.checked } })} />
@@ -202,6 +232,7 @@ export function ProductRequirementsPanel({
         </p>
       )}
       {visible.map((requirement) => {
+        const reviewOpen = openReview?.requirementId === requirement.id && openReview.versionId === selectedId;
         const linked = measures.filter((measure) => measure.securityRequirementIds?.includes(requirement.id));
         const linkedRisks = linkedRisksByRequirement.get(requirement.id) ?? [];
         return (
@@ -210,9 +241,13 @@ export function ProductRequirementsPanel({
               <h2 className="text-sm font-semibold text-[#1a1917]">
                 <span className="mr-2 font-mono text-[#6b6460]">{requirementCode(requirement.number)}</span>{requirement.title}
               </h2>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded bg-[#f4f1ec] px-2 py-1 text-xs text-[#3d3a36]">{t.implementationStatuses[requirement.implementationStatus]}</span>
                 {requirement.archived && <span className="text-xs text-[#6b6460]">{t.archived}</span>}
+                {selectedId && <button type="button" aria-expanded={reviewOpen} className={buttonClass}
+                  onClick={() => setOpenReview(reviewOpen ? undefined : { requirementId: requirement.id, versionId: selectedId })}>
+                  {reviewT.title}
+                </button>}
                 {editable && <button type="button" disabled={form !== null} onClick={() => open(requirement)} className={buttonClass}>
                   <Pencil size={14} /> {t.edit}
                 </button>}
@@ -263,6 +298,8 @@ export function ProductRequirementsPanel({
                 <dd>{linked.length ? linked.map((measure) => `${measure.componentLabel} · ${measure.title}`).join(', ') : t.noLinks}</dd>
               </div>}
             </dl>
+            {reviewOpen && selectedId && <RequirementAiReview key={`${selectedId}:${requirement.id}:${requirement.revision}`}
+              projectId={projectId} versionId={selectedId} requirementId={requirement.id} revision={requirement.revision} editable={editable && !requirement.archived} />}
           </article>
         );
       })}

@@ -41,7 +41,8 @@ export type AuditAction =
   | 'policy.delete'
   | 'policy.waive'
   | 'version.freeze'
-  | 'version.branch';
+  | 'version.branch'
+  | 'release_impact.complete';
 
 export interface AuditEntry {
   action: AuditAction;

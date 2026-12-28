@@ -118,7 +118,7 @@ export function riskEditValues(risk: Risk): RiskEdit {
 }
 
 export function applyRiskEdit(
-  risk: Risk, edit: RiskEdit, assessor: { assessedBy: string; assessedAt: string }, owner = risk.owner,
+  risk: Risk, edit: RiskEdit, assessor: { assessedBy: string; assessedByUserId?: string; assessedAt: string }, owner = risk.owner,
 ): Risk {
   const previous = riskEditValues(risk);
   const residualChanged = JSON.stringify(previous.residualRisk) !== JSON.stringify(edit.residualRisk);

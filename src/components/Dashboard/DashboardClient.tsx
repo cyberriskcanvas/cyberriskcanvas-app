@@ -323,7 +323,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
             <p className="text-sm text-[#6b6460]">{pt.reports.intro}</p>
             <NextSteps summary={summary} iec62443={iec62443} />
             <SummaryCards summary={summary} iec62443={iec62443} />
-            <RiskHeatmap risks={summary.risks} />
+            <RiskHeatmap key={`${diagramId}:${versionId}`} risks={summary.risks} diagramId={diagramId} versionId={versionId} />
           </>
         )}
 

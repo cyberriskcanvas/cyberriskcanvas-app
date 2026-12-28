@@ -48,6 +48,23 @@ yarn prisma:migrate-deploy
 yarn dev
 ```
 
+### Browser end-to-end tests
+
+Start the app with Redis and a dedicated, migrated PostgreSQL test database using the local setup above. Point Playwright at the same database using `E2E_DATABASE_URL` and at the same Redis instance using `REDIS_URL` if it differs from `redis://localhost:6379`. Each suite creates temporary accounts and products and cleans them up after the run. The collaboration test uses two independent browser sessions and checks that a live edit reaches PostgreSQL. The release test freezes one risk assessment and compares its snapshot with a later working version. The TARA test documents an asset and threat, rates the risk and verifies the linked treatment measure after reopening the assessment.
+
+```bash
+yarn playwright install chromium
+E2E_DATABASE_URL='postgresql://local:local@localhost:5432/canvas_e2e' yarn test:e2e
+```
+
+The app defaults to `http://localhost:3000`. Set `E2E_BASE_URL` for a different test address or `E2E_CHROMIUM_PATH` to use an installed Chromium. Failed runs save browser traces under `test-results/`.
+
+The Excel test checks the filtered risk export and reimports planning changes through the `Risk Import` sheet. The PDF checks read the downloaded risk report and version comparison with Poppler’s `pdftotext` (`poppler-utils` on Ubuntu). Install it before running the browser suite locally.
+
+The permissions test checks that a review team can read another team’s risk assessment and that the product team can save changes.
+
+GitHub Actions runs the suite before the Docker build, using temporary PostgreSQL and Redis services. Playwright starts and stops the application with `E2E_START_SERVER=1`. Failed runs with traces attach a `playwright-failures` artifact to the workflow run.
+
 ## Project Structure
 
 ```

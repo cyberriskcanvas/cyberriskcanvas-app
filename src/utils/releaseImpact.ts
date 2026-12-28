@@ -15,6 +15,15 @@ export type ReleaseImpactDecision = { itemId: string; note: string; reviewer: st
 export type ImpactSide = VersionSide & { operatingProfile?: OperatingProfile | null };
 
 const key = (...parts: string[]) => JSON.stringify(parts);
+
+export function parseReleaseImpactKey(raw: string): string[] | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.every((part) => typeof part === 'string') ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 const contextFields = new Set(['zone', 'protection', 'exposure', 'authentication', 'scope', 'personalData', 'version', 'artifactHash', 'sbomLinks', 'securityLevel']);
 const connectionFields = new Set(['source', 'target', 'protocol', 'port', 'encrypted']);
 
@@ -93,16 +102,19 @@ export function buildReleaseImpact(before: ImpactSide, after: ImpactSide): Relea
     }
     if (change.category === 'connections' && (change.kind !== 'modified' || change.fields.some(({ name }) => connectionFields.has(name)))) {
       add('assumption', key('connection', change.id), change.label, 'changed', change.location);
-      const [diagramId, edgeId] = JSON.parse(change.id) as string[];
-      for (const side of [before, after]) {
-        const edge = side.diagrams?.find(({ id }) => id === diagramId)?.edges.find(({ id }) => id === edgeId);
-        if (edge) for (const id of [edge.source, edge.target]) affected.add(key(diagramId, id));
+      const parsed = parseReleaseImpactKey(change.id);
+      if (parsed && parsed.length >= 2) {
+        const [diagramId, edgeId] = parsed;
+        for (const side of [before, after]) {
+          const edge = side.diagrams?.find(({ id }) => id === diagramId)?.edges.find(({ id }) => id === edgeId);
+          if (edge) for (const id of [edge.source, edge.target]) affected.add(key(diagramId, id));
+        }
       }
     }
     if (change.category === 'tests') changedTests.add(change.id);
     if (change.category === 'measures' && change.fields.some(({ name }) => name === 'tests')) {
-      const [diagramId, componentId] = JSON.parse(change.id) as string[];
-      affected.add(key(diagramId, componentId));
+      const parsed = parseReleaseImpactKey(change.id);
+      if (parsed && parsed.length >= 2) affected.add(key(parsed[0], parsed[1]));
     }
     if (change.category === 'requirements') {
       affected.add(key('requirement', change.id));

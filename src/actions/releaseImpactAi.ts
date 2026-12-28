@@ -4,23 +4,26 @@ import { createHash } from 'node:crypto';
 import type { Prisma } from '@/generated/prisma/client';
 import { assertProjectAccess, assertProjectWriteAccess } from '@/lib/access';
 import { getAiConfig, requestAiText } from '@/lib/aiProvider';
+import { decideAiReview, listAiReviews, saveAiReview } from '@/lib/aiReviewEngine';
 import { readAiReviewDecision, readSuggestionList } from '@/lib/aiSuggestions';
 import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { releaseImpactSummaryContext, readReleaseImpactPoint } from '@/lib/releaseImpactAi';
 import { withProjectReleaseLock } from '@/lib/releaseLock';
 import type { ReleaseImpactDecision, ReleaseImpactItem } from '@/utils/releaseImpact';
+import { isRecordId } from '@/utils/validation';
 
 type Target = { projectId: string; versionId: string };
 type SummaryContext = ReturnType<typeof releaseImpactSummaryContext>;
 type Content = Pick<SummaryContext, 'facts' | 'refs'> & { points: NonNullable<ReturnType<typeof readReleaseImpactPoint>>[] };
-const validId = (id: unknown) => typeof id === 'string' && id.length > 0 && id.length <= 200 && !id.includes('\0');
-const validTarget = (target: Target) => target && [target.projectId, target.versionId].every(validId);
-const scope = ({ projectId, versionId }: Target) => ({ versionId, version: { projectId, status: 'frozen' } });
+const validTarget = (target: Target) => target && [target.projectId, target.versionId].every((id) => isRecordId(id));
+const reviewScope = (target: Target) => ({
+  projectId: target.projectId, versionId: target.versionId, kind: 'release-impact' as const, targetKey: target.versionId,
+});
 
 async function readContext(target: Target, db: Prisma.TransactionClient = prisma) {
   const row = await db.releaseImpact.findUnique({
-    where: scope(target),
+    where: { versionId: target.versionId, version: { projectId: target.projectId, status: 'frozen' } },
     select: { status: true, baselineNumber: true, items: true, reviews: true, version: { select: { number: true } } },
   });
   if (row?.status !== 'ready') return null;
@@ -33,18 +36,9 @@ export async function listReleaseImpactAiSummaries(target: Target) {
   if (!validTarget(target)) return null;
   const { user } = await requireSession();
   await assertProjectAccess(target.projectId, user.id);
-  const [context, rows] = await Promise.all([
-    readContext(target),
-    prisma.releaseImpactAiSummary.findMany({
-      where: { release: scope(target) }, take: 10, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { id: true, basis: true, model: true, content: true, createdAt: true, decision: true,
-        decisionNote: true, reviewedBy: true, reviewedAt: true },
-    }),
-  ]);
+  const context = await readContext(target);
   if (!context) return null;
-  return rows.map(({ basis, content, ...row }) => ({
-    ...row, ...(content as unknown as Content), stale: context.basis !== basis,
-  }));
+  return listAiReviews<Content>(reviewScope(target), { checkStale: true, currentBasis: context.basis });
 }
 
 export async function generateReleaseImpactAiSummary(target: Target, language: 'de' | 'en') {
@@ -63,7 +57,7 @@ ${JSON.stringify(context.facts)}
 Return only a JSON array shaped like [{"area":"changes","observation":"...","nextStep":"...","sources":["P1"]}].
 Area is changes or openWork.`;
   let text: string;
-  try { text = await requestAiText(config, prompt, 1800); }
+  try { text = await requestAiText(config, prompt, 1800, { userId: user.id }); }
   catch { return 'failed' as const; }
   const sources = new Set(Object.keys(context.refs));
   const points = readSuggestionList(text, (row) => readReleaseImpactPoint(row, sources), 6);
@@ -73,31 +67,27 @@ Area is changes or openWork.`;
   if (points.length && !validated.length) return 'invalidResponse' as const;
   return withProjectReleaseLock(target.projectId, async (tx) => {
     if ((await readContext(target, tx))?.basis !== context.basis) return 'stale' as const;
-    await tx.releaseImpactAiSummary.create({ data: {
-      versionId: target.versionId, basis: context.basis, model: config.model,
+    await saveAiReview(tx, reviewScope(target), {
+      basis: context.basis, model: config.model,
       content: { points: validated, facts: context.facts, refs: context.refs },
-    } });
+    });
     return 'saved' as const;
   });
 }
 
 export async function decideReleaseImpactAiSummary(target: Target, id: string, value: unknown, note: unknown) {
   const update = readAiReviewDecision(value, note);
-  if (!validTarget(target) || !validId(id) || !update) return 'invalid' as const;
+  if (!validTarget(target) || !isRecordId(id) || !update) return 'invalid' as const;
   const { user } = await requireSession();
   await assertProjectWriteAccess(target.projectId, user.id);
   return withProjectReleaseLock(target.projectId, async (tx) => {
-    const row = await tx.releaseImpactAiSummary.findFirst({
-      where: { id, release: scope(target) }, select: { basis: true, decision: true },
+    const context = await readContext(target, tx);
+    return decideAiReview(tx, reviewScope(target), {
+      id, user, update, currentBasis: context?.basis ?? null,
+      audit: {
+        action: 'release-impact.ai-summary', targetType: 'release', targetId: target.versionId,
+        details: { projectId: target.projectId, summaryId: id, decision: update.decision },
+      },
     });
-    const context = row && !row.decision ? await readContext(target, tx) : null;
-    if (!row || !context || (update.decision === 'accepted' && row.basis !== context.basis)) return 'stale' as const;
-    const reviewedAt = new Date();
-    await tx.releaseImpactAiSummary.update({ where: { id }, data: { ...update, reviewedBy: user.name || user.id, reviewedAt } });
-    await tx.auditLogEntry.create({ data: {
-      action: 'release-impact.ai-summary', actorId: user.id, targetType: 'release', targetId: target.versionId, createdAt: reviewedAt,
-      details: { projectId: target.projectId, summaryId: id, decision: update.decision },
-    } });
-    return 'saved' as const;
   });
 }

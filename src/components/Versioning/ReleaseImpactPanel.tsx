@@ -21,44 +21,52 @@ export function ReleaseImpactPanel({ projectId }: { projectId: string }) {
   const [aiOpen, setAiOpen] = useState(false);
   const [focusedItem, setFocusedItem] = useState<string>();
   const focusedRow = useRef<HTMLLIElement>(null);
+  const loadSeq = useRef(0);
 
   useEffect(() => {
     if (focusedItem) focusedRow.current?.focus();
   }, [focusedItem, showDone]);
 
   async function load(versionId?: string) {
+    const seq = ++loadSeq.current;
     setLoading(true);
     setFeedback(null);
     setEditing(null);
     setAiOpen(false);
     setFocusedItem(undefined);
     try {
-      setState(await getReleaseImpact(projectId, versionId));
+      const result = await getReleaseImpact(projectId, versionId);
+      if (seq !== loadSeq.current) return;
+      setState(result);
     } catch {
-      setFeedback('failed');
+      if (seq === loadSeq.current) setFeedback('failed');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }
 
   async function save(itemId: string) {
     if (!state?.versionId || loading || !note.trim()) return;
+    const seq = ++loadSeq.current;
     setLoading(true);
     setFeedback(null);
     try {
       const result = await completeReleaseImpact(projectId, state.versionId, itemId, note);
+      if (seq !== loadSeq.current) return;
       if (result === 'invalid') {
         setFeedback('failed');
         return;
       }
-      setState(await getReleaseImpact(projectId, state.versionId));
+      const next = await getReleaseImpact(projectId, state.versionId);
+      if (seq !== loadSeq.current) return;
+      setState(next);
       setEditing(null);
       setShowDone(true);
       if (result === 'reviewed') setFeedback('already');
     } catch {
-      setFeedback('failed');
+      if (seq === loadSeq.current) setFeedback('failed');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }
 

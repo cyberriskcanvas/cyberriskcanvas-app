@@ -1,7 +1,7 @@
 import type { Prisma } from '@/generated/prisma/client';
 import type { DiagramEdge, DiagramNode } from '@/types';
 import { readSecurityRequirements, type ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
-import { buildReleaseImpact, type ReleaseImpactItem } from '@/utils/releaseImpact';
+import { buildReleaseImpact, parseReleaseImpactKey, type ReleaseImpactItem } from '@/utils/releaseImpact';
 import { readFrozenCiTestRuns, type CiLatest } from './ciTestStatus';
 import { readReleaseCompliance } from './releaseCompliance';
 import { readFrozenDiagramSnapshots, type ReleaseDiagrams } from './releaseDiagrams';
@@ -34,11 +34,15 @@ export async function recordReleaseImpact(
     }, { diagrams: normalizeDiagrams(snapshots), ciLatest, requirements, sboms: [], operatingProfile });
     const files = items.filter(({ kind }) => kind === 'evidence');
     if (files.length) {
-      const byId = new Map(files.map((item) => [JSON.parse(item.id)[1] as string, item]));
-      const names = await tx.measureEvidence.findMany({
+      const byId = new Map<string, ReleaseImpactItem>();
+      for (const item of files) {
+        const parsed = parseReleaseImpactKey(item.id);
+        if (parsed?.[1]) byId.set(parsed[1], item);
+      }
+      const names = byId.size ? await tx.measureEvidence.findMany({
         where: { projectId: release.projectId, id: { in: [...byId.keys()] }, diagram: { projectId: release.projectId } },
         select: { id: true, name: true },
-      });
+      }) : [];
       for (const { id, name } of names) {
         const item = byId.get(id);
         if (item) item.label = name;

@@ -1,4 +1,7 @@
+import { readBoundedJson } from './http';
 import { advisoryEndpoint } from './networkMode';
+
+const MAX_KEV_BYTES = 16 * 1024 * 1024;
 
 // CISA Known Exploited Vulnerabilities catalogue: CVEs that are known to be exploited in the wild.
 // A CVE in it that affects your product is an "actively exploited vulnerability" in the sense of CRA Art. 14.
@@ -13,9 +16,9 @@ export async function fetchKevCves(now = Date.now()): Promise<Set<string> | null
   if (!endpoint) return null;
   if (cache && now - cache.at < TTL_MS) return cache.ids;
   try {
-    const res = await fetch(endpoint, { signal: AbortSignal.timeout(20_000) });
+    const res = await fetch(endpoint, { signal: AbortSignal.timeout(20_000), redirect: 'error', cache: 'no-store' });
     if (!res.ok) return cache?.ids ?? null;
-    const data = (await res.json()) as { vulnerabilities?: Array<{ cveID?: unknown }> };
+    const data = await readBoundedJson<{ vulnerabilities?: Array<{ cveID?: unknown }> }>(res, MAX_KEV_BYTES);
     const ids = new Set((data.vulnerabilities ?? []).map((v) => v.cveID).filter((id): id is string => typeof id === 'string'));
     if (ids.size === 0) return cache?.ids ?? null;
     cache = { ids, at: now };

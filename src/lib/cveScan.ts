@@ -1,4 +1,5 @@
 import { prisma } from './db';
+import { isOffline } from './networkMode';
 import { matchComponents } from './osv';
 import { isAnalysable } from './sbomParse';
 import { dispatchNewFindingAlerts, type AlertFinding } from './alerting';
@@ -29,7 +30,11 @@ async function performScan(): Promise<ScanResult> {
 
   const { added, failed } = await matchComponents(purls);
   const scannedCount = purls.length - failed;
-  if (!scannedCount) throw new Error('No package versions could be checked against the configured advisory source.');
+  if (!scannedCount) {
+    // Offline deployments without a local advisory file still run KEV/Art. 14 checks and metric snapshots.
+    if (isOffline() && !process.env.CRC_ADVISORY_FILE?.trim()) return { scannedCount: 0, newCount: 0 };
+    throw new Error('No package versions could be checked against the configured advisory source.');
+  }
   if (added.length === 0) return { scannedCount, newCount: 0 };
 
   const [vulns, projects] = await Promise.all([

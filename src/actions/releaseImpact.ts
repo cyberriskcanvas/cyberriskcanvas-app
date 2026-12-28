@@ -1,19 +1,21 @@
 'use server';
 
-import { assertProjectAccess, assertProjectWriteAccess, assignableProjectMember, canWriteProject } from '@/lib/access';
+import { assertProjectAccess, assertProjectWriteAccess, canWriteProject, findProjectAssignee } from '@/lib/access';
+import { audit } from '@/lib/audit';
 import { requireSession } from '@/lib/auth';
 import { prisma } from '@/lib/db';
 import { withProjectReleaseLock } from '@/lib/releaseLock';
 import type { ReleaseImpactDecision, ReleaseImpactItem } from '@/utils/releaseImpact';
+import { isRecordId } from '@/utils/validation';
 
 type StoredDecision = ReleaseImpactDecision & { reviewerId: string };
 
-function identifier(value: unknown, limit = 200) {
-  return typeof value === 'string' && value.length > 0 && value.length <= limit && !value.includes('\0');
+function itemIdentifier(value: unknown) {
+  return typeof value === 'string' && value.length > 0 && value.length <= 2000 && !value.includes('\0');
 }
 
 export async function getReleaseImpact(projectId: string, versionId?: string) {
-  if (!identifier(projectId) || (versionId !== undefined && !identifier(versionId))) throw new Error('Invalid release');
+  if (!isRecordId(projectId) || (versionId !== undefined && !isRecordId(versionId))) throw new Error('Invalid release');
   const { user } = await requireSession();
   await assertProjectAccess(projectId, user.id);
   const [versions, writable] = await Promise.all([
@@ -36,14 +38,13 @@ export async function getReleaseImpact(projectId: string, versionId?: string) {
 }
 
 export async function completeReleaseImpact(projectId: string, versionId: string, itemId: string, note: string) {
-  if (!identifier(projectId) || !identifier(versionId) || !identifier(itemId, 2000) ||
+  if (!isRecordId(projectId) || !isRecordId(versionId) || !itemIdentifier(itemId) ||
       typeof note !== 'string' || !note.trim() || note.length > 2000 || note.includes('\0')) return 'invalid' as const;
   const { user } = await requireSession();
   await assertProjectWriteAccess(projectId, user.id);
-  return withProjectReleaseLock(projectId, async (tx) => {
-    const actor = await tx.user.findFirst({
-      where: { id: user.id, ...assignableProjectMember(projectId) }, select: { name: true, email: true },
-    });
+  let recorded = false;
+  const outcome = await withProjectReleaseLock(projectId, async (tx) => {
+    const actor = await findProjectAssignee(projectId, user.id, tx);
     if (!actor) return 'invalid' as const;
     const release = await tx.releaseImpact.findUnique({
       where: { versionId, version: { projectId, status: 'frozen' } },
@@ -56,6 +57,18 @@ export async function completeReleaseImpact(projectId: string, versionId: string
     const review = { itemId, note: note.trim(), reviewerId: user.id, reviewer: actor.name || actor.email,
       reviewedAt: new Date().toISOString() };
     await tx.releaseImpact.update({ where: { versionId }, data: { reviews: [...reviews, review] } });
+    recorded = true;
     return 'saved' as const;
   });
+  if (recorded) {
+    audit({
+      action: 'release_impact.complete',
+      actorId: user.id,
+      actorEmail: user.email,
+      targetType: 'version',
+      targetId: versionId,
+      details: { projectId, itemId },
+    });
+  }
+  return outcome;
 }

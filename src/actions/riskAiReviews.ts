@@ -1,32 +1,38 @@
 'use server';
 
 import { createHash } from 'node:crypto';
-import type { NodeData } from '@/types';
+import type { DiagramNode, NodeData } from '@/types';
 import type { Prisma } from '@/generated/prisma/client';
+import { assertDiagramAccess, assertDiagramWriteAccess } from '@/lib/access';
 import { editActiveComponent, type ComponentEditTarget } from '@/lib/activeComponentEdit';
 import { getAiConfig, requestAiText } from '@/lib/aiProvider';
+import { decideAiReview, listAiReviews, saveAiReview, type AiReviewMetadata } from '@/lib/aiReviewEngine';
 import { readAiReviewDecision, readSuggestionList } from '@/lib/aiSuggestions';
+import { requireSession } from '@/lib/auth';
+import { prisma } from '@/lib/db';
+import { isVersionActive, readWorkingDiagram } from '@/lib/releaseDiagrams';
 import { readRequirementEvidenceRecords } from '@/lib/requirementEvidence';
 import { readRiskDecisionEvidence } from '@/utils/riskDecisionEvidence';
 import { readRiskReviewPoint, riskReviewContext, riskReviewSources } from '@/lib/riskAiReview';
+import { isRecordId } from '@/utils/validation';
 
 type Target = ComponentEditTarget & { riskId: string };
 type Content = {
   facts: ReturnType<typeof riskReviewContext>['facts'];
   points: NonNullable<ReturnType<typeof readRiskReviewPoint>>[];
 };
-const reviewSelect = {
-  id: true, basis: true, model: true, content: true, createdAt: true, decision: true,
-  decisionNote: true, reviewedBy: true, reviewedAt: true,
-} as const;
-type ReviewRow = Omit<Prisma.RiskAiReviewGetPayload<{ select: typeof reviewSelect }>, 'basis' | 'content'> &
-  Content & { stale: boolean };
-type ListResult = { status: 'ready'; reviews: ReviewRow[] } | { status: 'missing' };
+type ReviewRow = AiReviewMetadata & Content;
+type ListResult = { status: 'ready'; reviews: ReviewRow[] } | { status: 'missing' | 'invalid' };
 
-const validId = (id: unknown) => typeof id === 'string' && id.length > 0 && id.length <= 200 && !id.includes('\0');
-const validTarget = (target: Target) => target && [target.diagramId, target.versionId, target.componentId, target.riskId].every(validId);
-const scope = ({ diagramId, versionId, componentId, riskId }: Target) => ({ diagramId, versionId, componentId, riskId });
-const options = { lockProject: true };
+const validTarget = (target: Target) =>
+  target && [target.diagramId, target.versionId, target.componentId, target.riskId].every((id) => isRecordId(id));
+const reviewScope = (projectId: string, target: Target) => ({
+  projectId,
+  versionId: target.versionId,
+  diagramId: target.diagramId,
+  kind: 'risk' as const,
+  targetKey: JSON.stringify([target.componentId, target.riskId]),
+});
 
 async function readContext(tx: Prisma.TransactionClient, projectId: string, data: NodeData, riskId: string) {
   const risk = data.risks?.find(({ id }) => id === riskId);
@@ -38,31 +44,42 @@ async function readContext(tx: Prisma.TransactionClient, projectId: string, data
   return { ...context, basis: createHash('sha256').update(JSON.stringify(context)).digest('hex') };
 }
 
-export async function listRiskAiReviews(target: Target) {
-  if (!validTarget(target)) return { status: 'invalid' } as const;
-  return editActiveComponent<ListResult>(target, async (data, _user, _catalogue, { tx, projectId }) => {
-    const context = await readContext(tx, projectId, data, target.riskId);
-    if (!context) return { result: { status: 'missing' } as const };
-    const rows = await tx.riskAiReview.findMany({
-      where: scope(target), take: 10, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: reviewSelect,
-    });
-    return { result: { status: 'ready' as const, reviews: rows.map(({ basis, content, ...row }) => ({
-      ...row, ...(content as unknown as Content), stale: context.basis !== basis,
-    })) } };
-  }, options);
+async function readUnlockedContext(projectId: string, target: Target) {
+  const [active, diagram] = await Promise.all([
+    isVersionActive(projectId, target.versionId),
+    readWorkingDiagram(target.diagramId),
+  ]);
+  if (!active || !diagram || !Array.isArray(diagram.nodes)) return null;
+  const component = (diagram.nodes as DiagramNode[]).find((node) => node?.id === target.componentId);
+  if (!component) return null;
+  return readContext(prisma, projectId, component.data, target.riskId);
+}
+
+export async function listRiskAiReviews(target: Target): Promise<ListResult> {
+  if (!validTarget(target)) return { status: 'invalid' };
+  const { user } = await requireSession();
+  const projectId = await assertDiagramAccess(target.diagramId, user.id);
+  const version = await prisma.projectVersion.findFirst({
+    where: { id: target.versionId, projectId, status: { in: ['active', 'frozen'] } },
+    select: { status: true },
+  });
+  if (!version) return { status: 'missing' };
+  const context = version.status === 'active' ? await readUnlockedContext(projectId, target) : null;
+  if (version.status === 'active' && !context) return { status: 'missing' };
+  const reviews = await listAiReviews<Content>(reviewScope(projectId, target), {
+    checkStale: version.status === 'active', currentBasis: context?.basis,
+  });
+  return { status: 'ready', reviews };
 }
 
 export async function generateRiskAiReview(target: Target, language: 'de' | 'en') {
   if (!validTarget(target) || (language !== 'de' && language !== 'en')) return 'invalid' as const;
-  const loaded = await editActiveComponent(target, async (data, _user, _catalogue, { tx, projectId }) => {
-    const context = await readContext(tx, projectId, data, target.riskId);
-    return { result: context ? { status: 'ready' as const, context } : { status: 'missing' as const } };
-  }, options);
-  if (loaded.status !== 'ready') return 'stale' as const;
+  const { user } = await requireSession();
+  const projectId = await assertDiagramWriteAccess(target.diagramId, user.id);
   const config = getAiConfig();
   if (!config) return 'unavailable' as const;
-  const { context } = loaded;
+  const context = await readUnlockedContext(projectId, target);
+  if (!context) return 'stale' as const;
   const facts = JSON.stringify(context.facts);
   if (facts.length > 24_000) return 'tooLarge' as const;
 
@@ -76,37 +93,36 @@ ${facts}
 Return only a JSON array with up to six objects shaped like {"area":"rationale","observation":"...","nextStep":"...","sources":["G","R"]}.
 Area must be rationale, treatment or evidence. Cite only references present in the supplied facts.`;
   let text: string;
-  try { text = await requestAiText(config, prompt, 1800); }
+  try { text = await requestAiText(config, prompt, 1800, { userId: user.id }); }
   catch { return 'failed' as const; }
   const sources = riskReviewSources(context);
   const points = readSuggestionList(text, (row) => readRiskReviewPoint(row, sources), 6);
   if (!points) return 'invalidResponse' as const;
 
-  const saved = await editActiveComponent(target, async (data, _user, _catalogue, { tx, projectId }) => {
-    const current = await readContext(tx, projectId, data, target.riskId);
+  const saved = await editActiveComponent(target, async (data, _user, _catalogue, { tx, projectId: lockedProjectId }) => {
+    const current = await readContext(tx, lockedProjectId, data, target.riskId);
     if (context.basis !== current?.basis) return { result: 'stale' as const };
-    await tx.riskAiReview.create({ data: {
-      ...scope(target), basis: context.basis, model: config.model, content: { points, facts: context.facts },
-    } });
+    await saveAiReview(tx, reviewScope(lockedProjectId, target), {
+      basis: context.basis, model: config.model, content: { points, facts: context.facts },
+    });
     return { result: 'saved' as const };
-  }, options);
+  });
   return typeof saved === 'string' ? saved : 'stale' as const;
 }
 
 export async function decideRiskAiReview(target: Target, id: string, value: unknown, note: unknown) {
   const update = readAiReviewDecision(value, note);
-  if (!validTarget(target) || !validId(id) || !update) return 'invalid' as const;
+  if (!validTarget(target) || !isRecordId(id) || !update) return 'invalid' as const;
   const saved = await editActiveComponent(target, async (data, user, _catalogue, { tx, projectId }) => {
-    const row = await tx.riskAiReview.findFirst({ where: { ...scope(target), id }, select: { basis: true, decision: true } });
-    const context = row && !row.decision ? await readContext(tx, projectId, data, target.riskId) : null;
-    if (!row || !context || (update.decision === 'accepted' && row.basis !== context.basis)) return { result: 'stale' as const };
-    const reviewedAt = new Date();
-    await tx.riskAiReview.update({ where: { id }, data: { ...update, reviewedBy: user.name || user.id, reviewedAt } });
-    await tx.auditLogEntry.create({ data: {
-      action: 'risk.ai-review', actorId: user.id, targetType: 'risk', targetId: target.riskId, createdAt: reviewedAt,
-      details: { projectId, ...scope(target), reviewId: id, decision: update.decision },
-    } });
-    return { result: 'saved' as const };
-  }, options);
+    const context = await readContext(tx, projectId, data, target.riskId);
+    const outcome = await decideAiReview(tx, reviewScope(projectId, target), {
+      id, user, update, currentBasis: context?.basis ?? null,
+      audit: {
+        action: 'risk.ai-review', targetType: 'risk', targetId: target.riskId,
+        details: { projectId, ...target, reviewId: id, decision: update.decision },
+      },
+    });
+    return { result: outcome };
+  });
   return typeof saved === 'string' ? saved : 'stale' as const;
 }

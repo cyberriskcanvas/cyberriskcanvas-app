@@ -1,8 +1,10 @@
 import { open } from 'node:fs/promises';
+import path from 'node:path';
 import { Ajv } from 'ajv';
 import type { OsvVuln } from './cvss';
 
 const MAX_BYTES = 32 * 1024 * 1024;
+let cachedCatalogue: { filePath: string; fingerprint: string; map: Map<string, OsvVuln[]> } | null = null;
 type Catalogue = { version: 1; packages: Record<string, OsvVuln[]> };
 const text = { type: 'string' };
 const strings = { type: 'array', items: text };
@@ -65,17 +67,47 @@ export function parseLocalAdvisories(raw: unknown): Map<string, OsvVuln[]> | nul
 }
 
 export async function readLocalAdvisories(): Promise<Map<string, OsvVuln[]> | null> {
-  const path = process.env.CRC_ADVISORY_FILE?.trim();
-  if (!path) return null;
+  const filePath = process.env.CRC_ADVISORY_FILE?.trim();
+  if (!filePath) return null;
+  if (!path.isAbsolute(filePath)) {
+    console.warn('[advisories] CRC_ADVISORY_FILE must be an absolute path');
+    return null;
+  }
   try {
-    const file = await open(path, 'r');
+    const file = await open(filePath, 'r');
     try {
       const info = await file.stat();
-      if (!info.isFile() || info.size > MAX_BYTES) return null;
-      const buffer = await file.readFile();
-      return buffer.byteLength <= MAX_BYTES ? parseLocalAdvisories(JSON.parse(buffer.toString('utf8'))) : null;
+      if (!info.isFile() || info.size > MAX_BYTES) {
+        console.warn('[advisories] CRC_ADVISORY_FILE is not a regular file or exceeds 32 MiB');
+        return null;
+      }
+      const fingerprint = `${info.ino}:${info.size}:${info.mtimeMs}`;
+      if (cachedCatalogue && cachedCatalogue.filePath === filePath && cachedCatalogue.fingerprint === fingerprint) {
+        return cachedCatalogue.map;
+      }
+      const chunks: Buffer[] = [];
+      let total = 0;
+      const buf = Buffer.alloc(64 * 1024);
+      while (true) {
+        const { bytesRead } = await file.read(buf, 0, buf.length, null);
+        if (bytesRead === 0) break;
+        total += bytesRead;
+        if (total > MAX_BYTES) {
+          console.warn('[advisories] CRC_ADVISORY_FILE grew beyond 32 MiB while reading');
+          return null;
+        }
+        chunks.push(Buffer.from(buf.subarray(0, bytesRead)));
+      }
+      const parsed = parseLocalAdvisories(JSON.parse(Buffer.concat(chunks, total).toString('utf8')));
+      if (!parsed) {
+        console.warn('[advisories] CRC_ADVISORY_FILE failed schema validation');
+        return null;
+      }
+      cachedCatalogue = { filePath, fingerprint, map: parsed };
+      return parsed;
     } finally { await file.close(); }
-  } catch {
+  } catch (err) {
+    console.warn('[advisories] failed to read CRC_ADVISORY_FILE:', err instanceof Error ? err.message : err);
     return null;
   }
 }

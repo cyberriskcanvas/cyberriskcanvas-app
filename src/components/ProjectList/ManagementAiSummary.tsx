@@ -3,8 +3,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { decideManagementSummary, generateManagementSummary, listManagementSummaries } from '@/actions/managementAi';
 import type { PortfolioRow } from '@/actions/portfolio';
-import { AiModelInfo, useAiAvailability } from '@/components/AI/AiModelInfo';
-import { AiReviewDecisionForm } from '@/components/AI/AiReviewDecisionForm';
+import { AiReviewPanel } from '@/components/AI/AiReviewPanel';
 import { useManagementAiT } from '@/i18n/managementAi';
 import { useRequirementAiReviewT } from '@/i18n/requirementAiReview';
 import { managementSources } from '@/lib/managementAi';
@@ -39,7 +38,6 @@ export function ManagementAiSummary({ rows }: { rows: PortfolioRow[] }) {
 function ProductSummary({ projectId }: { projectId: string }) {
   const t = useManagementAiT();
   const { t: reviewT, lang } = useRequirementAiReviewT();
-  const config = useAiAvailability();
   const [data, setData] = useState<List>();
   const [selectedId, setSelectedId] = useState('');
   const [pending, setPending] = useState<'generating' | 'deciding'>();
@@ -52,10 +50,6 @@ function ProductSummary({ projectId }: { projectId: string }) {
     }).catch(() => { if (active) { setData(null); setFeedback('failed'); } });
     return () => { active = false; };
   }, [projectId]);
-
-  const selected = data?.summaries.find(({ id }) => id === selectedId) ?? data?.summaries[0];
-  const decisionLabel = (decision: string | null) =>
-    decision === 'accepted' ? reviewT.accepted : decision === 'dismissed' ? reviewT.dismissed : reviewT.pending;
 
   async function run(work: () => Promise<Feedback | 'saved'>, kind: NonNullable<typeof pending>) {
     setPending(kind);
@@ -71,36 +65,27 @@ function ProductSummary({ projectId }: { projectId: string }) {
     finally { setPending(undefined); }
   }
 
-  return <div className="space-y-3">
-    {data?.writable && <div className="space-y-2">
-      <AiModelInfo config={config} context={t.context} light />
-      {!data.ready && <p className="text-xs text-[#6b6460]">{t.noVersion}</p>}
-      <button type="button" className={button} disabled={!config || !data.ready || !!pending}
-        onClick={() => void run(() => generateManagementSummary(projectId, lang), 'generating')}>
-        {pending === 'generating' ? reviewT.generating : t.start}
-      </button>
-    </div>}
-    {feedback && <p role="alert" className="text-xs text-amber-900">{feedback === 'stale' ? t.stale : reviewT[feedback]}</p>}
-    {data === undefined && <p role="status" className="text-xs">{reviewT.loading}</p>}
-    {data && !selected && <p className="text-xs text-[#6b6460]">{reviewT.noReviews}</p>}
-    {selected && <>
-      <label className="block text-xs font-medium">{reviewT.history}
-        <select aria-label={reviewT.history} className={select} value={selected.id} disabled={!!pending} onChange={(event) => setSelectedId(event.target.value)}>
-          {data?.summaries.map((row) => <option key={row.id} value={row.id}>
-            {new Date(row.createdAt).toLocaleString(lang)} · {row.model} · {decisionLabel(row.decision)}
-          </option>)}
-        </select>
-      </label>
-      {selected.stale && feedback !== 'stale' && <p role="status" className="text-xs text-amber-900">{t.stale}</p>}
-      <SummaryContent key={`content-${selected.id}`} summary={selected} />
-      {selected.decision ? <div className="break-words rounded border border-[#e5e1d8] bg-white p-2 text-xs">
-        <p className="font-medium">{decisionLabel(selected.decision)}</p>
-        {selected.reviewedAt && <p className="text-[#6b6460]">{selected.reviewedBy} · {new Date(selected.reviewedAt).toLocaleString(lang)}</p>}
-        <p className="whitespace-pre-wrap">{selected.decisionNote}</p>
-      </div> : data?.writable && <AiReviewDecisionForm key={selected.id} stale={selected.stale} busy={!!pending}
-        onDecide={(decision, note) => void run(() => decideManagementSummary(projectId, selected.id, decision, note), 'deciding')} />}
-    </>}
-  </div>;
+  return (
+    <AiReviewPanel
+      reviews={data === undefined ? undefined : data?.summaries ?? null}
+      selectedId={selectedId}
+      onSelectId={setSelectedId}
+      showControls={Boolean(data?.writable)}
+      canGenerate={Boolean(data?.ready)}
+      canDecide={Boolean(data?.writable)}
+      contextLabel={t.context}
+      startLabel={t.start}
+      staleLabel={t.stale}
+      emptyReadyNote={data && !data.ready ? t.noVersion : undefined}
+      feedbackText={feedback ? (feedback === 'stale' ? t.stale : reviewT[feedback]) : undefined}
+      pending={pending}
+      compact
+      className="space-y-3"
+      onGenerate={() => void run(() => generateManagementSummary(projectId, lang), 'generating')}
+      onDecide={(id, decision, note) => void run(() => decideManagementSummary(projectId, id, decision, note), 'deciding')}
+      renderReview={(selected) => <SummaryContent key={`content-${selected.id}`} summary={selected} />}
+    />
+  );
 }
 
 function SummaryContent({ summary }: { summary: Summary }) {

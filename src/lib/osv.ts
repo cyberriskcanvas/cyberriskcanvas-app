@@ -1,4 +1,5 @@
 import { prisma } from './db';
+import { readBoundedJson } from './http';
 import { readLocalAdvisories } from './localAdvisories';
 import { advisoryEndpoint, isOffline } from './networkMode';
 import { assessSeverity, cvssV3Vector, deduplicateVulns, type OsvVuln } from './cvss';
@@ -10,8 +11,28 @@ export { isAnalysable } from './sbomParse';
 const OSV = 'https://api.osv.dev/v1';
 const BATCH = 50;
 const DETAIL_CONCURRENCY = 20;
+const MAX_BATCH_BYTES = 10 * 1024 * 1024;
+const MAX_VULN_BYTES = 4 * 1024 * 1024;
+const VALID_OSV_ID = /^[A-Za-z0-9._-]+$/;
 
 interface Stub { id: string; modified?: string }
+
+function parseStubList(raw: unknown): Stub[] | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const vulns = (raw as { vulns?: unknown }).vulns;
+  if (vulns === undefined) return [];
+  if (!Array.isArray(vulns)) return undefined;
+  const out: Stub[] = [];
+  for (const item of vulns) {
+    if (!item || typeof item !== 'object') return undefined;
+    const { id, modified } = item as { id?: unknown; modified?: unknown };
+    if (typeof id !== 'string' || id.length === 0 || id.length > 200 || id === '.' || id === '..' || !VALID_OSV_ID.test(id)) {
+      return undefined;
+    }
+    out.push({ id, ...(typeof modified === 'string' ? { modified } : {}) });
+  }
+  return out;
+}
 
 /** Row of the `vulnerabilities` table for an OSV record. The id is the CVE, else the GHSA id, else the OSV id. */
 export function vulnerabilityRow(v: OsvVuln) {
@@ -45,12 +66,13 @@ async function queryStubs(base: string, purls: string[]): Promise<Array<Stub[] |
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ queries: chunk.map((purl) => ({ package: { purl } })) }),
         signal: AbortSignal.timeout(20_000),
+        redirect: 'error',
+        cache: 'no-store',
       });
       if (!res.ok) throw new Error(String(res.status));
-      const data = (await res.json()) as { results?: Array<{ vulns?: Stub[] } | null> };
+      const data = await readBoundedJson<{ results?: unknown[] }>(res, MAX_BATCH_BYTES);
       if (!Array.isArray(data.results) || data.results.length !== chunk.length) throw new Error('Invalid OSV batch');
-      for (const result of data.results) out.push(result && typeof result === 'object'
-        && (result.vulns === undefined || Array.isArray(result.vulns)) ? result.vulns ?? [] : undefined);
+      for (const result of data.results) out.push(parseStubList(result));
     } catch {
       chunk.forEach(() => out.push(undefined));
     }
@@ -64,8 +86,12 @@ async function fetchRecords(base: string, ids: string[]): Promise<Map<string, Os
   for (let i = 0; i < ids.length; i += DETAIL_CONCURRENCY) {
     await Promise.all(ids.slice(i, i + DETAIL_CONCURRENCY).map(async (id) => {
       try {
-        const r = await fetch(`${base}/vulns/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(10_000) });
-        if (r.ok) records.set(id, (await r.json()) as OsvVuln);
+        const r = await fetch(`${base}/vulns/${encodeURIComponent(id)}`, {
+          signal: AbortSignal.timeout(10_000),
+          redirect: 'error',
+          cache: 'no-store',
+        });
+        if (r.ok) records.set(id, await readBoundedJson<OsvVuln>(r, MAX_VULN_BYTES));
       } catch { /* the component counts as failed and is retried by the next scan */ }
     }));
   }

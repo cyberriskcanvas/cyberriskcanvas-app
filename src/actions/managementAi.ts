@@ -3,16 +3,17 @@
 import { createHash } from 'node:crypto';
 import { assertProjectAccess, assertProjectWriteAccess, canWriteProject } from '@/lib/access';
 import { getAiConfig, requestAiText } from '@/lib/aiProvider';
+import { decideAiReview, listAiReviews, saveAiReview } from '@/lib/aiReviewEngine';
 import { readAiReviewDecision, readSuggestionList } from '@/lib/aiSuggestions';
 import { requireSession } from '@/lib/auth';
-import { prisma } from '@/lib/db';
 import { managementFacts, readManagementPoint } from '@/lib/managementAi';
 import { withProjectReleaseLock } from '@/lib/releaseLock';
 import type { Prisma } from '@/generated/prisma/client';
+import { isRecordId } from '@/utils/validation';
 import { getPortfolioProduct } from './portfolio';
 
 type Content = { facts: ReturnType<typeof managementFacts>; points: NonNullable<ReturnType<typeof readManagementPoint>>[] };
-const validId = (id: unknown) => typeof id === 'string' && id.length > 0 && id.length <= 200 && !id.includes('\0');
+const reviewScope = (projectId: string) => ({ projectId, kind: 'management' as const, targetKey: projectId });
 
 async function readContext(projectId: string) {
   const row = await getPortfolioProduct(projectId);
@@ -29,26 +30,17 @@ async function stillActive(tx: Prisma.TransactionClient, projectId: string, vers
 }
 
 export async function listManagementSummaries(projectId: string) {
-  if (!validId(projectId)) return null;
+  if (!isRecordId(projectId)) return null;
   const { user } = await requireSession();
   await assertProjectAccess(projectId, user.id);
-  const [context, writable, summaries] = await Promise.all([
-    readContext(projectId),
-    canWriteProject(projectId, user.id),
-    prisma.managementAiSummary.findMany({
-      where: { projectId }, take: 10, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { id: true, basis: true, model: true, content: true, createdAt: true, decision: true,
-        decisionNote: true, reviewedBy: true, reviewedAt: true },
-    }),
-  ]);
+  const [context, writable] = await Promise.all([readContext(projectId), canWriteProject(projectId, user.id)]);
   if (!context) return null;
-  return { writable, ready: context.facts.version !== null, summaries: summaries.map(({ basis, content, ...row }) => ({
-    ...row, ...(content as unknown as Content), stale: context.basis !== basis,
-  })) };
+  const summaries = await listAiReviews<Content>(reviewScope(projectId), { checkStale: true, currentBasis: context.basis });
+  return { writable, ready: context.facts.version !== null, summaries };
 }
 
 export async function generateManagementSummary(projectId: string, language: 'de' | 'en') {
-  if (!validId(projectId) || (language !== 'de' && language !== 'en')) return 'invalid' as const;
+  if (!isRecordId(projectId) || (language !== 'de' && language !== 'en')) return 'invalid' as const;
   const { user } = await requireSession();
   await assertProjectWriteAccess(projectId, user.id);
   const config = getAiConfig();
@@ -65,43 +57,39 @@ ${JSON.stringify(context.facts)}
 Return only a JSON array with objects shaped like {"area":"status","observation":"...","nextStep":"...","sources":["R"]}.
 Area must be status or priorities.`;
   let text: string;
-  try { text = await requestAiText(config, prompt, 1800); }
+  try { text = await requestAiText(config, prompt, 1800, { userId: user.id }); }
   catch { return 'failed' as const; }
   const points = readSuggestionList(text, readManagementPoint, 6);
   if (!points?.length) return 'invalidResponse' as const;
-  await assertProjectWriteAccess(projectId, user.id);
-  if ((await readContext(projectId))?.basis !== context.basis) return 'stale' as const;
   const version = context.facts.version;
   return withProjectReleaseLock(projectId, async (tx) => {
-    if (!await stillActive(tx, projectId, version)) return 'stale' as const;
-    await tx.managementAiSummary.create({ data: {
-      projectId, basis: context.basis, model: config.model, content: { points, facts: context.facts },
-    } });
+    if (!await canWriteProject(projectId, user.id, tx) || !await stillActive(tx, projectId, version)) return 'stale' as const;
+    if ((await readContext(projectId))?.basis !== context.basis) return 'stale' as const;
+    await saveAiReview(tx, reviewScope(projectId), {
+      basis: context.basis, model: config.model, content: { points, facts: context.facts },
+    });
     return 'saved' as const;
   });
 }
 
 export async function decideManagementSummary(projectId: string, id: string, value: unknown, note: unknown) {
   const update = readAiReviewDecision(value, note);
-  if (!validId(projectId) || !validId(id) || !update) return 'invalid' as const;
+  if (!isRecordId(projectId) || !isRecordId(id) || !update) return 'invalid' as const;
   const { user } = await requireSession();
   await assertProjectWriteAccess(projectId, user.id);
-  const context = update.decision === 'accepted' ? await readContext(projectId) : null;
   return withProjectReleaseLock(projectId, async (tx) => {
-    const row = await tx.managementAiSummary.findFirst({
-      where: { id, projectId }, select: { basis: true, decision: true },
-    });
-    if (!row || row.decision) return 'stale' as const;
+    if (!await canWriteProject(projectId, user.id, tx)) return 'stale' as const;
+    const context = update.decision === 'accepted' ? await readContext(projectId) : null;
     if (update.decision === 'accepted') {
       const version = context?.facts.version;
-      if (typeof version !== 'number' || context?.basis !== row.basis || !await stillActive(tx, projectId, version)) return 'stale' as const;
+      if (typeof version !== 'number' || !await stillActive(tx, projectId, version)) return 'stale' as const;
     }
-    const reviewedAt = new Date();
-    await tx.managementAiSummary.update({ where: { id }, data: { ...update, reviewedBy: user.name || user.id, reviewedAt } });
-    await tx.auditLogEntry.create({ data: {
-      action: 'management.ai-summary', actorId: user.id, targetType: 'project', targetId: projectId, createdAt: reviewedAt,
-      details: { projectId, summaryId: id, decision: update.decision },
-    } });
-    return 'saved' as const;
+    return decideAiReview(tx, reviewScope(projectId), {
+      id, user, update, currentBasis: context?.basis ?? null, requireFreshContext: update.decision === 'accepted',
+      audit: {
+        action: 'management.ai-summary', targetType: 'project', targetId: projectId,
+        details: { projectId, summaryId: id, decision: update.decision },
+      },
+    });
   });
 }

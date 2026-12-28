@@ -9,16 +9,26 @@ export const asRecord = (value: unknown) =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 
 export const promptText = (value: unknown, length = 200) =>
-  typeof value === 'string' ? value.trim().slice(0, length) : '';
+  typeof value === 'string' ? value.replace(/\0/g, '').trim().slice(0, length) : '';
 
 export function readSuggestionList<T>(text: string, validate: (item: unknown) => T | null, limit: number): T[] | null {
-  const content = text.trim().replace(/^\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}$/, '');
-  try {
-    const parsed: unknown = JSON.parse(content);
+  const trimmed = text.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1]?.trim();
+  const candidate = fenced ?? trimmed;
+  const parse = (raw: string) => {
+    const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return null;
     const items = parsed.slice(0, limit).map(validate).filter((value): value is T => value !== null);
     return parsed.length > 0 && items.length === 0 ? null : items;
+  };
+  try {
+    return parse(candidate);
   } catch {
+    const start = candidate.indexOf('[');
+    const end = candidate.lastIndexOf(']');
+    if (start >= 0 && end > start) {
+      try { return parse(candidate.slice(start, end + 1)); } catch { return null; }
+    }
     return null;
   }
 }
@@ -72,8 +82,8 @@ export function readCitedReviewPoint<Area extends string>(
 
 export const aiReviewDecisionLimit = 1000;
 
-export function readAiReviewDecision(value: unknown, note: unknown) {
-  const decision = value === 'accepted' || value === 'dismissed' ? value : null;
-  if (!decision || typeof note !== 'string' || note.length > aiReviewDecisionLimit || !note.trim()) return null;
+export function readAiReviewDecision(value: unknown, note: unknown): { decision: 'accepted' | 'dismissed'; decisionNote: string } | null {
+  const decision = value === 'accepted' ? 'accepted' : value === 'dismissed' ? 'dismissed' : null;
+  if (!decision || typeof note !== 'string' || note.includes('\0') || note.length > aiReviewDecisionLimit || !note.trim()) return null;
   return { decision, decisionNote: note.trim() };
 }

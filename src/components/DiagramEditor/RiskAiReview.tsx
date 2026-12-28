@@ -2,8 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { decideRiskAiReview, generateRiskAiReview, listRiskAiReviews } from '@/actions/riskAiReviews';
-import { AiModelInfo, useAiAvailability } from '@/components/AI/AiModelInfo';
-import { AiReviewDecisionForm } from '@/components/AI/AiReviewDecisionForm';
+import { AiReviewPanel } from '@/components/AI/AiReviewPanel';
 import { useMeasurePlanningT } from '@/i18n/measurePlanning';
 import { useRequirementAiReviewT } from '@/i18n/requirementAiReview';
 import { useRiskAiReviewT } from '@/i18n/riskAiReview';
@@ -13,7 +12,6 @@ type Data = Extract<Awaited<ReturnType<typeof listRiskAiReviews>>, { status: 're
 type Review = Data['reviews'][number];
 type Feedback = Exclude<Awaited<ReturnType<typeof generateRiskAiReview>>, 'saved'>;
 type Target = Parameters<typeof listRiskAiReviews>[0];
-const button = 'rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm font-medium hover:bg-[#f4f1ec] disabled:opacity-50';
 
 function ReviewContent({ review }: { review: Review }) {
   const t = useRiskAiReviewT();
@@ -67,11 +65,10 @@ function ReviewContent({ review }: { review: Review }) {
 export function RiskAiReview({ target }: { target: Target }) {
   const t = useRiskAiReviewT();
   const { t: reviewT, lang } = useRequirementAiReviewT();
-  const config = useAiAvailability();
   const [data, setData] = useState<Data | null>();
   const [feedback, setFeedback] = useState<Feedback>();
   const [selectedId, setSelectedId] = useState('');
-  const [busy, setBusy] = useState<'generating' | 'deciding'>();
+  const [pending, setPending] = useState<'generating' | 'deciding'>();
   const { diagramId, versionId, componentId, riskId } = target;
 
   useEffect(() => {
@@ -84,11 +81,9 @@ export function RiskAiReview({ target }: { target: Target }) {
     return () => { active = false; };
   }, [diagramId, versionId, componentId, riskId]);
 
-  const review = data?.reviews.find((entry) => entry.id === selectedId) ?? data?.reviews[0];
-
-  async function run(work: () => Promise<Feedback | 'saved'>, kind: NonNullable<typeof busy>) {
+  async function run(work: () => Promise<Feedback | 'saved'>, kind: NonNullable<typeof pending>) {
     setFeedback(undefined);
-    setBusy(kind);
+    setPending(kind);
     try {
       const result = await work();
       if (result !== 'saved') setFeedback(result);
@@ -98,38 +93,31 @@ export function RiskAiReview({ target }: { target: Target }) {
         if (result === 'saved' && kind === 'generating') setSelectedId('');
       }
     } catch { setFeedback('failed'); }
-    finally { setBusy(undefined); }
+    finally { setPending(undefined); }
   }
 
-  return <section className="space-y-2 pt-2">
-    <AiModelInfo config={config} context={t.context} light />
-    {config && <p className="text-xs text-[#6b6460]">{t.limits}</p>}
-    <button type="button" className={button} disabled={!config || !data || !!busy}
-      onClick={() => void run(() => generateRiskAiReview(target, lang), 'generating')}>
-      {busy === 'generating' ? reviewT.generating : t.start}
-    </button>
-    {feedback && <p role="alert" className="text-sm text-amber-900">
-      {feedback === 'stale' || feedback === 'tooLarge' ? t[feedback] : reviewT[feedback]}
-    </p>}
-    {data === undefined && <p role="status" className="text-sm">{reviewT.loading}</p>}
-    {data && !review && <p className="text-sm text-[#6b6460]">{reviewT.noReviews}</p>}
-    {review && <div className="space-y-2">
-      <label className="block text-xs font-medium">{reviewT.history}
-        <select aria-label={reviewT.history} value={review.id} disabled={!!busy} onChange={(event) => setSelectedId(event.target.value)}
-          className="mt-1 block w-full rounded-md border border-[#ded9cf] bg-white p-2 text-sm">
-          {data?.reviews.map((entry) => <option key={entry.id} value={entry.id}>
-            {new Date(entry.createdAt).toLocaleString(lang)} · {entry.model} · {entry.decision === 'accepted' ? reviewT.accepted : entry.decision === 'dismissed' ? reviewT.dismissed : reviewT.pending}
-          </option>)}
-        </select>
-      </label>
-      {review.stale && feedback !== 'stale' && <p className="text-sm text-amber-900">{t.stale}</p>}
-      <ReviewContent review={review} />
-      {review.decision ? <div className="break-words rounded border border-[#e5e1d8] bg-white p-2 text-sm">
-        <p className="font-medium">{review.decision === 'accepted' ? reviewT.accepted : reviewT.dismissed}</p>
-        {review.reviewedAt && <p className="text-xs text-[#6b6460]">{review.reviewedBy} · {new Date(review.reviewedAt).toLocaleString(lang)}</p>}
-        <p className="whitespace-pre-wrap">{review.decisionNote}</p>
-      </div> : <AiReviewDecisionForm key={review.id} stale={review.stale} busy={!!busy}
-        onDecide={(decision, note) => void run(() => decideRiskAiReview(target, review.id, decision, note), 'deciding')} />}
-    </div>}
-  </section>;
+  const feedbackText = feedback
+    ? (feedback === 'stale' || feedback === 'tooLarge' ? t[feedback] : reviewT[feedback])
+    : undefined;
+
+  return (
+    <AiReviewPanel
+      reviews={data === undefined ? undefined : data?.reviews ?? null}
+      selectedId={selectedId}
+      onSelectId={setSelectedId}
+      showControls
+      canGenerate={Boolean(data)}
+      canDecide={Boolean(data)}
+      contextLabel={t.context}
+      limitsLabel={t.limits}
+      startLabel={t.start}
+      staleLabel={t.stale}
+      feedbackText={feedbackText}
+      pending={pending}
+      className="space-y-2 pt-2"
+      onGenerate={() => void run(() => generateRiskAiReview(target, lang), 'generating')}
+      onDecide={(id, decision, note) => void run(() => decideRiskAiReview(target, id, decision, note), 'deciding')}
+      renderReview={(review) => <ReviewContent review={review} />}
+    />
+  );
 }

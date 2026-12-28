@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import type { Prisma } from '@/generated/prisma/client';
 import { assertProjectAccess, assertProjectWriteAccess } from '@/lib/access';
 import { getAiConfig, requestAiText } from '@/lib/aiProvider';
+import { decideAiReview, listAiReviews, saveAiReview } from '@/lib/aiReviewEngine';
 import { readAiReviewDecision, readSuggestionList } from '@/lib/aiSuggestions';
 import { requireSession } from '@/lib/auth';
 import { readCiTestRuns } from '@/lib/ciTestRuns';
@@ -14,10 +15,17 @@ import { buildRequirementReviewContext, readRequirementReviewPoint, requirementR
 import { readRequirementEvidenceRecords } from '@/lib/requirementEvidence';
 import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
 import { collectRequirementTests } from '@/utils/requirementVerification';
+import { isRecordId } from '@/utils/validation';
 
 type Target = { projectId: string; versionId: string; requirementId: string };
-const validId = (id: unknown): id is string => typeof id === 'string' && id.length > 0 && id.length <= 200 && !id.includes('\0');
-const validTarget = (target: Target) => target && [target.projectId, target.versionId, target.requirementId].every(validId);
+type Content = {
+  points: NonNullable<ReturnType<typeof readRequirementReviewPoint>>[];
+  facts: ReturnType<typeof buildRequirementReviewContext>['facts'];
+};
+const validTarget = (target: Target) => target && [target.projectId, target.versionId, target.requirementId].every((id) => isRecordId(id));
+const reviewScope = (target: Target) => ({
+  projectId: target.projectId, versionId: target.versionId, kind: 'requirement' as const, targetKey: target.requirementId,
+});
 
 async function readContext(target: Target, db: Prisma.TransactionClient = prisma) {
   const { projectId, versionId, requirementId } = target;
@@ -35,10 +43,6 @@ async function readContext(target: Target, db: Prisma.TransactionClient = prisma
   return { ...context, basis: createHash('sha256').update(JSON.stringify(context)).digest('hex') };
 }
 
-function scope(target: Target) {
-  return { versionId: target.versionId, requirementId: target.requirementId, version: { projectId: target.projectId } };
-}
-
 export async function listRequirementAiReviews(target: Target) {
   if (!validTarget(target)) return null;
   const { user } = await requireSession();
@@ -48,24 +52,11 @@ export async function listRequirementAiReviews(target: Target) {
     select: { status: true },
   });
   if (!version) return null;
-  const [context, rows] = await Promise.all([
-    version.status === 'active' ? readContext(target) : null,
-    prisma.requirementAiReview.findMany({
-      where: scope(target), take: 10, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: { id: true, basis: true, model: true, content: true, createdAt: true, decision: true,
-        decisionNote: true, reviewedBy: true, reviewedAt: true },
-    }),
-  ]);
-  return {
-    current: !!context,
-    reviews: rows.map(({ basis, content, ...row }) => {
-      const fields = content as unknown as {
-        points: NonNullable<ReturnType<typeof readRequirementReviewPoint>>[];
-        facts: NonNullable<Awaited<ReturnType<typeof readContext>>>['facts'];
-      };
-      return { ...row, ...fields, stale: version.status === 'active' && basis !== context?.basis };
-    }),
-  };
+  const context = version.status === 'active' ? await readContext(target) : null;
+  const reviews = await listAiReviews<Content>(reviewScope(target), {
+    checkStale: version.status === 'active', currentBasis: context?.basis,
+  });
+  return { current: !!context, reviews };
 }
 
 export async function generateRequirementAiReview(target: Target, language: 'de' | 'en') {
@@ -88,7 +79,7 @@ ${facts}
 Return only a JSON array with objects shaped like {"area":"criteria","observation":"...","nextStep":"...","sources":["R"]}.
 The area is one of criteria, testCoverage, evidence. Cite only R or references present in the supplied facts. Use R for a missing link.`;
   let text: string;
-  try { text = await requestAiText(config, prompt, 1800); }
+  try { text = await requestAiText(config, prompt, 1800, { userId: user.id }); }
   catch { return 'failed' as const; }
   const sources = new Set(requirementReviewSources(context.facts));
   const points = readSuggestionList(text, (row) => readRequirementReviewPoint(row, sources), 6);
@@ -96,9 +87,8 @@ The area is one of criteria, testCoverage, evidence. Cite only R or references p
   return withProjectReleaseLock(target.projectId, async (tx) => {
     const current = await readContext(target, tx);
     if (context.basis !== current?.basis) return 'stale' as const;
-    await tx.requirementAiReview.create({
-      data: { versionId: target.versionId, requirementId: target.requirementId, basis: context.basis,
-        model: config.model, content: { points, facts: context.facts } },
+    await saveAiReview(tx, reviewScope(target), {
+      basis: context.basis, model: config.model, content: { points, facts: context.facts },
     });
     return 'saved' as const;
   });
@@ -106,23 +96,17 @@ The area is one of criteria, testCoverage, evidence. Cite only R or references p
 
 export async function decideRequirementAiReview(target: Target, id: string, value: unknown, note: unknown) {
   const update = readAiReviewDecision(value, note);
-  if (!validTarget(target) || !validId(id) || !update) return 'invalid' as const;
+  if (!validTarget(target) || !isRecordId(id) || !update) return 'invalid' as const;
   const { user } = await requireSession();
   await assertProjectWriteAccess(target.projectId, user.id);
   return withProjectReleaseLock(target.projectId, async (tx) => {
-    const row = await tx.requirementAiReview.findFirst({ where: { id, ...scope(target) }, select: { basis: true, decision: true } });
-    if (!row || row.decision) return 'stale' as const;
     const context = await readContext(target, tx);
-    // Old advice can be dismissed. Accepting it requires a fresh check against the active version.
-    if (!context || (update.decision === 'accepted' && row.basis !== context.basis)) return 'stale' as const;
-    const reviewedAt = new Date();
-    await tx.requirementAiReview.update({
-      where: { id }, data: { ...update, reviewedBy: user.name || user.id, reviewedAt },
+    return decideAiReview(tx, reviewScope(target), {
+      id, user, update, currentBasis: context?.basis ?? null,
+      audit: {
+        action: 'requirement.ai-review', targetType: 'requirement', targetId: target.requirementId,
+        details: { projectId: target.projectId, versionId: target.versionId, reviewId: id, decision: update.decision },
+      },
     });
-    await tx.auditLogEntry.create({ data: {
-      action: 'requirement.ai-review', actorId: user.id, targetType: 'requirement', targetId: target.requirementId,
-      createdAt: reviewedAt, details: { projectId: target.projectId, versionId: target.versionId, reviewId: id, decision: update.decision },
-    } });
-    return 'saved' as const;
   });
 }

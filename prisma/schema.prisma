@@ -170,7 +170,7 @@ model Project {
   // Explicit versioning - replaces parentId / branches / lockedAt
   versions ProjectVersion[]
   portfolioSnapshots PortfolioSnapshot[]
-  managementSummaries ManagementAiSummary[]
+  aiReviews           AiReview[]
 
   // CI/CD: pipeline tokens and uploaded scan results
   ciTokens CiToken[]
@@ -268,10 +268,8 @@ model ProjectVersion {
   residualRiskReviews ResidualRiskReview[]
   measureJiraLinks MeasureJiraLink[]
   iecLevelAssessments IecLevelAssessment[]
-  releaseImpact        ReleaseImpact?
-  requirementAiReviews RequirementAiReview[]
-  architectureAiReviews ArchitectureAiReview[]
-  riskAiReviews     RiskAiReview[]
+  releaseImpact    ReleaseImpact?
+  aiReviews        AiReview[]
 
   @@unique([projectId, number])
   @@index([projectId])
@@ -285,100 +283,34 @@ model ReleaseImpact {
   status         String
   items          Json
   reviews        Json           @default("[]")
-  summaries      ReleaseImpactAiSummary[]
 
   @@map("release_impacts")
 }
 
-model RequirementAiReview {
-  id            String         @id @default(cuid())
-  versionId     String
-  version       ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
-  requirementId String
-  basis         String
-  model         String
-  content       Json
-  createdAt     DateTime       @default(now())
-  decision      String?
-  decisionNote  String?
-  reviewedBy    String?
-  reviewedAt    DateTime?
-
-  @@index([versionId, requirementId, createdAt])
-  @@map("requirement_ai_reviews")
-}
-
-model ArchitectureAiReview {
-  id           String         @id @default(cuid())
-  versionId    String
-  version      ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
-  diagramId    String
-  diagram      Diagram        @relation(fields: [diagramId], references: [id], onDelete: Cascade)
-  basis        String
-  model        String
-  content      Json
-  createdAt    DateTime       @default(now())
-  decision     String?
-  decisionNote String?
-  reviewedBy   String?
-  reviewedAt   DateTime?
-
-  @@index([versionId, diagramId, createdAt])
-  @@map("architecture_ai_reviews")
-}
-
-model RiskAiReview {
-  id           String         @id @default(cuid())
-  versionId    String
-  version      ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
-  diagramId    String
-  diagram      Diagram        @relation(fields: [diagramId], references: [id], onDelete: Cascade)
-  componentId  String
-  riskId       String
-  basis        String
-  model        String
-  content      Json
-  createdAt    DateTime       @default(now())
-  decision     String?
-  decisionNote String?
-  reviewedBy   String?
-  reviewedAt   DateTime?
-
-  @@index([versionId, diagramId, componentId, riskId, createdAt])
-  @@map("risk_ai_reviews")
-}
-
-model ReleaseImpactAiSummary {
-  id           String        @id @default(cuid())
-  versionId    String
-  release      ReleaseImpact @relation(fields: [versionId], references: [versionId], onDelete: Cascade)
-  basis        String
-  model        String
-  content      Json
-  createdAt    DateTime      @default(now())
-  decision     String?
-  decisionNote String?
-  reviewedBy   String?
-  reviewedAt   DateTime?
-
-  @@index([versionId, createdAt])
-  @@map("release_impact_ai_summaries")
-}
-model ManagementAiSummary {
-  id           String   @id @default(cuid())
+model AiReview {
+  id           String          @id @default(cuid())
   projectId    String
-  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project      Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versionId    String?
+  version      ProjectVersion? @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  diagramId    String?
+  diagram      Diagram?        @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  kind         String
+  targetKey    String
   basis        String
   model        String
   content      Json
-  createdAt    DateTime @default(now())
+  createdAt    DateTime        @default(now())
   decision     String?
   decisionNote String?
+  reviewedById String?
   reviewedBy   String?
   reviewedAt   DateTime?
 
-  @@index([projectId, createdAt])
-  @@map("management_ai_summaries")
+  @@index([projectId, kind, targetKey, createdAt])
+  @@index([versionId])
+  @@index([diagramId])
+  @@map("ai_reviews")
 }
 model Diagram {
   id        String   @id @default(cuid())
@@ -394,8 +326,7 @@ model Diagram {
   deletedAt DateTime?
 
   versions         DiagramVersion[]
-  architectureAiReviews ArchitectureAiReview[]
-  riskAiReviews     RiskAiReview[]
+  aiReviews        AiReview[]
   sbomComponents   SbomComponent[]
   measureEvidence  MeasureEvidence[]
   measureComments  MeasureComment[]

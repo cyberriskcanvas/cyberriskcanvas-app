@@ -2,12 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { decideRequirementAiReview, generateRequirementAiReview, listRequirementAiReviews } from '@/actions/requirementAiReviews';
-import { AiModelInfo, useAiAvailability } from '@/components/AI/AiModelInfo';
+import { AiReviewPanel } from '@/components/AI/AiReviewPanel';
 import { useRequirementAiReviewT } from '@/i18n/requirementAiReview';
 import { useVerificationT } from '@/i18n/verification';
-import { AiReviewDecisionForm } from '@/components/AI/AiReviewDecisionForm';
 
-const button = 'rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm font-medium hover:bg-[#f4f1ec] disabled:opacity-50';
 type Data = Awaited<ReturnType<typeof listRequirementAiReviews>>;
 type Row = NonNullable<Data>['reviews'][number];
 type Feedback = Exclude<Awaited<ReturnType<typeof generateRequirementAiReview>>, 'saved'>;
@@ -17,7 +15,6 @@ function ReviewContent({ review }: { review: Row }) {
   const verification = useVerificationT();
   const { requirement, tests, evidence } = review.facts;
   return <>
-    {review.stale && <p className="text-sm text-amber-900">{t.stale}</p>}
     {review.points.length ? <ul className="space-y-2">
       {review.points.map((point, index) => <li key={index} className="break-words rounded border border-[#e5e1d8] bg-white p-2 text-sm">
         <p className="text-xs font-medium text-[#6b6460]">{t.areas[point.area]} · {point.sources.join(', ')}</p>
@@ -47,12 +44,12 @@ export function RequirementAiReview({ projectId, versionId, requirementId, revis
   projectId: string; versionId: string; requirementId: string; revision: number; editable: boolean;
 }) {
   const { t, lang } = useRequirementAiReviewT();
-  const config = useAiAvailability();
   const [data, setData] = useState<Data>();
   const [selectedId, setSelectedId] = useState('');
   const [pending, setPending] = useState<'generating' | 'deciding'>();
   const [feedback, setFeedback] = useState<Feedback>();
   const target = { projectId, versionId, requirementId };
+
   useEffect(() => {
     let active = true;
     listRequirementAiReviews({ projectId, versionId, requirementId })
@@ -60,7 +57,6 @@ export function RequirementAiReview({ projectId, versionId, requirementId, revis
       .catch(() => { if (active) { setData(null); setFeedback('failed'); } });
     return () => { active = false; };
   }, [projectId, versionId, requirementId, revision]);
-  const review = data?.reviews.find((entry) => entry.id === selectedId) ?? data?.reviews[0];
 
   async function run(work: () => Promise<Feedback | 'saved'>, kind: NonNullable<typeof pending>) {
     setPending(kind);
@@ -76,34 +72,24 @@ export function RequirementAiReview({ projectId, versionId, requirementId, revis
     finally { setPending(undefined); }
   }
 
-  return <section className="mt-3 space-y-3 rounded-md border border-[#e5e1d8] bg-[#faf9f7] p-3">
-    {editable && <div className="space-y-2">
-      <AiModelInfo config={config} context={t.context} light />
-      {config && <p className="text-xs text-[#6b6460]">{t.limits}</p>}
-      <button type="button" className={button} disabled={!config || !data?.current || !!pending}
-        onClick={() => void run(() => generateRequirementAiReview(target, lang), 'generating')}>
-        {pending === 'generating' ? t.generating : t.start}
-      </button>
-    </div>}
-    {feedback && <p role="alert" className="text-sm text-amber-900">{t[feedback]}</p>}
-    {data === undefined && <p role="status" className="text-sm">{t.loading}</p>}
-    {data && !review && <p className="text-sm text-[#6b6460]">{t.noReviews}</p>}
-    {review && <div className="space-y-2">
-      <label className="block text-xs font-medium">{t.history}
-        <select className="mt-1 block w-full rounded-md border border-[#ded9cf] bg-white p-2 text-sm"
-          value={review.id} disabled={!!pending} onChange={(event) => setSelectedId(event.target.value)}>
-          {data?.reviews.map((entry) => <option key={entry.id} value={entry.id}>
-            {new Date(entry.createdAt).toLocaleString(lang)} · {entry.model} · {entry.decision === 'accepted' ? t.accepted : entry.decision === 'dismissed' ? t.dismissed : t.pending}
-          </option>)}
-        </select>
-      </label>
-      <ReviewContent review={review} />
-      {review.decision ? <div className="break-words rounded border border-[#e5e1d8] bg-white p-2 text-sm">
-        <p className="font-medium">{review.decision === 'accepted' ? t.accepted : t.dismissed}</p>
-        {review.reviewedAt && <p className="text-xs text-[#6b6460]">{review.reviewedBy} · {new Date(review.reviewedAt).toLocaleString(lang)}</p>}
-        <p className="whitespace-pre-wrap">{review.decisionNote}</p>
-      </div> : editable && data?.current && <AiReviewDecisionForm key={review.id} stale={review.stale} busy={!!pending}
-        onDecide={(decision, note) => void run(() => decideRequirementAiReview(target, review.id, decision, note), 'deciding')} />}
-    </div>}
-  </section>;
+  return (
+    <AiReviewPanel
+      reviews={data === undefined ? undefined : data?.reviews ?? null}
+      selectedId={selectedId}
+      onSelectId={setSelectedId}
+      showControls={editable}
+      canGenerate={Boolean(data?.current)}
+      canDecide={Boolean(editable && data?.current)}
+      contextLabel={t.context}
+      limitsLabel={t.limits}
+      startLabel={t.start}
+      staleLabel={t.stale}
+      feedbackText={feedback ? t[feedback] : undefined}
+      pending={pending}
+      className="mt-3 space-y-3 rounded-md border border-[#e5e1d8] bg-[#faf9f7] p-3"
+      onGenerate={() => void run(() => generateRequirementAiReview(target, lang), 'generating')}
+      onDecide={(id, decision, note) => void run(() => decideRequirementAiReview(target, id, decision, note), 'deciding')}
+      renderReview={(review) => <ReviewContent review={review} />}
+    />
+  );
 }

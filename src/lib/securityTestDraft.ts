@@ -7,7 +7,8 @@ export const testDraftLimits = { title: 180, precondition: 500, steps: 10, step:
 export function readSecurityTestDraft(raw: unknown) {
   const item = asRecord(raw);
   if (!item || !Array.isArray(item.testSteps) || !item.testSteps.length || item.testSteps.length > testDraftLimits.steps) return null;
-  const text = (value: unknown, limit: number) => typeof value === 'string' && value.trim().length <= limit ? value.trim() : null;
+  const text = (value: unknown, limit: number) =>
+    typeof value === 'string' && !value.includes('\0') && value.trim().length <= limit ? value.trim() : null;
   const title = text(item.title, testDraftLimits.title);
   const precondition = text(item.precondition, testDraftLimits.precondition);
   const expectedResult = text(item.expectedResult, testDraftLimits.expectedResult);

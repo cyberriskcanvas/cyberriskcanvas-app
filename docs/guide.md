@@ -49,6 +49,8 @@ In **Reports & exports → Overview**, compare the original, planned target and 
 
 Reports include PDF, CSV and OSCAL exports. The organisation settings contain the publisher profile, SDL checklist, and security.txt and coordinated vulnerability disclosure policy builder.
 
+In the CSAF workspace, open **Reporting → PSIRT cases** to record incoming reports, assign a product team member and set a follow-up date. Add escalations, decisions on CRA reporting, reporter and customer updates, or advisory publication references to the case history. Record a closing report and lessons learned to close the case and download an internal text report. Reopen it with a reason if new information arrives. Submit required notifications in the existing CRA workflow and publish advisories through your established CSAF channel.
+
 For IEC 62443 products, open a connection that crosses a zone boundary and expand **IEC 62443 · Conduit assessment**. Select a target Security Level and link an endpoint test or document why a requirement does not apply. Under **Reports & exports → Compliance**, the Conduits section shows the coverage of the included IEC 62443-3-3 catalogue and flags assessments for review after changes to the connection.
 
 Expand **IEC 62443 · Security levels by FR** to document an SL-T and an assessed SL-A separately for each zone or conduit and Foundational Requirement. An SL-A entry requires an evidence URL and rationale. These are expert assessments recorded alongside the catalogue checks. Updates to the relevant architecture or tests flag the saved level for review. Select a released product version to see the assessment and its review status at release.

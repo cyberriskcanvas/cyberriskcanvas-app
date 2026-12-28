@@ -28,6 +28,8 @@ On a hardware or software component, expand **Manufacturer and lifecycle** in **
 
 A version includes active product requirements linked to the published component through its risks, measures or security tests. After inserting the component, expand **Library requirements** in **Overview** and select the templates to add to the product register. Each new requirement starts open and unassigned with the available copied tests linked for verification. Copies from the same library version share a requirement within the product, and the register shows its source. Use the register to maintain product decisions, risk links and evidence.
 
+On a component copy, **Library requirements** also checks previously imported requirements against the latest library version. Review the existing and new text, then select which requirements to update. The update applies text fields that still match their library baseline or already match the new text. Local conflicts, removed templates and changed test links or test definitions are listed for manual review. A text update affects every component that shares the same product requirement.
+
 A version also records linked packages with versioned package URLs from the source SBOM. On a library copy, expand **Library SBOM references** in **Overview**. Choose the original or a newer library version, then select packages whose exact identities exist in the product's working SBOM. The confirmed links appear in **Operations** with the component as their deployment location. You can reopen this section after importing an SBOM to check for additional matches.
 
 **My measures** on the product dashboard highlights your implementation deadlines up to seven days ahead, on the due date and after it passes. In a product's working version, **Escalations** shows open or in-progress measures at least seven calendar days overdue and due measures without an assignee. Use the filtered list or board to assign, reschedule or implement them. Measures awaiting verification stay under **To verify**.
@@ -43,7 +45,15 @@ A version also records linked packages with versioned package URLs from the sour
 | IEC 62443 | Zones and conduits, security levels, and control mapping |
 | NIS-2 Arts. 21 and 23 | Risk-assessment and incident-reporting records |
 
+In **Reports & exports → Overview**, compare the original, planned target and residual risk heatmaps for the current diagram. Each uses the same likelihood and impact scale and shows its own rating coverage. Select a cell to see the risks in it and open the relevant assessment.
+
 Reports include PDF, CSV and OSCAL exports. The organisation settings contain the publisher profile, SDL checklist, and security.txt and coordinated vulnerability disclosure policy builder.
+
+In the CSAF workspace, open **Reporting → PSIRT cases** to record incoming reports, assign a product team member and set a follow-up date. Add escalations, decisions on CRA reporting, reporter and customer updates, or advisory publication references to the case history. Record a closing report and lessons learned to close the case and download an internal text report. Reopen it with a reason if new information arrives. Submit required notifications in the existing CRA workflow and publish advisories through your established CSAF channel.
+
+Use **Review residual risk** in the risk table to request a second-person review of a saved assessment. A product team lead who is neither the requester, the named owner nor the recorded assessor can approve or request changes with a comment. Changes to the assessment or its linked evidence obsolete the approval. Under **Reports & exports → Risks → Evidence for risk decisions**, choose a release to see its recorded reviews.
+
+Open **History** on a risk to compare its original, target and residual ratings before and after each recorded change. The diagram-wide **Risk assessment history** in **Reports & exports → Risks** also covers removed risks. Each entry shows the editor, time and working version. The history starts when this feature is enabled, and new entries appear after the diagram is saved.
 
 For IEC 62443 products, open a connection that crosses a zone boundary and expand **IEC 62443 · Conduit assessment**. Select a target Security Level and link an endpoint test or document why a requirement does not apply. Under **Reports & exports → Compliance**, the Conduits section shows the coverage of the included IEC 62443-3-3 catalogue and flags assessments for review after changes to the connection.
 

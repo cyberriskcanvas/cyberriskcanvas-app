@@ -6,6 +6,7 @@ import { prisma } from '@/lib/db';
 import { readRiskDecisionEvidenceIds } from '@/lib/releaseCompliance';
 import { isVersionActive, readFrozenDiagramSnapshots, readMeasureDiagrams } from '@/lib/releaseDiagrams';
 import { readRequirementEvidenceRecords } from '@/lib/requirementEvidence';
+import { collectResidualReviewReport } from '@/lib/residualRiskReviews';
 import { collectRiskDecisionEvidence } from '@/utils/riskDecisionEvidence';
 import { isRecordId } from '@/utils/validation';
 
@@ -47,10 +48,11 @@ export async function getRiskEvidenceReport(projectId: string, versionId?: strin
   const retained = readRiskDecisionEvidenceIds(release?.complianceSnapshot);
   const ids = [...new Set(decisions.flatMap(({ evidence }) => [...evidence.residual, ...evidence.acceptance]))];
   const files = await readRequirementEvidenceRecords(projectId, frozen ? ids.filter((id) => retained.has(id)) : ids, !frozen);
+  const reviews = await collectResidualReviewReport(prisma, projectId, selected.id, diagrams, new Set(files.map(({ id }) => id)));
   if (!frozen && !await isVersionActive(projectId, selected.id)) return { versions, report: null };
 
   return {
     versions,
-    report: { version: selected, decisions, files: files.map(({ id, name }) => ({ id, name })) },
+    report: { version: selected, decisions, reviews, files: files.map(({ id, name }) => ({ id, name })) },
   };
 }

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { getRiskEvidenceReport } from '@/actions/riskDecisionEvidence';
 import { useRiskAssessmentT } from '@/i18n/riskAssessment';
+import { useResidualReviewT } from '@/i18n/residualRiskReview';
 import { measureEvidenceDownloadHref } from '@/utils/measureEvidence';
 import { riskAssessmentHref } from '@/utils/riskAssessment';
 
@@ -11,6 +12,7 @@ type Result = Awaited<ReturnType<typeof getRiskEvidenceReport>>;
 
 export function RiskDecisionEvidencePanel({ projectId }: { projectId: string }) {
   const t = useRiskAssessmentT().decisionEvidence;
+  const reviewT = useResidualReviewT();
   const [versionId, setVersionId] = useState('');
   const [result, setResult] = useState<Result | null>(null);
   const [status, setStatus] = useState<'idle' | 'loading' | 'failed' | 'ready'>('idle');
@@ -110,6 +112,26 @@ export function RiskDecisionEvidencePanel({ projectId }: { projectId: string }) 
             </li>
           ))}
         </ul>
+      )}
+      {report && report.reviews.length > 0 && (
+        <section className="mt-4 border-t border-[#eeeae4] pt-3">
+          <h3 className="text-sm font-semibold">{reviewT.report}</h3>
+          <ul className="mt-2 divide-y divide-[#eeeae4]">
+            {report.reviews.map((review) => <li key={review.entry.id} className="py-2 text-sm">
+              <p className="break-words font-medium">
+                {frozen ? review.riskName : <Link className="text-indigo-700 hover:underline"
+                  href={riskAssessmentHref(review, report.version.id)}>{review.riskName}</Link>}
+                {' · '}{reviewT.statuses[review.status]}
+              </p>
+              <p className="text-xs text-[#6b6460]">{review.diagramName} · {review.componentLabel}</p>
+              <p className="mt-1 text-xs">{reviewT.requestedBy} {review.entry.requesterName} · {review.entry.requestedAt.slice(0, 10)}</p>
+              {review.entry.reviewerName && <p className="text-xs">
+                {reviewT.reviewedBy} {review.entry.reviewerName} · {review.entry.decidedAt?.slice(0, 10)}
+              </p>}
+              {review.entry.note && <p className="whitespace-pre-wrap break-words text-xs">{review.entry.note}</p>}
+            </li>)}
+          </ul>
+        </section>
       )}
     </details>
   );

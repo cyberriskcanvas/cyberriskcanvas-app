@@ -3,14 +3,18 @@ import { useSession } from 'next-auth/react';
 import { useReactFlow } from '@xyflow/react';
 import { connectSocket, getSocket } from '@/services/socket';
 import { useDiagramStore } from '@/store/diagramStore';
-import type { CollabUser, DiagramNode, DiagramEdge } from '@/types';
+import type { CollabUser, DiagramNode, DiagramEdge, IecConduitAssessment, Measure, NodeData, Risk, SecurityTest } from '@/types';
+import type { MeasurePlanningState } from '@/utils/measurePlanning';
+import type { ImportedRiskChange } from '@/utils/riskSpreadsheet';
+import type { RiskPlanningUpdate } from '@/utils/bulkRiskPlanning';
+import { preserveDiagramNodeEdits } from '@/utils/diagramNodes';
+import type { ThreatReviewChange } from '@/utils/threatSuggestionReview';
+import { preserveIecConduits } from '@/utils/iecConduits';
 
 const CURSOR_THROTTLE_MS = 50;
 
 export function useCollaboration(diagramId: string | null) {
   const { data: session } = useSession();
-  const { addCollaborator, removeCollaborator, setCollaborators, updateCursor, setNodes, setEdges } =
-    useDiagramStore();
   const { screenToFlowPosition } = useReactFlow();
   const lastCursorEmit = useRef(0);
 
@@ -18,45 +22,69 @@ export function useCollaboration(diagramId: string | null) {
     if (!diagramId || !session?.user?.id) return;
 
     const socket = connectSocket();
+    const cleanups: Array<() => void> = [];
+    const on = <T,>(event: string, listener: (payload: T) => void) => {
+      socket.on(event, listener);
+      cleanups.push(() => socket.off(event, listener));
+    };
+    const onDiagram = <T,>(event: string, listener: (payload: T, store: ReturnType<typeof useDiagramStore.getState>) => void) => {
+      on<T>(event, (payload) => {
+        const store = useDiagramStore.getState();
+        if (store.diagramId === diagramId) listener(payload, store);
+      });
+    };
 
     // userId / username / color are verified server-side from the session cookie;
     // the server ignores any identity values the client might send.
     socket.emit('join-diagram', { diagramId });
 
-    socket.on('diagram-state', ({ collaborators }: { collaborators: CollabUser[] }) => {
-      setCollaborators(collaborators);
-    });
+    on<{ collaborators: CollabUser[] }>('diagram-state', ({ collaborators }) => useDiagramStore.getState().setCollaborators(collaborators));
+    on<CollabUser>('user-joined', (user) => useDiagramStore.getState().addCollaborator(user));
+    on<{ userId: string }>('user-left', ({ userId }) => useDiagramStore.getState().removeCollaborator(userId));
+    on<{ userId: string; username: string; color: string; x: number; y: number }>('cursor-update', (data) => useDiagramStore.getState().updateCursor(data));
 
-    socket.on('user-joined', (user: CollabUser) => {
-      addCollaborator(user);
+    onDiagram<{ nodes: DiagramNode[] }>('nodes-changed', ({ nodes }, store) => {
+      store.setNodes(preserveDiagramNodeEdits(nodes, store.nodes));
     });
-
-    socket.on('user-left', ({ userId }: { userId: string }) => {
-      removeCollaborator(userId);
+    onDiagram<{ componentId: string; additions: Partial<NodeData> }>('component-library-updated', ({ componentId, additions }, store) => {
+      store.applyLibraryUpdate(componentId, additions);
     });
-
-    socket.on('cursor-update', (data: { userId: string; username: string; color: string; x: number; y: number }) => {
-      updateCursor(data);
+    onDiagram<{ edges: DiagramEdge[] }>('edges-changed', ({ edges }, store) => {
+      store.setEdges(preserveIecConduits(edges, store.edges));
     });
-
-    socket.on('nodes-changed', ({ nodes }: { nodes: DiagramNode[] }) => {
-      setNodes(nodes);
+    onDiagram<{ edgeId: string; assessment: IecConduitAssessment }>('iec-conduit-saved', ({ edgeId, assessment }, store) => {
+      const edge = store.edges.find(({ id }) => id === edgeId);
+      if (edge && (edge.data?.iecConduit?.revision ?? 0) < assessment.revision) store.updateEdgeData(edgeId, { iecConduit: assessment });
     });
-
-    socket.on('edges-changed', ({ edges }: { edges: DiagramEdge[] }) => {
-      setEdges(edges);
+    onDiagram<{ componentId: string; risk: Risk; measure?: Measure }>('risk-saved', ({ componentId, risk, measure }, store) => {
+      store.replaceRisk(componentId, risk, measure);
+    });
+    onDiagram<{ updates: RiskPlanningUpdate[] }>('risk-plans-saved', ({ updates }, store) => {
+      store.applyRiskPlans(updates);
+    });
+    onDiagram<{ changes: ImportedRiskChange[] }>('risks-imported', ({ changes }, store) => {
+      store.applyRiskImport(changes);
+    });
+    onDiagram<{ componentId: string; change: ThreatReviewChange }>('threat-reviewed', ({ componentId, change }, store) => {
+      store.applyThreatReview(componentId, change);
+    });
+    onDiagram<{ componentId: string; measureId: string; testIds: string[]; requirementIds: string[] }>('measure-links-saved',
+      ({ componentId, measureId, testIds, requirementIds }, store) => store.setMeasureLinks(componentId, measureId, testIds, requirementIds));
+    onDiagram<{ componentId: string; tests: SecurityTest[] }>('security-tests-saved', ({ componentId, tests }, store) => {
+      store.updateNodeData(componentId, { securityTests: tests });
+    });
+    onDiagram<{ componentId: string; keys: string[] }>('sbom-links-saved', ({ componentId, keys }, store) => {
+      store.updateNodeData(componentId, { sbomComponentKeys: keys });
+    });
+    onDiagram<{ componentId: string; measureId: string; plan: MeasurePlanningState }>('measure-plan-saved', ({ componentId, measureId, plan }, store) => {
+      store.setMeasurePlan(componentId, measureId, plan);
     });
 
     return () => {
       socket.emit('leave-diagram', { diagramId });
-      socket.off('diagram-state');
-      socket.off('user-joined');
-      socket.off('user-left');
-      socket.off('cursor-update');
-      socket.off('nodes-changed');
-      socket.off('edges-changed');
+      for (const cleanup of cleanups) cleanup();
     };
-  }, [diagramId, session?.user?.id, addCollaborator, removeCollaborator, setCollaborators, updateCursor, setNodes, setEdges]);
+  }, [diagramId, session?.user?.id]);
 
   const emitCursor = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {

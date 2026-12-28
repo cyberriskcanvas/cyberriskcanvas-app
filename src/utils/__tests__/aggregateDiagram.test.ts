@@ -122,6 +122,27 @@ describe('aggregateDiagram - threat and risk flattening', () => {
     expect(result.risks[0].threatName).toBeUndefined();
   });
 
+  it('resolves risk links on the same component, including risks without measures', () => {
+    const risk = { ...makeRisk('r1', 't1', 'low'), assetIds: ['shared', 'draft', 'other', 'shared'] };
+    const nodes = [
+      makeNode('api', 'software', {
+        risks: [risk], assets: [{ id: 'shared', name: 'Access policy', category: 'data' }, {
+          id: 'draft', name: 'Proposed asset', category: 'data', draft: true,
+        }],
+      }),
+      makeNode('worker', 'software', {
+        risks: [risk], assets: [{ id: 'other', name: 'Worker policy', category: 'data' }],
+        measures: [{ id: 'm1', title: 'Review worker policy', status: 'open', riskId: 'r1' }],
+      }),
+    ];
+    const [api, worker] = aggregateDiagram(nodes).risks;
+    expect(api.treatment).toEqual({ assets: [{ id: 'shared', label: 'Access policy' }, { id: 'draft' }, { id: 'other' }], measures: [] });
+    expect(worker.treatment).toEqual({
+      assets: [{ id: 'shared' }, { id: 'draft' }, { id: 'other', label: 'Worker policy' }],
+      measures: [{ id: 'm1', label: 'Review worker policy' }],
+    });
+  });
+
   it('counts risks by level in riskCounts', () => {
     const nodes = [
       makeNode('n1', 'hardware', {
@@ -210,11 +231,39 @@ describe('aggregateDiagram - traceability rows', () => {
     expect(result.traceabilityRows[0].complete).toBe(true);
   });
 
-  it('marks measure incomplete when evidenceLink is missing', () => {
+  it('marks a measure with an uploaded file and no link complete', () => {
+    const evidenceFiles = [{ id: 'file-1', name: 'TLS test report.pdf' }];
+    const nodes = [
+      makeNode('n1', 'hardware', { measures: [{ ...makeMeasure('m1'), evidenceFiles }] }),
+    ];
+    expect(aggregateDiagram(nodes).traceabilityRows[0]).toMatchObject({ complete: true, evidenceFiles });
+  });
+
+  it('marks a measure incomplete when it has no evidence', () => {
     const nodes = [
       makeNode('n1', 'hardware', { measures: [makeMeasure('m1')] }),
     ];
     expect(aggregateDiagram(nodes).traceabilityRows[0].complete).toBe(false);
+  });
+
+  it('keeps test links and risk IDs scoped to their component', () => {
+    const test = {
+      id: 'shared-test', title: 'Verify protection', targetComponent: 'n1', precondition: '',
+      testSteps: [], expectedResult: '', source: 'manual' as const, status: 'passed' as const,
+    };
+    const nodes = [
+      makeNode('n1', 'hardware', {
+        threats: [makeThreat('t1')], risks: [makeRisk('shared-risk', 't1', 'high')], securityTests: [test],
+        measures: [{ ...makeMeasure('m1', 'shared-risk'), status: 'mitigated', securityTestIds: [test.id] }],
+      }),
+      makeNode('n2', 'hardware', {
+        threats: [makeThreat('t2')], risks: [makeRisk('shared-risk', 't2', 'low')],
+        measures: [{ ...makeMeasure('m2', 'shared-risk'), status: 'mitigated', securityTestIds: [test.id] }],
+      }),
+    ];
+    const [first, second] = aggregateDiagram(nodes).traceabilityRows;
+    expect(first).toMatchObject({ threatName: 'Threat t1', complete: false, verification: { status: 'verified' } });
+    expect(second).toMatchObject({ threatName: 'Threat t2', verification: { status: 'missing' } });
   });
 
   it('marks risk-accepted measure complete when acceptanceReason + acceptedBy set', () => {

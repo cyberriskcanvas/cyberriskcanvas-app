@@ -6,6 +6,10 @@ const GREY = '#6b6460';
 
 /** Simple renderer for the generated Markdown (headings, lists, quotes, paragraphs). */
 export function exportMarkdownPdf(markdown: string, filename: string) {
+  return downloadPdf(markdownDocument(markdown), filename);
+}
+
+export function markdownDocument(markdown: string) {
   const content: Content[] = [];
   for (const raw of markdown.split('\n')) {
     const line = raw.trimEnd();
@@ -17,10 +21,14 @@ export function exportMarkdownPdf(markdown: string, filename: string) {
     else if (line.startsWith('- ')) content.push({ ...inline(`•  ${line.slice(2)}`), margin: [9, 0, 0, 2] });
     else content.push({ ...inline(line), margin: [0, 0, 0, 3] });
   }
-  return downloadPdf(pdfDocument(content, { pageMargins: [51, 51, 51, 51] }), filename);
+  return pdfDocument(content, { pageMargins: [51, 51, 51, 51] });
 }
 
 export function exportDeclarationPdf(d: DeclarationDoc, filename: string) {
+  return downloadPdf(declarationDocument(d), filename);
+}
+
+export function declarationDocument(d: DeclarationDoc) {
   const content: Content[] = [
     { text: d.title, fontSize: 18, bold: true, color: BRAND, margin: [0, 0, 0, 6] },
     { text: d.draftNote, fontSize: 8.5, italics: true, color: '#b45309', margin: [0, 0, 0, 14] },
@@ -35,5 +43,5 @@ export function exportDeclarationPdf(d: DeclarationDoc, filename: string) {
     { text: d.simplified.text, margin: [0, 0, 0, 5] },
     ...(d.simplified.full ? [{ text: d.simplified.full } as Content] : []),
   ];
-  return downloadPdf(pdfDocument(content, { pageMargins: [51, 51, 51, 51] }), filename);
+  return pdfDocument(content, { pageMargins: [51, 51, 51, 51] });
 }

@@ -15,7 +15,10 @@ import { TR03185_REQUIREMENTS } from '@/data/tr03185';
 import { applyDismissals, checkModel } from '@/utils/modelCheck';
 import { daysUntilSupportEnd, deriveJourney } from '@/utils/deriveJourney';
 import { deriveOrgStations, type OrgStation } from '@/utils/orgJourney';
-import { summarizeProduct, type ProductSummary } from '@/utils/portfolio';
+import { portfolioIndicators, summarizeProduct, type PortfolioIndicators, type PortfolioSnapshotRow, type ProductSummary } from '@/utils/portfolio';
+import { readMeasureDiagrams } from '@/lib/releaseDiagrams';
+import { readPortfolioSnapshots } from '@/lib/portfolioSnapshots';
+import { riskPlanningDate } from '@/utils/riskPlanning';
 import type { DiagramEdge, DiagramNode } from '@/types';
 import { visibleProjectIds } from './projects';
 
@@ -23,17 +26,20 @@ export interface PortfolioRow {
   projectId: string;
   diagramId: string | null;
   name: string;
+  productFamily: string | null;
   teamName: string | null;
   craClass: string | null;
   versionNumber: number | null;
-  /** Label of the newest frozen version, i.e. the last release. */
+  /** Display name of the newest frozen version, i.e. the last release. */
   lastRelease: string | null;
   summary: ProductSummary;
+  indicators: PortfolioIndicators | null;
 }
 
 export interface Portfolio {
   org: OrgStation[];
   rows: PortfolioRow[];
+  snapshots: PortfolioSnapshotRow[];
 }
 
 const SDL_IDS: ReadonlySet<string> = new Set(TR03185_REQUIREMENTS.map((r) => r.id));
@@ -65,9 +71,18 @@ export async function getPortfolio(): Promise<Portfolio> {
     sdlTotal: TR03185_REQUIREMENTS.length, readiness: sanitizeReadiness(orgReadiness?.answers), readinessQuestionIds: ORG_QUESTION_IDS,
   });
 
+  const diagramsByProject = new Map<string, Awaited<ReturnType<typeof readMeasureDiagrams>>>();
+  const today = riskPlanningDate();
+  for (const diagram of await readMeasureDiagrams(projects.map(({ id }) => id))) {
+    const diagrams = diagramsByProject.get(diagram.projectId);
+    if (diagrams) diagrams.push(diagram);
+    else diagramsByProject.set(diagram.projectId, [diagram]);
+  }
+
   // ponytail: one query set per product, fine for small teams; cache or materialise when lists grow to hundreds
   const rows = await Promise.all(projects.map(async (p): Promise<PortfolioRow> => {
     const active = p.versions.find((v) => v.status === 'active');
+    const release = p.versions.find((v) => v.status === 'frozen');
     const diagram = p.diagrams[0];
     const nodes = (diagram?.nodes ?? []) as unknown as DiagramNode[];
     const edges = (diagram?.edges ?? []) as unknown as DiagramEdge[];
@@ -89,10 +104,13 @@ export async function getPortfolio(): Promise<Portfolio> {
       projectId: p.id,
       diagramId: diagram?.id ?? null,
       name: p.name,
+      productFamily: data.productFamily,
       teamName: p.team?.name ?? null,
       craClass: p.craClass,
       versionNumber: active?.number ?? null,
-      lastRelease: p.versions.find((v) => v.status === 'frozen')?.label || null,
+      lastRelease: release ? (release.label?.trim() || `v${release.number}`) : null,
+      indicators: active ? portfolioIndicators(diagramsByProject.get(p.id) ?? [], ciLatest, today,
+        !!data.docsReady?.annexII && !!data.docsReady.declaration, !!data.hasSbom) : null,
       summary: summarizeProduct({
         stations, gatePass, openHigh, incidents: data.incidents ?? { open: 0, overdue: 0 },
         supportDays: daysUntilSupportEnd(data.supportPeriodEnd), assessment: data.assessment ?? 'none',
@@ -100,5 +118,6 @@ export async function getPortfolio(): Promise<Portfolio> {
     };
   }));
 
-  return { org: orgStations, rows };
+  const snapshots = await readPortfolioSnapshots(rows.flatMap(({ projectId, indicators }) => indicators ? [projectId] : []));
+  return { org: orgStations, rows, snapshots };
 }

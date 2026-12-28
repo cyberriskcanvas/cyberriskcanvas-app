@@ -7,6 +7,7 @@ import { annexViiCoverage, generateAnnexII, generateDeclaration } from '@/utils/
 import { useDocsT } from '@/i18n/docs';
 import { DocumentsWizard, type DocsSection } from '@/components/Tasks/DocumentsWizard';
 import { DocumentsPanel } from './DocumentsPanel';
+import { ReleaseDossierPanel } from './ReleaseDossierPanel';
 
 const SECTIONS: DocsSection[] = ['manufacturer', 'userinfo', 'techdoc', 'declaration'];
 
@@ -58,6 +59,8 @@ export function DocumentsView({ projectId }: { projectId: string }) {
             ))}
           </div>
         </section>
+
+        <ReleaseDossierPanel key={projectId} projectId={projectId} />
 
         <section className="space-y-2">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-[#9b9590]">{t.view.evidence}</h3>

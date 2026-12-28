@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Project not found' }, { status: 404 });
   }
 
-  const docCount = await prisma.projectDocument.count({ where: { projectId } });
+  const docCount = await prisma.projectDocument.count({ where: { projectId, removedAt: null } });
   if (docCount >= MAX_DOCS_PER_PROJECT) {
     return NextResponse.json(
       { error: `Maximum of ${MAX_DOCS_PER_PROJECT} documents per project reached` },

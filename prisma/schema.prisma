@@ -20,6 +20,7 @@ model Team {
   members       TeamMember[]
   projects      Project[]
   threatLibrary TeamThreatLibraryEntry[]
+  componentLibrary ComponentLibraryEntry[]
 
   @@map("teams")
 }
@@ -64,8 +65,37 @@ model User {
   feedbackVotes FeedbackVote[]
   memberships   TeamMember[]
   apiKeys       ApiKey[]
+  componentLibrary ComponentLibraryEntry[]
 
   @@map("users")
+}
+
+model ComponentLibraryEntry {
+  id            String                    @id @default(cuid())
+  teamId        String?
+  team          Team?                     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  ownerId       String?
+  owner         User?                     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name          String
+  nodeType      String
+  updatedAt     DateTime                  @updatedAt
+  versions      ComponentLibraryVersion[]
+
+  @@index([teamId, name, id])
+  @@index([ownerId, name, id])
+  @@map("component_library_entries")
+}
+
+model ComponentLibraryVersion {
+  entryId     String
+  entry       ComponentLibraryEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  number      Int
+  snapshot    Json
+  createdBy   String
+  createdAt   DateTime              @default(now())
+
+  @@id([entryId, number])
+  @@map("component_library_versions")
 }
 
 // Legacy product key rows retained for database compatibility.
@@ -102,6 +132,7 @@ model Project {
   // intended purpose (Annex II 4, Annex VII 1a), support period (Art. 13(8), Annex II 7, Annex VII 4)
   craClass               String?
   intendedPurpose        String?
+  productFamily          String?   @db.VarChar(100)
   supportPeriodEnd       DateTime?
   supportPeriodRationale String?
   // Operating environment / protection zone & security assumptions (src/lib/protectionProfile.ts)
@@ -130,9 +161,14 @@ model Project {
   diagrams         Diagram[]
   documents        ProjectDocument[]
   measureEvidence  MeasureEvidence[]
+  measureComments  MeasureComment[]
+  measureReviews   MeasureReview[]
+  measureJiraLinks MeasureJiraLink[]
+  iecLevelAssessments IecLevelAssessment[]
 
   // Explicit versioning - replaces parentId / branches / lockedAt
   versions ProjectVersion[]
+  portfolioSnapshots PortfolioSnapshot[]
 
   // CI/CD: pipeline tokens and uploaded scan results
   ciTokens CiToken[]
@@ -176,6 +212,23 @@ model ThreatLibraryEntry {
   @@map("threat_library_entries")
 }
 
+model PortfolioSnapshot {
+  projectId   String
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  day         DateTime @db.Date
+  critical    Int
+  overdue     Int
+  verified    Int
+  applicable  Int
+  expiring    Int
+  docsReady   Boolean
+  hasSbom     Boolean
+
+  @@id([projectId, day])
+  @@index([day])
+  @@map("portfolio_snapshots")
+}
+
 // ─── Project Versions ─────────────────────────────────────────────────────────
 // Each project always has exactly one "active" version (the current work-in-progress).
 // Freezing sets the active version to "frozen" and creates a new active v(n+1).
@@ -192,6 +245,12 @@ model ProjectVersion {
   frozenAt     DateTime?
   frozenByName String?
   createdAt    DateTime  @default(now())
+  // Product security requirements are copied forward when this version is frozen.
+  securityRequirements Json @default("[]")
+  // Effective CI results for measure verification at freeze. Null on legacy releases.
+  frozenCiTestRuns Json?
+  // Effective CRA decisions and operating assumptions captured at release. Null on legacy releases.
+  complianceSnapshot Json?
 
   sboms           ProjectSbom[]
   vulnerabilities ProjectVulnerability[]
@@ -201,6 +260,10 @@ model ProjectVersion {
   // Diagram snapshots taken at freeze. NoAction (checked at end of statement): a frozen version row cannot be
   // deleted on its own while snapshots point at it, but deleting the whole project still cascades.
   diagramSnapshots DiagramVersion[]
+  measureComments  MeasureComment[]
+  measureReviews   MeasureReview[]
+  measureJiraLinks MeasureJiraLink[]
+  iecLevelAssessments IecLevelAssessment[]
 
   @@unique([projectId, number])
   @@index([projectId])
@@ -220,13 +283,45 @@ model Diagram {
   // Soft delete: a hard delete would cascade to diagram_versions and take freeze snapshots with it.
   deletedAt DateTime?
 
-  versions        DiagramVersion[]
-  sbomComponents  SbomComponent[]
-  measureEvidence MeasureEvidence[]
+  versions         DiagramVersion[]
+  sbomComponents   SbomComponent[]
+  measureEvidence  MeasureEvidence[]
+  measureComments  MeasureComment[]
+  measureReviews   MeasureReview[]
+  measureJiraLinks MeasureJiraLink[]
+  iecLevelAssessments IecLevelAssessment[]
 
   @@index([projectId])
   @@index([projectId, deletedAt])
   @@map("diagrams")
+}
+
+model IecLevelAssessment {
+  id           String         @id @default(cuid())
+  projectId    String
+  project      Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versionId    String
+  version      ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  diagramId    String
+  diagram      Diagram        @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  scopeType    String
+  scopeId      String
+  category     String
+  target       Int
+  achieved     Int?
+  rationale    String?
+  evidenceUrl  String?
+  basis        String
+  revision     String
+  assessorId   String
+  assessorName String
+  assessedAt   DateTime       @default(now())
+  staleAtFreeze Boolean?
+
+  @@unique([versionId, diagramId, scopeType, scopeId, category])
+  @@index([projectId])
+  @@index([diagramId])
+  @@map("iec_level_assessments")
 }
 
 model DiagramVersion {
@@ -242,11 +337,94 @@ model DiagramVersion {
   // Set for freeze snapshots. These are audit artifacts: never pruned, never listed past the limit.
   projectVersionId String?
   projectVersion   ProjectVersion? @relation(fields: [projectVersionId], references: [id], onDelete: NoAction)
+  diagramName      String? // Label at freeze time
   createdAt DateTime @default(now())
 
   @@index([diagramId])
   @@index([projectVersionId])
   @@map("diagram_versions")
+}
+
+model MeasureComment {
+  id           String         @id
+  projectId    String
+  project      Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versionId    String
+  version      ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  diagramId    String
+  diagram      Diagram        @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  componentId  String
+  measureId    String
+  authorUserId String
+  authorName   String
+  body         String
+  createdAt    DateTime       @default(now())
+  mentions     MeasureCommentMention[]
+
+  @@index([versionId, diagramId, componentId, measureId, createdAt, id])
+  @@index([projectId])
+  @@index([diagramId])
+  @@map("measure_comments")
+}
+
+model MeasureCommentMention {
+  commentId   String
+  comment     MeasureComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  userId      String
+  displayName String
+  readAt      DateTime?
+
+  @@id([commentId, userId])
+  @@index([userId, readAt])
+  @@map("measure_comment_mentions")
+}
+
+model MeasureReview {
+  id            String         @id @default(cuid())
+  projectId     String
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versionId     String
+  version       ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  diagramId     String
+  diagram       Diagram        @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  componentId   String
+  measureId     String
+  attempt       Int
+  basis         String
+  requesterId   String
+  requesterName String
+  requestedAt   DateTime       @default(now())
+  decision      String?
+  reviewerName  String?
+  reviewerId    String?
+  decidedAt     DateTime?
+  note          String?
+
+  @@unique([versionId, diagramId, componentId, measureId, attempt])
+  @@index([projectId])
+  @@index([diagramId])
+  @@map("measure_reviews")
+}
+
+model MeasureJiraLink {
+  projectId    String
+  project      Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versionId    String
+  version      ProjectVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  diagramId    String
+  diagram      Diagram        @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  componentId  String
+  measureId    String
+  jiraOrigin   String
+  issueKey     String
+  issueStatus  String
+  syncedAt     DateTime       @default(now())
+  revision     String         @default(cuid())
+
+  @@id([versionId, diagramId, componentId, measureId])
+  @@index([projectId])
+  @@index([diagramId])
+  @@map("measure_jira_links")
 }
 
 // ─── Project Documents ────────────────────────────────────────────────────────
@@ -259,6 +437,7 @@ model ProjectDocument {
   storagePath String
   size        Int
   createdAt   DateTime @default(now())
+  removedAt   DateTime? // Hidden from the working version, retained for releases that captured it
 
   @@index([projectId])
   @@map("project_documents")
@@ -749,6 +928,7 @@ model MeasureEvidence {
   mimeType    String   @default("application/pdf")
   size        Int
   createdAt   DateTime @default(now())
+  removedAt   DateTime? // Detached from working evidence. Released versions can still read it.
 
   @@index([diagramId, measureId])
   @@index([projectId])
@@ -832,7 +1012,7 @@ model Organisation {
 }
 
 // Review of ONE frozen version by an assessor (member of a review team, or admin).
-// The product team's checklist is copied at the start so the review stays stable when the checklist changes later.
+// The product team's checklist is copied from the release, or at assessment start for legacy releases.
 model Assessment {
   id                String         @id @default(cuid())
   projectId         String

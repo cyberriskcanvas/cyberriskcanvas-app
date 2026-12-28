@@ -46,14 +46,16 @@ export function CanvasImportDialog({ diagramId, text, onClose }: Props) {
     setError(null);
     const { nodes: current, edges: currentEdges, viewport, setNodes, setEdges } = useDiagramStore.getState();
     const merged = mergeImportedDiagram({ nodes: current, edges: currentEdges }, parsed);
+    let savedNodes = merged.nodes;
     try {
-      await saveDiagram(diagramId, { nodes: merged.nodes, edges: merged.edges, viewport });
+      const saved = await saveDiagram(diagramId, { nodes: merged.nodes, edges: merged.edges, viewport }, { canvasAutosave: true });
+      if (Array.isArray(saved.nodes)) savedNodes = saved.nodes as typeof merged.nodes;
     } catch (e) {
       setError(t.saveFailed(e instanceof Error ? e.message : String(e)));
       setBusy(false);
       return;
     }
-    setNodes(merged.nodes);
+    setNodes(savedNodes);
     setEdges(merged.edges);
     if (turnsIecOn && projectId) {
       setIecStore(true);

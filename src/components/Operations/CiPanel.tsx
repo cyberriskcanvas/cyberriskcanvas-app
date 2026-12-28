@@ -39,6 +39,7 @@ export function CiPanel({ projectId, refreshKey }: { projectId: string; refreshK
   const [platform, setPlatform] = useState<CiPlatform>('github');
   const [copied, setCopied] = useState(false);
   const [shown, setShown] = useState<{ id: string; source: string } | null>(null);
+  const [origin, setOrigin] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -58,6 +59,7 @@ export function CiPanel({ projectId, refreshKey }: { projectId: string; refreshK
   }, [projectId]);
 
   useEffect(() => { load(); }, [load, refreshKey]);
+  useEffect(() => { setOrigin(window.location.origin); }, []);
 
   async function createToken() {
     if (!newName.trim()) return;
@@ -86,7 +88,6 @@ export function CiPanel({ projectId, refreshKey }: { projectId: string; refreshK
     load();
   }
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const snippet = ciSnippet(platform, origin);
   const hasRuns = (data?.runs.length ?? 0) > 0;
   const steps = [

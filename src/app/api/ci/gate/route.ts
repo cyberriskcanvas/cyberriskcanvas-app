@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
   const version = await resolveCiVersion(ci.projectId, q.get('version'));
   if (!version) return NextResponse.json({ error: 'Version not found' }, { status: 404 });
 
-  const gate = await computeGate(ci.projectId, version.id, params);
+  const gate = await computeGate(ci.projectId, version, params);
   if (q.get('format') === 'junit') {
     return new NextResponse(gateJunit(gate, version.number), { status: gate.pass ? 200 : 422, headers: { 'Content-Type': 'application/xml; charset=utf-8' } });
   }

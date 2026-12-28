@@ -3,7 +3,7 @@ import { authenticateRequest } from '@/lib/apiAuth';
 import { prisma } from '@/lib/db';
 import { assertProjectWriteAccess } from '@/lib/access';
 import { audit } from '@/lib/audit';
-import { freezeActiveVersion } from '@/lib/freeze';
+import { ActiveVersionChanged, freezeActiveVersion } from '@/lib/freeze';
 
 interface RouteContext { params: Promise<{ id: string; vid: string }> }
 
@@ -34,7 +34,16 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
     return NextResponse.json({ error: 'Active version not found.' }, { status: 404 });
   }
 
-  const { nextVersion: newVersion } = await freezeActiveVersion({ projectId, label, frozenByName, userId: authResult.userId });
+  const frozen = await freezeActiveVersion({
+    projectId, label, frozenByName, userId: authResult.userId, expectedVersionId: versionId,
+  }).catch((error: unknown) => {
+    if (!(error instanceof ActiveVersionChanged)) throw error;
+    return null;
+  });
+  if (!frozen) {
+    return NextResponse.json({ error: 'The active version changed. Reload and try again.' }, { status: 409 });
+  }
+  const { nextVersion: newVersion } = frozen;
 
   audit({
     action: 'version.freeze',

@@ -18,13 +18,15 @@ const safe = (s: string) => s.replace(/[→⇒]/g, '->').replace(/✓/g, 'yes').
 export type Cell = string | { text: string; color?: string; bold?: boolean; alignment?: 'left' | 'center' | 'right' };
 
 /** Table with a coloured header row that repeats on every page and striped rows. widths: column index -> millimetres, others share the rest. */
-export function dataTable(head: string[], rows: Cell[][], opts: { fontSize?: number; widths?: Record<number, number>; padding?: number } = {}): Content {
-  const { fontSize = 8, widths = {}, padding = 3 } = opts;
+export function dataTable(head: string[], rows: Cell[][], opts: {
+  fontSize?: number; widths?: Record<number, number>; padding?: number; allowRowBreaks?: boolean;
+} = {}): Content {
+  const { fontSize = 8, widths = {}, padding = 3, allowRowBreaks = false } = opts;
   return {
     fontSize,
     table: {
       headerRows: 1,
-      dontBreakRows: true,
+      dontBreakRows: !allowRowBreaks,
       widths: head.map((_, i) => (widths[i] !== undefined ? widths[i] * MM : '*')),
       body: [
         head.map((h) => ({ text: h, bold: true, color: WHITE })),
@@ -64,6 +66,26 @@ export function inline(text: string): { text: Array<string | { text: string; bol
 export const topBand = (height: number) => (page: number): Content | null =>
   page === 1 ? { canvas: [{ type: 'rect', x: 0, y: 0, w: PAGE_WIDTH, h: height, color: BRAND }] } : null;
 
+export function subHeading(text: string, opts: { margin?: [number, number, number, number]; headlineLevel?: number } = {}): Content {
+  return {
+    text,
+    fontSize: 13,
+    bold: true,
+    color: BRAND,
+    margin: opts.margin ?? [0, 12, 0, 5],
+    ...(opts.headlineLevel !== undefined && { headlineLevel: opts.headlineLevel }),
+  };
+}
+
+export function pdfFooter(left: string, formatPage: (page: number, pages: number) => string): TDocumentDefinitions['footer'] {
+  return (page, pages) => ({
+    columns: [{ text: left }, { text: formatPage(page, pages), alignment: 'right' }],
+    margin: [MARGIN, 10, MARGIN, 0],
+    fontSize: 8,
+    color: '#52525b',
+  });
+}
+
 export function pdfDocument(content: Content, extra: Partial<TDocumentDefinitions> = {}): TDocumentDefinitions {
   return {
     pageSize: 'A4',
@@ -75,10 +97,18 @@ export function pdfDocument(content: Content, extra: Partial<TDocumentDefinition
 }
 
 /** pdfmake and its fonts (about 1 MB) load only when a PDF is made. */
-export async function downloadPdf(definition: TDocumentDefinitions, filename: string): Promise<void> {
+async function createPdfDocument(definition: TDocumentDefinitions) {
   const [pdfModule, fontModule] = await Promise.all([import('pdfmake/build/pdfmake'), import('pdfmake/build/vfs_fonts')]);
   const pdfMake = (pdfModule as unknown as { default?: typeof pdfModule }).default ?? pdfModule;
   const vfs = (fontModule as unknown as { default?: Record<string, string> }).default ?? (fontModule as unknown as Record<string, string>);
   pdfMake.addVirtualFileSystem(vfs);
-  await pdfMake.createPdf(definition).download(filename);
+  return pdfMake.createPdf(definition);
+}
+
+export async function downloadPdf(definition: TDocumentDefinitions, filename: string): Promise<void> {
+  await (await createPdfDocument(definition)).download(filename);
+}
+
+export async function renderPdfBytes(definition: TDocumentDefinitions): Promise<Uint8Array> {
+  return (await createPdfDocument(definition)).getBuffer();
 }

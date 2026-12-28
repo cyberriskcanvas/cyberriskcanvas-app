@@ -1,5 +1,6 @@
 import type { Asset, DiagramNode, Measure, Risk, SecurityTest, Threat } from '@/types';
 import type { Finding } from './modelCheck';
+import { riskAcceptanceState } from './riskPlanning';
 
 export type TaskKind = 'confirm_draft' | 'assess_threat' | 'add_measure' | 'open_measure' | 'failed_test' | 'ci_gate' | 'model_finding';
 
@@ -68,7 +69,7 @@ export function deriveTasks(input: { nodes: DiagramNode[]; gateReasons?: string[
     }
 
     for (const r of risks) {
-      if (r.status === 'mitigated' || r.acceptedBy || measures.some((m) => m.riskId === r.id)) continue;
+      if (r.status === 'mitigated' || riskAcceptanceState(r) === 'accepted' || measures.some((m) => m.riskId === r.id)) continue;
       const threat = threats.find((t) => t.id === r.threatId);
       tasks.push({
         id: `${node.id}:risk:${r.id}`,

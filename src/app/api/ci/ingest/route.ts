@@ -70,6 +70,7 @@ export async function POST(req: NextRequest) {
     }
     if (format && components.length > 0) {
       sbomImport = await ingestSbom({ projectId: ci.projectId, versionId: version.id, fileName: file.name || 'sbom.json', format, components, part });
+      if (!sbomImport) return NextResponse.json({ error: 'The product version was frozen during upload.' }, { status: 409 });
     }
   }
 

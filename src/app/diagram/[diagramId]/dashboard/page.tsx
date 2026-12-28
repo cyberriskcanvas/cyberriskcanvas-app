@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { auth } from '@/lib/auth';
+import { readCiTestRuns } from '@/lib/ciTestRuns';
+import type { DiagramNode } from '@/types';
 import { redirect } from 'next/navigation';
 import { getDiagram } from '@/actions/diagrams';
 import { getActiveVersion } from '@/actions/baselines';
@@ -8,6 +10,11 @@ import { getJourneyData, getDocContext } from '@/actions/productInfo';
 import { annexViiCoverage, generateAnnexII, generateDeclaration } from '@/utils/docGenerators';
 import { getModelCheckDismissed } from '@/actions/modelCheck';
 import DashboardClient from '@/components/Dashboard/DashboardClient';
+import { readSecurityRequirements } from '@/utils/productSecurityRequirements';
+import { withAvailableMeasureEvidence } from '@/lib/reportMeasureEvidence';
+import { readRequirementEvidenceRecords } from '@/lib/requirementEvidence';
+import { readMeasureDiagrams } from '@/lib/releaseDiagrams';
+import { collectRequirementTests, requirementTestKey } from '@/utils/requirementVerification';
 
 interface Props {
   params: Promise<{ diagramId: string }>;
@@ -30,6 +37,19 @@ export default async function DashboardPage({ params }: Props) {
   const { diagramId } = await params;
   const diagram = await getDiagram(diagramId);
   const [activeVersion, iec62443, journey, modelDismissed, docs] = await Promise.all([getActiveVersion(diagram.projectId), getIec62443(diagram.projectId), getJourneyData(diagram.projectId), getModelCheckDismissed(diagram.projectId), getDocContext(diagram.projectId)]);
+  const nodes = diagram.nodes as DiagramNode[];
+  const requirements = readSecurityRequirements(activeVersion?.securityRequirements);
+  const requirementTestKeys = new Set(requirements.flatMap(({ testLinks }) => (testLinks ?? []).map(requirementTestKey)));
+  const requirementEvidenceIds = [...new Set(requirements.flatMap(({ evidenceIds }) => evidenceIds ?? []))];
+  const hasCiTests = nodes.some((node) => node.data.securityTests?.some((test) => test.ciSource));
+  const [ciLatest, [reportDiagram], requirementDiagrams, requirementEvidence] = await Promise.all([
+    activeVersion && (hasCiTests || requirementTestKeys.size > 0) ? readCiTestRuns(diagram.projectId, activeVersion.id) : [],
+    withAvailableMeasureEvidence(diagram.projectId, [{ id: diagramId, nodes }]),
+    requirementTestKeys.size > 0 ? readMeasureDiagrams([diagram.projectId]) : [],
+    readRequirementEvidenceRecords(diagram.projectId, requirementEvidenceIds),
+  ]);
+  const requirementTests = collectRequirementTests(requirementDiagrams, ciLatest)
+    .filter((test) => requirementTestKeys.has(requirementTestKey(test)));
   const annexVii = annexViiCoverage(docs.data, docs.facts, generateAnnexII(docs.data, docs.facts, 'en').missing.length === 0, generateDeclaration(docs.data, docs.facts, 'en').missing.length === 0);
 
   return (
@@ -37,7 +57,14 @@ export default async function DashboardPage({ params }: Props) {
       diagramId={diagramId}
       projectId={diagram.projectId}
       diagramName={diagram.project.name || diagram.name}
-      initialNodes={diagram.nodes as unknown[]}
+      versionId={activeVersion?.id ?? null}
+      initialNodes={reportDiagram.nodes}
+      ciLatest={ciLatest}
+      requirements={requirements}
+      requirementVerification={{
+        tests: requirementTests,
+        evidence: requirementEvidence.map(({ id, name, diagramName, removed }) => ({ id, name, diagramName, available: !removed })),
+      }}
       iec62443={iec62443}
       craChecklist={journey.checklist}
       operatingProfile={journey.operatingProfile ?? null}

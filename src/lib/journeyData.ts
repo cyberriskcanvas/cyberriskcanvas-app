@@ -8,12 +8,19 @@ import { incidentCounts } from '@/features/server';
 import { generateAnnexII, generateDeclaration, type ProductFacts } from '@/utils/docGenerators';
 import type { JourneyData } from '@/utils/deriveJourney';
 
+export type JourneyLoaded = JourneyData & {
+  sdl: { done: number };
+  projectName: string;
+  productFamily: string | null;
+  orgChecklist: CraChecklist;
+};
+
 /** Everything the CRA roadmap needs besides the diagram and the CI runs. No access check: callers do that. */
-export async function loadJourneyData(projectId: string): Promise<JourneyData & { sdl: { done: number }; projectName: string; orgChecklist: CraChecklist }> {
+export async function loadJourneyData(projectId: string): Promise<JourneyLoaded> {
   const [project, org, frozen, sbomCount, lastScan, assessment, incidents] = await Promise.all([
     prisma.project.findUnique({
       where: { id: projectId },
-      select: { name: true, craClass: true, intendedPurpose: true, supportPeriodEnd: true, supportPeriodRationale: true, craChecklist: true, docData: true, operatingProfile: true },
+      select: { name: true, craClass: true, intendedPurpose: true, productFamily: true, supportPeriodEnd: true, supportPeriodRationale: true, craChecklist: true, docData: true, operatingProfile: true },
     }),
     getOrg(),
     prisma.projectVersion.count({ where: { projectId, status: 'frozen' } }),
@@ -28,6 +35,7 @@ export async function loadJourneyData(projectId: string): Promise<JourneyData & 
   return {
     craClass: project.craClass,
     intendedPurpose: project.intendedPurpose,
+    productFamily: project.productFamily,
     supportPeriodEnd: project.supportPeriodEnd?.toISOString() ?? null,
     supportPeriodRationale: project.supportPeriodRationale,
     operatingProfile,
@@ -46,7 +54,7 @@ export async function loadJourneyData(projectId: string): Promise<JourneyData & 
 }
 
 /** Whether the generated documents still have open points (used by the roadmap). */
-function docsReady(
+export function docsReady(
   project: { name: string; craClass: string | null; intendedPurpose: string | null; supportPeriodEnd: Date | null; supportPeriodRationale: string | null; docData: unknown; operatingProfile?: unknown },
   contact: string | null,
   company: string | null,

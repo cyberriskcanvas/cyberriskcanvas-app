@@ -8,6 +8,7 @@ import { visibleProjectIds } from '@/actions/projects';
  * Component inventory of the products the caller can see.
  * ?q=  part of a purl, name or license, or a CVE/GHSA id (aliases: purl, name, license, cve)
  * ?project=<id>[&version=N]  one product (and version) instead of all
+ * ?reportedVersions=1  keep separate reported versions within a selected product
  */
 export async function GET(req: NextRequest) {
   const authResult = await authenticateRequest(req);
@@ -34,5 +35,8 @@ export async function GET(req: NextRequest) {
     versionIds = version ? [version.id] : [];
   }
 
-  return NextResponse.json(await listComponents({ projectIds: projectIds ?? undefined, versionIds, query }));
+  return NextResponse.json(await listComponents({
+    projectIds: projectIds ?? undefined, versionIds, query,
+    includeReportedVersions: !!project && p.get('reportedVersions') === '1',
+  }));
 }

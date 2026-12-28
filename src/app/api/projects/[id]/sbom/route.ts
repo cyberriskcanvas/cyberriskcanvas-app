@@ -69,5 +69,6 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
   }
 
   const result = await ingestSbom({ projectId, versionId: activeVersion.id, fileName: file.name, format, components });
+  if (!result) return NextResponse.json({ error: 'The product version was frozen during upload.' }, { status: 409 });
   return NextResponse.json(result);
 }

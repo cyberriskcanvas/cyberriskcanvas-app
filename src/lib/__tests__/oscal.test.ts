@@ -37,6 +37,7 @@ describe('NIST OSCAL v1.1.0 Assessment Results Generator', () => {
         level: 'high',
         status: 'open',
         mitigation: 'Implement secure boot with hardware root-of-trust',
+        treatment: { assets: [], measures: [] },
         componentId: 'node-1',
         componentLabel: 'Gateway Controller',
         componentType: 'hardware',

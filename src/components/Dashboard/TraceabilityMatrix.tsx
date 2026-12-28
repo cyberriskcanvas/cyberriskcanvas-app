@@ -1,9 +1,13 @@
 'use client';
 
-import { Link, CheckCircle2, XCircle, AlertTriangle, ShieldCheck } from 'lucide-react';
+import { Link, Paperclip, CheckCircle2, XCircle, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { cn } from '@/utils/cn';
 import type { TraceabilityRow } from '@/utils/aggregateDiagram';
 import { useT } from '@/hooks/useT';
+import { useVerificationT } from '@/i18n/verification';
+import { useSecurityRequirementsT } from '@/i18n/securityRequirements';
+import { measureEvidenceDownloadHref } from '@/utils/measureEvidence';
+import { requirementCode } from '@/utils/productSecurityRequirements';
 
 const RISK_LEVEL_COLORS: Record<string, string> = {
   critical: 'bg-red-100 text-red-700',
@@ -14,9 +18,11 @@ const RISK_LEVEL_COLORS: Record<string, string> = {
   '-': 'bg-gray-100 text-gray-400',
 };
 
-export function TraceabilityMatrix({ rows }: { rows: TraceabilityRow[] }) {
+export function TraceabilityMatrix({ rows, projectId }: { rows: TraceabilityRow[]; projectId: string }) {
   const t = useT();
   const tm = t.traceability;
+  const verificationT = useVerificationT();
+  const requirementT = useSecurityRequirementsT();
 
   const complete = rows.filter((r) => r.complete).length;
   const total = rows.length;
@@ -52,22 +58,24 @@ export function TraceabilityMatrix({ rows }: { rows: TraceabilityRow[] }) {
           </div>
 
           {/* Table */}
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-xs border-collapse">
               <thead>
                 <tr className="border-b border-[#e5e1d8]">
                   <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{tm.component}</th>
                   <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{tm.threat}</th>
                   <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{tm.riskLevel}</th>
+                  <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{requirementT.title}</th>
                   <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{tm.measure}</th>
                   <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{tm.resolution}</th>
-                  <th className="text-center py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{tm.status}</th>
+                  <th className="text-left py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{verificationT.title}</th>
+                  <th className="text-center py-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-[#6b6460] whitespace-nowrap">{tm.documentation}</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
                   <tr
-                    key={row.measureId}
+                    key={JSON.stringify([row.componentId, row.measureId])}
                     className={cn(
                       'border-b border-[#e5e1d8]/60 transition-colors hover:bg-[#f4f1ec]/50',
                       row.complete ? 'bg-green-50/40' : 'bg-red-50/20',
@@ -94,6 +102,19 @@ export function TraceabilityMatrix({ rows }: { rows: TraceabilityRow[] }) {
                       )}
                     </td>
 
+                    <td className="py-2.5 px-2">
+                      {row.requirements.length ? (
+                        <ul className="space-y-0.5">
+                          {row.requirements.map(({ id, requirement }) => (
+                            <li key={id} className={cn(!requirement && 'text-amber-800')}>
+                              {requirement ? `${requirementCode(requirement.number)} · ${requirement.title}` : requirementT.missing}
+                              {requirement?.archived && <> · {requirementT.archived}</>}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : '—'}
+                    </td>
+
                     {/* Measure title */}
                     <td className="py-2.5 px-2 max-w-[160px]">
                       <span className="text-[#1a1917] line-clamp-2">{row.measureTitle}</span>
@@ -107,6 +128,15 @@ export function TraceabilityMatrix({ rows }: { rows: TraceabilityRow[] }) {
                           <Link size={9} />{tm.evidenceLink}
                         </a>
                       )}
+                      {!row.riskAccepted && row.evidenceFiles?.map((file) => (
+                        <a
+                          key={file.id}
+                          href={measureEvidenceDownloadHref(projectId, file.id)}
+                          className="mt-0.5 flex items-center gap-0.5 break-all text-[10px] text-[#1e293b] hover:underline"
+                        >
+                          <Paperclip size={9} className="shrink-0" />{file.name}
+                        </a>
+                      ))}
                     </td>
 
                     {/* Resolution type */}
@@ -130,8 +160,29 @@ export function TraceabilityMatrix({ rows }: { rows: TraceabilityRow[] }) {
                       )}
                     </td>
 
-                    {/* Ampel status */}
+                    <td className="py-2.5 px-2">
+                      <p className={cn('font-medium',
+                        row.verification.status === 'verified' && 'text-green-700',
+                        ['failed', 'missing'].includes(row.verification.status) && 'text-red-700')}>
+                        {verificationT.statuses[row.verification.status]}
+                      </p>
+                      {row.verification.tests.length > 0 && (
+                        <ul className="mt-1 space-y-0.5 text-[#6b6460]">
+                          {row.verification.tests.map((test) => (
+                            <li key={test.id}>
+                              {test.status === 'missing' ? verificationT.deletedTest : test.title}
+                              {' · '}{verificationT.testStatuses[test.status]}
+                              {test.requirementId && <> · {test.requirementId}</>}
+                              {test.ciSource && <> · CI {test.ciSource.toUpperCase()}</>}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+
+                    {/* Evidence completeness */}
                     <td className="py-2.5 px-2 text-center">
+                      <span className="sr-only">{row.complete ? tm.complete : tm.incomplete}</span>
                       {row.complete ? (
                         <CheckCircle2 size={16} className="mx-auto text-green-600" />
                       ) : (

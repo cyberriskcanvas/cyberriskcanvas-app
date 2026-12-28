@@ -1,6 +1,20 @@
 import { create } from 'zustand';
 import { applyNodeChanges, applyEdgeChanges, type NodeChange, type EdgeChange, type Viewport } from '@xyflow/react';
-import type { DiagramNode, DiagramEdge, CollabUser, CollabCursor, NodeData, EdgeData } from '@/types';
+import type { DiagramNode, DiagramEdge, CollabUser, CollabCursor, NodeData, EdgeData, Risk, Measure } from '@/types';
+import { readMeasurePlanning, type MeasurePlanningState } from '@/utils/measurePlanning';
+import { applyRiskPlanningUpdates, type RiskPlanningUpdate } from '@/utils/bulkRiskPlanning';
+import { applyImportedRisks, type ImportedRiskChange } from '@/utils/riskSpreadsheet';
+import { preserveScopedRisk } from '@/utils/riskAssessment';
+import { preserveLibraryUpdates } from '@/utils/componentLibraryUpdates';
+import { applyThreatReview, type ThreatReviewChange } from '@/utils/threatSuggestionReview';
+
+function mapNodeData(nodes: DiagramNode[], id: string, transform: (data: NodeData) => NodeData): DiagramNode[] {
+  return nodes.map((node) => {
+    if (node.id !== id) return node;
+    const data = transform(node.data);
+    return data === node.data ? node : { ...node, data };
+  });
+}
 
 interface DiagramStore {
   diagramId: string | null;
@@ -14,6 +28,8 @@ interface DiagramStore {
   isDetailPanelOpen: boolean;
   /** One-shot request for the detail panel to open a specific tab (set by the task view). */
   detailTab: string | null;
+  focusedMeasureId: string | null;
+  pendingMeasureEdit: symbol | null;
 
   setDiagramId: (id: string) => void;
   setNodes: (nodes: DiagramNode[]) => void;
@@ -22,7 +38,14 @@ interface DiagramStore {
   onNodesChange: (changes: NodeChange<DiagramNode>[]) => void;
   onEdgesChange: (changes: EdgeChange<DiagramEdge>[]) => void;
   addNode: (node: DiagramNode) => void;
-  updateNodeData: (id: string, data: Partial<NodeData>) => void;
+  updateNodeData: (id: string, data: Partial<NodeData>, options?: { measureEdit?: boolean }) => void;
+  applyLibraryUpdate: (componentId: string, additions: Partial<NodeData>) => void;
+  replaceRisk: (componentId: string, risk: Risk, measure?: Measure) => void;
+  applyRiskPlans: (updates: RiskPlanningUpdate[]) => void;
+  applyRiskImport: (changes: ImportedRiskChange[]) => void;
+  applyThreatReview: (componentId: string, change: ThreatReviewChange) => void;
+  setMeasureLinks: (componentId: string, measureId: string, testIds: string[], requirementIds: string[]) => void;
+  setMeasurePlan: (componentId: string, measureId: string, plan: MeasurePlanningState) => void;
   updateEdgeData: (id: string, patch: Partial<EdgeData> & { label?: string }) => void;
   duplicateNode: (id: string) => void;
   deleteNode: (id: string) => void;
@@ -36,12 +59,11 @@ interface DiagramStore {
   removeCollaborator: (userId: string) => void;
   setCollaborators: (users: CollabUser[]) => void;
   updateCursor: (cursor: CollabCursor) => void;
-  removeCursor: (userId: string) => void;
 
   selectNode: (id: string | null) => void;
   selectEdge: (id: string | null) => void;
   closeDetailPanel: () => void;
-  openNodeTab: (id: string, tab: string) => void;
+  openNodeTab: (id: string, tab: string, measureId?: string | null) => void;
   clearDetailTab: () => void;
 }
 
@@ -54,10 +76,14 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
   cursors: new Map(),
   selectedNodeId: null,
   detailTab: null,
+  focusedMeasureId: null,
+  pendingMeasureEdit: null,
   selectedEdgeId: null,
   isDetailPanelOpen: false,
 
-  setDiagramId: (id) => set({ diagramId: id }),
+  setDiagramId: (id) => set((state) => state.diagramId === id ? state : {
+    diagramId: id, focusedMeasureId: null, pendingMeasureEdit: null,
+  }),
   setNodes: (nodes) => set({ nodes }),
   setEdges: (edges) => set({ edges }),
   setViewport: (viewport) => set({ viewport }),
@@ -74,9 +100,64 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
 
   addNode: (node) => set((state) => ({ nodes: [...state.nodes, node] })),
 
-  updateNodeData: (id, data) =>
+  updateNodeData: (id, data, { measureEdit = false } = {}) =>
     set((state) => ({
-      nodes: state.nodes.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...data } } : n)),
+      nodes: mapNodeData(state.nodes, id, (current) => ({ ...current, ...data })),
+      pendingMeasureEdit: measureEdit ? Symbol() : state.pendingMeasureEdit,
+    })),
+
+  applyLibraryUpdate: (componentId, additions) =>
+    set((state) => ({
+      nodes: mapNodeData(state.nodes, componentId, (current) => preserveLibraryUpdates(current, additions)),
+    })),
+
+  replaceRisk: (componentId, risk, measure) =>
+    set((state) => ({
+      nodes: mapNodeData(state.nodes, componentId, (data) => {
+        const risks = data.risks?.map((entry) => entry.id === risk.id ? preserveScopedRisk(risk, entry) : entry);
+        const measures = data.measures ?? [];
+        return {
+          ...data, risks,
+          ...(measure && !measures.some(({ id }) => id === measure.id) && {
+            measures: [...measures, measure],
+            riskMeasureRevision: Math.max(data.riskMeasureRevision ?? 0, measure.riskCreationRevision ?? 0),
+          }),
+        };
+      }),
+    })),
+
+  applyRiskPlans: (updates) => set((state) => ({ nodes: applyRiskPlanningUpdates(state.nodes, updates) })),
+
+  applyRiskImport: (changes) => set((state) => ({ nodes: applyImportedRisks(state.nodes, changes) })),
+
+  applyThreatReview: (componentId, change) =>
+    set((state) => ({
+      nodes: mapNodeData(state.nodes, componentId, (data) => applyThreatReview(data, change)),
+    })),
+
+  setMeasureLinks: (componentId, measureId, testIds, requirementIds) =>
+    set((state) => ({
+      nodes: mapNodeData(state.nodes, componentId, (data) => {
+        if (!data.measures?.some((measure) => measure.id === measureId)) return data;
+        const measures = data.measures.map((measure) =>
+          measure.id === measureId ? { ...measure, securityTestIds: testIds, securityRequirementIds: requirementIds } : measure,
+        );
+        return { ...data, measures };
+      }),
+    })),
+
+  setMeasurePlan: (componentId, measureId, plan) =>
+    set((state) => ({
+      nodes: mapNodeData(state.nodes, componentId, (data) => {
+        if (!data.measures?.some((measure) => measure.id === measureId && (measure.planningRevision ?? 0) <= plan.revision)) return data;
+        const measures = data.measures.map((measure) => measure.id === measureId && (measure.planningRevision ?? 0) <= plan.revision ? {
+          ...measure, owner: plan.owner || undefined, ownerUserId: plan.ownerUserId ?? undefined,
+          deputy: plan.deputy ?? undefined,
+          dueDate: plan.dueDate ?? undefined, planningRevision: plan.revision,
+          status: readMeasurePlanning(measure).riskAccepted === plan.riskAccepted ? plan.status : measure.status,
+        } : measure);
+        return { ...data, measures };
+      }),
     })),
 
   updateEdgeData: (id, patch) =>
@@ -189,16 +270,11 @@ export const useDiagramStore = create<DiagramStore>((set) => ({
       return { cursors: next };
     }),
 
-  removeCursor: (userId) =>
-    set((state) => {
-      const next = new Map(state.cursors);
-      next.delete(userId);
-      return { cursors: next };
-    }),
-
-  selectNode: (id) => set({ selectedNodeId: id, selectedEdgeId: null, isDetailPanelOpen: id !== null }),
-  selectEdge: (id) => set({ selectedEdgeId: id, selectedNodeId: null, isDetailPanelOpen: id !== null }),
-  openNodeTab: (id, tab) => set({ selectedNodeId: id, selectedEdgeId: null, isDetailPanelOpen: true, detailTab: tab }),
+  selectNode: (id) => set({ selectedNodeId: id, selectedEdgeId: null, isDetailPanelOpen: id !== null, focusedMeasureId: null }),
+  selectEdge: (id) => set({ selectedEdgeId: id, selectedNodeId: null, isDetailPanelOpen: id !== null, focusedMeasureId: null }),
+  openNodeTab: (id, tab, measureId = null) => set({
+    selectedNodeId: id, selectedEdgeId: null, isDetailPanelOpen: true, detailTab: tab, focusedMeasureId: measureId,
+  }),
   clearDetailTab: () => set({ detailTab: null }),
-  closeDetailPanel: () => set({ isDetailPanelOpen: false, selectedNodeId: null, selectedEdgeId: null }),
+  closeDetailPanel: () => set({ isDetailPanelOpen: false, selectedNodeId: null, selectedEdgeId: null, focusedMeasureId: null }),
 }));

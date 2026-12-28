@@ -1,5 +1,6 @@
 import { runCveScan } from './cveScan';
 import { runReminders } from './reminders';
+import { writePortfolioSnapshots } from './portfolioSnapshots';
 
 // Background jobs inside the server process, on by default. The database lock of runCveScan keeps
 // several instances (or the optional external trigger) from running the same job twice.
@@ -43,4 +44,8 @@ export function startBackgroundJobs() {
   });
   setTimeout(remind, 2 * 60 * 1000).unref();
   setInterval(remind, HOUR_MS).unref();
+
+  const snapshotPortfolio = () => guarded('portfolio-snapshots', async () => { await writePortfolioSnapshots(); });
+  setTimeout(snapshotPortfolio, FIRST_RUN_DELAY_MS).unref();
+  setInterval(snapshotPortfolio, HOUR_MS).unref();
 }

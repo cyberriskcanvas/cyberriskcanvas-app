@@ -10,9 +10,15 @@ import { IEC62443Tab } from './tabs/IEC62443Tab';
 import { NodeTodo } from './NodeTodo';
 import { SecurityTestsTab } from './tabs/SecurityTestsTab';
 import { EdgeOverviewTab } from './tabs/EdgeOverviewTab';
+import { IecConduitEditor } from './tabs/IecConduitEditor';
 import { cn } from '@/utils/cn';
 import type { NodeData, Risk, SecurityTest } from '@/types';
 import { useTourStore } from '@/store/tourStore';
+import { useComponentLibraryT } from '@/i18n/componentLibrary';
+import { additionsThrough, libraryUsage } from '@/utils/componentLibraryUpdates';
+import { ComponentLibraryReviews } from './ComponentLibraryReviews';
+import { latestLibraryRevision } from '@/utils/componentLibraryRevisions';
+import type { ProductSecurityRequirement } from '@/utils/productSecurityRequirements';
 
 interface Tab {
   id: string;
@@ -28,7 +34,11 @@ const MIN_WIDTH = 280;
 const MAX_WIDTH = 640;
 const DEFAULT_WIDTH = 380;
 
-export function DetailPanel() {
+export function DetailPanel({ editableVersionId, requirements, onRequirementsChange }: {
+  editableVersionId: string | null; requirements: ProductSecurityRequirement[];
+  onRequirementsChange: (requirements: ProductSecurityRequirement[]) => void;
+}) {
+  const library = useComponentLibraryT();
   const { selectedNodeId, selectedEdgeId, nodes, edges, closeDetailPanel } = useDiagramStore();
   const activeVersion = useProjectStore((s) => s.activeVersion);
   const iec62443 = useProjectStore((s) => s.iec62443);
@@ -134,6 +144,7 @@ export function DetailPanel() {
         </div>
         <div className="flex-1 overflow-y-auto">
           <EdgeOverviewTab edgeId={selectedEdgeId} edge={edge} />
+          {iec62443 && <IecConduitEditor key={edge.id} edge={edge} nodes={nodes} versionId={editableVersionId} />}
         </div>
       </div>
     );
@@ -146,6 +157,8 @@ export function DetailPanel() {
   if (!node || node.type === 'note') return null;
 
   const data = node.data as NodeData;
+  const libraryPin = libraryUsage(data);
+  const latestRevision = libraryPin ? latestLibraryRevision(libraryPin) : null;
   const nodeType = node.type ?? 'hardware';
   const isBoundary = nodeType === 'boundary';
 
@@ -194,6 +207,13 @@ export function DetailPanel() {
             )}
           </div>
           <h2 className="mt-0.5 truncate text-sm font-semibold text-[#1a1917]">{String(data.label)}</h2>
+          {libraryPin && typeof libraryPin.name === 'string' && (
+            <p className="mt-0.5 break-words text-xs text-[#6b6460]">
+              {library.pinned(libraryPin.name, libraryPin.version)}
+              {additionsThrough(libraryPin) > libraryPin.version && ` · ${library.additionsThrough(additionsThrough(libraryPin))}`}
+              {latestRevision !== null && latestRevision > libraryPin.version && ` · ${library.latestRevision(latestRevision)}`}
+            </p>
+          )}
         </div>
         <button
           onClick={closeDetailPanel}
@@ -204,6 +224,7 @@ export function DetailPanel() {
       </div>
 
       {!isBoundary && <NodeTodo nodeId={selectedNodeId} onOpen={(tab) => setActiveTab(tabFor(tab))} />}
+      {libraryPin && <ComponentLibraryReviews key={selectedNodeId} componentId={selectedNodeId} versionId={editableVersionId} data={data} onOpen={setActiveTab} />}
 
       {/* Tab bar */}
       <div className="relative w-full shrink-0 border-b border-[#e5e1d8] bg-[#faf9f7]">
@@ -259,11 +280,12 @@ export function DetailPanel() {
 
       {/* Tab content */}
       <div className="flex-1 overflow-y-auto">
-        {activeTab === 'overview' && <OverviewTab key={selectedNodeId} nodeId={selectedNodeId} data={data} nodeType={nodeType} />}
+        {activeTab === 'overview' && <OverviewTab key={selectedNodeId} nodeId={selectedNodeId} data={data} nodeType={nodeType}
+          editableVersionId={editableVersionId} requirements={requirements} onRequirementsChange={onRequirementsChange} />}
         {activeTab === 'assets' && <AssetsTab nodeId={selectedNodeId} data={data} />}
         {activeTab === 'risks' && <RiskFlowTab key={selectedNodeId} nodeId={selectedNodeId} nodeType={nodeType} data={data} readOnly={isLocked} />}
         {activeTab === 'iec62443' && iec62443 && <IEC62443Tab nodeId={selectedNodeId} nodeType={nodeType} data={data} />}
-        {activeTab === 'security-tests' && <SecurityTestsTab nodeId={selectedNodeId} data={data} />}
+        {activeTab === 'security-tests' && <SecurityTestsTab key={selectedNodeId} nodeId={selectedNodeId} data={data} editableVersionId={editableVersionId} />}
       </div>
 
     </div>

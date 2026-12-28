@@ -1,4 +1,6 @@
+import fs from 'fs/promises';
 import path from 'path';
+import { NextResponse } from 'next/server';
 
 export {
   MAX_PDF_SIZE,
@@ -41,4 +43,51 @@ export function sanitizeFilename(raw: string): string {
     .replace(/\.{2,}/g, '.')
     .slice(0, 200)
     .trim() || 'document.pdf';
+}
+
+export async function serveStoredFile(
+  resolvePath: (storagePath: string) => string,
+  storagePath: string,
+  { filename, contentType, download, invalidPathError, notFoundError }: {
+    filename: string;
+    contentType: string;
+    download: boolean;
+    invalidPathError: string;
+    notFoundError: string;
+  },
+): Promise<NextResponse> {
+  let absPath: string;
+  try {
+    absPath = resolvePath(storagePath);
+  } catch {
+    return NextResponse.json({ error: invalidPathError }, { status: 500 });
+  }
+  let fileBuffer: Buffer;
+  try {
+    fileBuffer = await fs.readFile(absPath);
+  } catch {
+    return NextResponse.json({ error: notFoundError }, { status: 404 });
+  }
+  const encodedName = encodeURIComponent(sanitizeFilename(filename));
+  const disposition = download
+    ? `attachment; filename*=UTF-8''${encodedName}`
+    : `inline; filename*=UTF-8''${encodedName}`;
+  return new NextResponse(new Uint8Array(fileBuffer), {
+    status: 200,
+    headers: {
+      'Content-Type': contentType,
+      'Content-Disposition': disposition,
+      'Content-Length': String(fileBuffer.length),
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+    },
+  });
+}
+
+export async function unlinkStoredFile(absPath: string, label: string): Promise<void> {
+  try {
+    await fs.unlink(absPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error(`${label} cleanup failed`, error);
+  }
 }

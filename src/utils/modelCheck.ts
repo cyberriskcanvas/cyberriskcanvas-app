@@ -282,3 +282,16 @@ export function applyDismissals(findings: Finding[], dismissed: Record<string, s
   const done = findings.filter((f) => f.id in dismissed).map((f) => ({ finding: f, reason: dismissed[f.id] }));
   return { open, covered, dismissed: done };
 }
+
+export function assessModelGate(
+  diagrams: readonly (Pick<ModelCheckInput, 'nodes' | 'edges'> & { id: string })[],
+  context: Omit<ModelCheckInput, 'nodes' | 'edges'>,
+  dismissed: Record<string, string>,
+) {
+  const results = diagrams.map(({ id, nodes, edges }) => ({
+    diagramId: id,
+    ...applyDismissals(checkModel({ ...context, nodes, edges }), dismissed),
+  }));
+  const openHighFindings = results.reduce((total, { open }) => total + open.filter(({ severity }) => severity === 'high').length, 0);
+  return { openHighFindings, results };
+}

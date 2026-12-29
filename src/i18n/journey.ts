@@ -15,6 +15,8 @@ const en = {
     label: (n: number, total: number) => `Next step · ${n}/${total}`,
     open: 'Open roadmap',
     allDone: 'All roadmap stations are done.',
+    dismiss: 'Hide next step bar',
+    show: 'Next step',
   },
   art14: {
     title: (n: number) => (n === 1 ? 'Art. 14 reporting case open' : `${n} Art. 14 reporting cases open`),
@@ -170,6 +172,8 @@ const de: typeof en = {
     label: (n, total) => `Nächster Schritt · ${n}/${total}`,
     open: 'Fahrplan öffnen',
     allDone: 'Alle Stationen des Fahrplans sind erledigt.',
+    dismiss: 'Nächster-Schritt-Leiste ausblenden',
+    show: 'Nächster Schritt',
   },
   art14: {
     title: (n) => (n === 1 ? 'Art.-14-Meldefall offen' : `${n} Art.-14-Meldefälle offen`),

@@ -115,6 +115,8 @@ export default function DiagramEditorClient({
   const loadJourney = useJourneyStore((s) => s.load);
   useEffect(() => { loadJourney(diagram.projectId); }, [loadJourney, diagram.projectId, activeTab]);
   const [csafStep, setCsafStep] = useState<'gate' | 'reporting'>('gate');
+  const [nextStepHidden, setNextStepHidden] = useState(false);
+  const [assessmentFocus, setAssessmentFocus] = useState<{ componentId: string; view: 'risks' | 'assets' } | null>(null);
   const openTab = (tab: ProjectTab, step?: 'reporting') => {
     setSkipAutoTour(false);
     if (tab === 'csaf') setCsafStep(step ?? 'gate');
@@ -204,16 +206,25 @@ export default function DiagramEditorClient({
               {label}
             </button>
           ))}
+          {activeTab !== 'tasks' && nextStepHidden && (
+            <button type="button" onClick={() => setNextStepHidden(false)}
+              className="ml-auto rounded-md border border-[#e5e1d8] px-2 py-1 text-xs font-medium text-[#6b6460] hover:bg-[#f4f1ec] hover:text-[#1a1714]">
+              {journeyT.bar.show}
+            </button>
+          )}
         </nav>
 
         <Art14Banner projectId={diagram.projectId} refreshKey={activeTab} onOpen={() => openTab('csaf', 'reporting')} />
-        {activeTab !== 'tasks' && <NextStepBar currentTab={activeTab} onNavigate={openTab} onOpenRoadmap={() => setActiveTab('tasks')} />}
+        {activeTab !== 'tasks' && !nextStepHidden && (
+          <NextStepBar currentTab={activeTab} onNavigate={openTab} onOpenRoadmap={() => setActiveTab('tasks')}
+            onDismiss={() => setNextStepHidden(true)} />
+        )}
 
         {activeTab === 'design' && <BaselineBanner />}
 
         {activeTab === 'assessment' && (
           <RiskAssessmentView
-            key={JSON.stringify([diagram.id, currentVersionId, initialAssessmentView, riskAssessmentTarget])}
+            key={JSON.stringify([diagram.id, currentVersionId, assessmentFocus?.view ?? initialAssessmentView, assessmentFocus?.componentId ?? null, riskAssessmentTarget])}
             diagramId={diagram.id}
             projectId={diagram.projectId}
             userId={user.id}
@@ -225,7 +236,8 @@ export default function DiagramEditorClient({
             requirements={requirements}
             onRequirementsChange={mergeRequirements}
             onOpenDesign={() => openTab('design')}
-            initialView={initialAssessmentView}
+            initialView={assessmentFocus?.view ?? initialAssessmentView}
+            initialComponentId={assessmentFocus?.componentId}
             onOpenComponent={(componentId, tab) => {
               useDiagramStore.getState().openNodeTab(componentId, tab);
               setSkipAutoTour(true);
@@ -257,7 +269,15 @@ export default function DiagramEditorClient({
               <div data-tour="risk-matrix" className="absolute right-full top-[48%] w-1 h-1 pointer-events-none" />
               <div data-tour="measures-tracker" className="absolute right-full top-[65%] w-1 h-1 pointer-events-none" />
             </div>
-            <DetailPanel editableVersionId={editableVersionId} requirements={requirements} onRequirementsChange={mergeRequirements} />
+            <DetailPanel
+              editableVersionId={editableVersionId}
+              requirements={requirements}
+              onRequirementsChange={mergeRequirements}
+              onOpenAssessment={(componentId, view) => {
+                setAssessmentFocus({ componentId, view });
+                openTab('assessment');
+              }}
+            />
             {showVersions && (
               <VersionPanel
                 diagramId={diagram.id}
@@ -336,6 +356,8 @@ export default function DiagramEditorClient({
               <span>·</span>
               <span><kbd className="rounded bg-[#f4f1ec] px-1 font-mono text-[#6b6460]">Del</kbd> {t.footer.deleteHint}</span>
             </>
+          ) : activeTab === 'assessment' ? (
+            <span>CyberRisk Canvas · {riskAssessmentT.title}</span>
           ) : activeTab === 'documents' ? (
             <span>CyberRisk Canvas · {journeyT.tabs.documents}</span>
           ) : activeTab === 'csaf' ? (

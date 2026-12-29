@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { X, Info, Database, Activity, ShieldCheck, FlaskConical, ChevronLeft, ChevronRight, ArrowRight } from 'lucide-react';
+import { X, Info, Database, Activity, ShieldCheck, FlaskConical, ChevronLeft, ChevronRight, ArrowRight, Table2 } from 'lucide-react';
+import { useRiskAssessmentT } from '@/i18n/riskAssessment';
 import { useDiagramStore } from '@/store/diagramStore';
 import { useProjectStore } from '@/store/projectStore';
 import { useT } from '@/hooks/useT';
@@ -34,11 +35,13 @@ const MIN_WIDTH = 280;
 const MAX_WIDTH = 640;
 const DEFAULT_WIDTH = 380;
 
-export function DetailPanel({ editableVersionId, requirements, onRequirementsChange }: {
+export function DetailPanel({ editableVersionId, requirements, onRequirementsChange, onOpenAssessment }: {
   editableVersionId: string | null; requirements: ProductSecurityRequirement[];
   onRequirementsChange: (requirements: ProductSecurityRequirement[]) => void;
+  onOpenAssessment?: (componentId: string, view: 'risks' | 'assets') => void;
 }) {
   const library = useComponentLibraryT();
+  const riskAssessmentT = useRiskAssessmentT();
   const { selectedNodeId, selectedEdgeId, nodes, edges, closeDetailPanel } = useDiagramStore();
   const activeVersion = useProjectStore((s) => s.activeVersion);
   const iec62443 = useProjectStore((s) => s.iec62443);
@@ -215,12 +218,26 @@ export function DetailPanel({ editableVersionId, requirements, onRequirementsCha
             </p>
           )}
         </div>
-        <button
-          onClick={closeDetailPanel}
-          className="ml-2 flex h-7 w-7 items-center justify-center rounded-lg text-[#c8c0b0] hover:bg-[#f4f1ec] hover:text-[#1a1917]"
-        >
-          <X size={16} />
-        </button>
+        <div className="ml-2 flex shrink-0 items-center gap-1">
+          {!isBoundary && onOpenAssessment && (
+            <button
+              type="button"
+              onClick={() => onOpenAssessment(selectedNodeId, activeTab === 'assets' ? 'assets' : 'risks')}
+              title={riskAssessmentT.openInTable}
+              aria-label={riskAssessmentT.openInTable}
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-[#6b6460] hover:bg-[#f4f1ec] hover:text-[#1a1917]"
+            >
+              <Table2 size={15} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={closeDetailPanel}
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-[#c8c0b0] hover:bg-[#f4f1ec] hover:text-[#1a1917]"
+          >
+            <X size={16} />
+          </button>
+        </div>
       </div>
 
       {!isBoundary && <NodeTodo nodeId={selectedNodeId} onOpen={(tab) => setActiveTab(tabFor(tab))} />}

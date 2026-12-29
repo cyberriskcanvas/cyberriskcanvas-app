@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronRight, Map as MapIcon } from 'lucide-react';
+import { ChevronRight, Map as MapIcon, X } from 'lucide-react';
 import { useJourneyT } from '@/i18n/journey';
 import { useJourneyStations } from '@/hooks/useJourneyStations';
 import { useJourneyStore } from '@/store/journeyStore';
@@ -11,7 +11,12 @@ type Tab = 'design' | 'operations' | 'csaf';
 type CurrentTab = Tab | 'documents' | 'assessment';
 
 /** Shown under the tab row outside the roadmap: the current roadmap station and a way to its next action or back to the roadmap. */
-export function NextStepBar({ currentTab, onNavigate, onOpenRoadmap }: { currentTab: CurrentTab; onNavigate: (tab: Tab, step?: 'reporting') => void; onOpenRoadmap: () => void }) {
+export function NextStepBar({ currentTab, onNavigate, onOpenRoadmap, onDismiss }: {
+  currentTab: CurrentTab;
+  onNavigate: (tab: Tab, step?: 'reporting') => void;
+  onOpenRoadmap: () => void;
+  onDismiss?: () => void;
+}) {
   const t = useJourneyT();
   const { stations } = useJourneyStations();
   const setFocus = useJourneyStore((s) => s.setFocus);
@@ -42,13 +47,19 @@ export function NextStepBar({ currentTab, onNavigate, onOpenRoadmap }: { current
       )}
       <div className="ml-auto flex shrink-0 items-center gap-2">
         {direct && (
-          <button onClick={go} className="flex items-center gap-1 rounded-md bg-[#1a1714] px-2.5 py-1 font-medium text-white hover:bg-[#3d3a36]">
+          <button type="button" onClick={go} className="flex items-center gap-1 rounded-md bg-[#1a1714] px-2.5 py-1 font-medium text-white hover:bg-[#3d3a36]">
             {t.continue}<ChevronRight className="h-3 w-3" />
           </button>
         )}
-        <button onClick={openRoadmap} className="rounded-md border border-[#e5e1d8] bg-white px-2.5 py-1 font-medium text-[#3d3a36] hover:bg-[#f4f1ec]">
+        <button type="button" onClick={openRoadmap} className="rounded-md border border-[#e5e1d8] bg-white px-2.5 py-1 font-medium text-[#3d3a36] hover:bg-[#f4f1ec]">
           {t.bar.open}
         </button>
+        {onDismiss && (
+          <button type="button" onClick={onDismiss} aria-label={t.bar.dismiss} title={t.bar.dismiss}
+            className="flex h-6 w-6 items-center justify-center rounded-md text-[#6b6460] hover:bg-[#eeeae4] hover:text-[#1a1714]">
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
       </div>
     </div>
   );

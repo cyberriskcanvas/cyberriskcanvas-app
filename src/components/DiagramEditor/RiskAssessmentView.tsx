@@ -1,7 +1,9 @@
 'use client';
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, ChevronDown, Download, Link2, Pencil, Search, Upload } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Download, Link2, Pencil, Plus, Search, Upload } from 'lucide-react';
+import { saveCanvasDiagram } from '@/services/saveCanvasDiagram';
+import type { AssetCategory } from '@/types';
 import { saveBulkRiskPlanning } from '@/actions/bulkRiskPlanning';
 import { saveRiskAssessment } from '@/actions/riskAssessment';
 import { saveMeasureLinks } from '@/actions/measureVerification';
@@ -72,7 +74,7 @@ function groupByKey<T>(entries: T[], keyOf: (entry: T) => string) {
 
 export function RiskAssessmentView({
   diagramId, projectId, userId, productName, diagramName, currentVersionId, editableVersionId, target,
-  requirements, onRequirementsChange, onOpenDesign, onOpenComponent, initialView,
+  requirements, onRequirementsChange, onOpenDesign, onOpenComponent, initialView, initialComponentId,
 }: {
   diagramId: string;
   projectId: string;
@@ -86,7 +88,8 @@ export function RiskAssessmentView({
   onRequirementsChange: (requirements: ProductSecurityRequirement[]) => void;
   onOpenDesign: () => void;
   onOpenComponent: (componentId: string, tab: TableView | 'security-tests') => void;
-  initialView: 'requirements' | 'risks';
+  initialView: 'requirements' | 'risks' | 'assets';
+  initialComponentId?: string | null;
 }) {
   const t = useRiskAssessmentT();
   const xt = useRiskSpreadsheetT();
@@ -107,7 +110,13 @@ export function RiskAssessmentView({
   const transferMenu = useRef<HTMLDetailsElement>(null);
   const editTrigger = useRef<HTMLButtonElement | null>(null);
   const inlineEditor = useRef<HTMLElement>(null);
-  const [filters, setFilters] = useState(defaultAssessmentFilters);
+  const [filters, setFilters] = useState(() => ({ ...defaultAssessmentFilters, component: initialComponentId ?? '' }));
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickComponentId, setQuickComponentId] = useState('');
+  const [quickName, setQuickName] = useState('');
+  const [quickCategory, setQuickCategory] = useState<AssetCategory>('data');
+  const [quickStride, setQuickStride] = useState<Threat['stride']>('T');
+  const [quickSaving, setQuickSaving] = useState(false);
   const [selected, setSelected] = useState(new Map<string, SelectedRisk>());
   const [importOpen, setImportOpen] = useState(false);
   const [xlsxPending, setXlsxPending] = useState(false);
@@ -118,7 +127,7 @@ export function RiskAssessmentView({
   const { t: historyT } = useRiskAssessmentHistoryT();
   const [reviewingRisk, setReviewingRisk] = useState<string | null>(null);
   const residualReviewT = useResidualReviewT();
-  const [aiReviewKey, setAiReviewKey] = useState<string | null>(null);
+  const [riskPanelTab, setRiskPanelTab] = useState<'form' | 'history' | 'residual' | 'ai'>('form');
   const [threatForm, setThreatForm] = useState<{ key: string; action: ThreatReviewFormInput['action']; revision: number } | null>(null);
   const [reviewPending, setReviewPending] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
@@ -352,6 +361,9 @@ export function RiskAssessmentView({
     setSelectedRiskKey(null);
     editTrigger.current = null;
     setEditing(null);
+    setQuickAddOpen(false);
+    setQuickName('');
+    setRiskPanelTab('form');
     setReviewingRisk(null);
     setHistoryRisk(null);
     setThreatForm(null);
@@ -458,6 +470,39 @@ export function RiskAssessmentView({
     }
   }
 
+  const diagramComponents = useMemo(() =>
+    nodes.filter((node) => node.type !== 'boundary' && node.type !== 'note')
+      .map((node) => ({ id: node.id, label: String(node.data?.label ?? node.id) })),
+  [nodes]);
+
+  async function saveQuickEntry() {
+    const componentId = quickComponentId || filters.component || diagramComponents[0]?.id;
+    const trimmed = quickName.trim();
+    if (!editableVersionId || !componentId || !trimmed || quickSaving) return;
+    const node = useDiagramStore.getState().nodes.find((entry) => entry.id === componentId);
+    if (!node) return;
+    setQuickSaving(true);
+    setFeedback(null);
+    try {
+      const store = useDiagramStore.getState();
+      if (view === 'assets') {
+        const assets = [...(node.data.assets ?? []), { id: crypto.randomUUID(), name: trimmed, category: quickCategory }];
+        store.updateNodeData(componentId, { assets });
+      } else if (view === 'threats') {
+        const threats = [...(node.data.threats ?? []), { id: crypto.randomUUID(), name: trimmed, stride: quickStride }];
+        store.updateNodeData(componentId, { threats });
+      }
+      await saveCanvasDiagram(diagramId);
+      setQuickName('');
+      setQuickAddOpen(false);
+      setFeedback({ text: view === 'assets' ? t.quickAdd.savedAsset : t.quickAdd.savedThreat, error: false });
+    } catch {
+      setFeedback({ text: t.quickAdd.failed, error: true });
+    } finally {
+      setQuickSaving(false);
+    }
+  }
+
   return (
     <main className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
       <div className="mx-auto max-w-[90rem]">
@@ -508,20 +553,84 @@ export function RiskAssessmentView({
               </button>
             ))}
           </div>
-          <label className="flex w-full items-center gap-2 rounded-md border border-[#ded9cf] bg-white px-3 py-1.5 sm:w-64">
-            <Search size={16} className="shrink-0 text-[#6b6460]" />
-            <input
-              ref={searchInput}
-              type="search"
-              aria-label={t.search}
-              placeholder={t.search}
-              value={search}
-              disabled={bulkPending}
-              onChange={(event) => { clearBulkSelection(); setSearch(event.target.value); }}
-              className="min-w-0 flex-1 text-sm"
-            />
-          </label>
+          <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+            {editableVersionId && diagramReady && diagramComponents.length > 0 && (view === 'assets' || view === 'threats') && (
+              <button type="button" onClick={() => {
+                setQuickComponentId(filters.component || diagramComponents[0]?.id || '');
+                setQuickName('');
+                setQuickAddOpen((open) => !open);
+                setFeedback(null);
+              }}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#1e293b] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#334155]">
+                <Plus size={14} aria-hidden="true" /> {view === 'assets' ? t.quickAdd.asset : t.quickAdd.threat}
+              </button>
+            )}
+            <label className="flex w-full items-center gap-2 rounded-md border border-[#ded9cf] bg-white px-3 py-1.5 sm:w-64">
+              <Search size={16} className="shrink-0 text-[#6b6460]" />
+              <input
+                ref={searchInput}
+                type="search"
+                aria-label={t.search}
+                placeholder={t.search}
+                value={search}
+                disabled={bulkPending}
+                onChange={(event) => { clearBulkSelection(); setSearch(event.target.value); }}
+                className="min-w-0 flex-1 text-sm"
+              />
+            </label>
+          </div>
         </div>
+        {editableVersionId && quickAddOpen && (view === 'assets' || view === 'threats') && diagramComponents.length > 0 && (
+          <form className="mb-4 flex flex-wrap items-end gap-3 rounded-lg border border-[#ded9cf] bg-white p-3 text-sm"
+            onSubmit={(event) => { event.preventDefault(); void saveQuickEntry(); }}>
+            <label className="grid gap-1 text-xs font-medium">
+              {t.columns.component}
+              <select value={quickComponentId || filters.component || diagramComponents[0]?.id || ''}
+                disabled={quickSaving}
+                onChange={(event) => setQuickComponentId(event.target.value)}
+                className="rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm">
+                {diagramComponents.map((comp) => <option key={comp.id} value={comp.id}>{comp.label}</option>)}
+              </select>
+            </label>
+            <label className="grid min-w-48 flex-1 gap-1 text-xs font-medium">
+              {t.quickAdd.name}
+              <input value={quickName} maxLength={160} required disabled={quickSaving}
+                onChange={(event) => setQuickName(event.target.value)}
+                className="rounded-md border border-[#ded9cf] px-2.5 py-1.5 text-sm" />
+            </label>
+            {view === 'assets' ? (
+              <label className="grid gap-1 text-xs font-medium">
+                {t.quickAdd.category}
+                <select value={quickCategory} disabled={quickSaving}
+                  onChange={(event) => setQuickCategory(event.target.value as AssetCategory)}
+                  className="rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm">
+                  {(['data', 'operational', 'privacy', 'safety', 'financial', 'functional', 'security', 'other'] as const).map((cat) => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label className="grid gap-1 text-xs font-medium">
+                {t.quickAdd.stride}
+                <select value={quickStride} disabled={quickSaving}
+                  onChange={(event) => setQuickStride(event.target.value as Threat['stride'])}
+                  className="rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm">
+                  {(['S', 'T', 'R', 'I', 'D', 'E'] as const).map((code) => <option key={code} value={code}>{code}</option>)}
+                </select>
+              </label>
+            )}
+            <div className="flex gap-2">
+              <button type="submit" disabled={quickSaving || !quickName.trim()}
+                className="rounded-md bg-[#1e293b] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#334155] disabled:opacity-50">
+                {t.quickAdd.save}
+              </button>
+              <button type="button" disabled={quickSaving} onClick={() => setQuickAddOpen(false)}
+                className="rounded-md border border-[#ded9cf] px-3 py-1.5 text-sm hover:bg-[#eeeae4]">
+                {t.cancel}
+              </button>
+            </div>
+          </form>
+        )}
         {bulkAvailable && editableVersionId && importOpen && (
           <RiskSpreadsheetImport diagramId={diagramId} versionId={editableVersionId} onClose={() => setImportOpen(false)} />
         )}
@@ -700,8 +809,8 @@ export function RiskAssessmentView({
                             ) : cell}
                           </td>
                         ))}
-                        <td className={cn('py-2.5 text-right', threat ? 'px-2 sm:px-3' : 'px-3')}>
-                          <div className={cn('flex flex-wrap items-center justify-end gap-1', risk && 'ml-auto w-36')}>
+                        <td className={cn('py-2.5 text-right', threat ? 'px-2 sm:px-3' : 'whitespace-nowrap px-3')}>
+                          <div className="flex flex-wrap items-center justify-end gap-1">
                             {risk && editableVersionId && (
                               <button
                                 type="button"
@@ -709,7 +818,9 @@ export function RiskAssessmentView({
                                 onClick={(event) => {
                                   editTrigger.current = event.currentTarget;
                                   setEditing(key);
-                                  setAiReviewKey(null);
+                                  setRiskPanelTab('form');
+                                  setHistoryRisk(null);
+                                  setReviewingRisk(null);
                                   setFeedback(null);
                                 }}
                                 className={primaryRowButton}
@@ -717,13 +828,13 @@ export function RiskAssessmentView({
                                 <Pencil size={14} /> {t.edit}
                               </button>
                             )}
-                            {risk && (
+                            {risk && !editableVersionId && (
                               <button type="button" aria-expanded={historyRisk === key} disabled={editing !== null || bulkOpen}
                                 className={reviewButton} onClick={() => { setReviewingRisk(null); setHistoryRisk(historyRisk === key ? null : key); }}>
                                 {historyT.open}
                               </button>
                             )}
-                            {risk?.residualRisk && currentVersionId && (
+                            {risk && !editableVersionId && risk.residualRisk && currentVersionId && (
                               <button type="button" aria-expanded={reviewingRisk === key} disabled={editing !== null || bulkOpen}
                                 className={reviewButton} onClick={() => { setHistoryRisk(null); setReviewingRisk(reviewingRisk === key ? null : key); }}>
                                 {residualReviewT.title}
@@ -780,15 +891,55 @@ export function RiskAssessmentView({
                           <td colSpan={columns.length + extraColumns}>
                             <section ref={inlineEditor} tabIndex={-1} aria-label={t.edit}
                               className="sticky left-0 w-[100cqw] max-w-full focus:outline-none">
-                              <div className="mx-4 mt-4 rounded-md border border-[#e5e1d8] bg-white p-3">
-                                <button type="button" aria-expanded={aiReviewKey === key} className="w-full text-left text-sm font-semibold text-indigo-800"
-                                  onClick={() => setAiReviewKey(aiReviewKey === key ? null : key)}>{ai.title}</button>
-                                {aiReviewKey === key && <RiskAiReview target={{ diagramId, versionId: editableVersionId, componentId: risk.componentId, riskId: risk.id }} />}
+                              <div className="flex flex-wrap items-center gap-1 border-b border-[#e5e1d8] bg-white px-4 py-2">
+                                <button type="button" aria-pressed={riskPanelTab === 'form'} onClick={() => setRiskPanelTab('form')}
+                                  className={cn('rounded-md px-2.5 py-1 text-xs font-medium',
+                                    riskPanelTab === 'form' ? 'bg-[#1e293b] text-white' : 'text-[#6b6460] hover:bg-[#eeeae4]')}>
+                                  {t.assessmentTab}
+                                </button>
+                                <button type="button" aria-pressed={riskPanelTab === 'history'} onClick={() => setRiskPanelTab('history')}
+                                  className={cn('rounded-md px-2.5 py-1 text-xs font-medium',
+                                    riskPanelTab === 'history' ? 'bg-[#1e293b] text-white' : 'text-[#6b6460] hover:bg-[#eeeae4]')}>
+                                  {historyT.open}
+                                </button>
+                                {risk.residualRisk && currentVersionId && (
+                                  <button type="button" aria-pressed={riskPanelTab === 'residual'} onClick={() => setRiskPanelTab('residual')}
+                                    className={cn('rounded-md px-2.5 py-1 text-xs font-medium',
+                                      riskPanelTab === 'residual' ? 'bg-[#1e293b] text-white' : 'text-[#6b6460] hover:bg-[#eeeae4]')}>
+                                    {residualReviewT.title}
+                                  </button>
+                                )}
+                                <button type="button" aria-pressed={riskPanelTab === 'ai'} onClick={() => setRiskPanelTab('ai')}
+                                  className={cn('rounded-md px-2.5 py-1 text-xs font-medium',
+                                    riskPanelTab === 'ai' ? 'bg-indigo-700 text-white' : 'text-indigo-800 hover:bg-indigo-50')}>
+                                  {ai.title}
+                                </button>
+                                {riskPanelTab !== 'form' && (
+                                  <button type="button" onClick={() => { closeEditor(); setFeedback(null); }}
+                                    className="ml-auto rounded-md border border-[#ded9cf] px-2.5 py-1 text-xs font-medium text-[#1e293b] hover:bg-[#eeeae4]">
+                                    {t.cancel}
+                                  </button>
+                                )}
                               </div>
-                              <RiskAssessmentForm risk={risk} projectId={projectId} requirements={requirements}
-                                assets={assetsByComponent.get(risk.componentId) ?? []}
-                                onSave={(expected, edit, newMeasure) => save(row, expected, edit, newMeasure)}
-                                onCancel={() => { closeEditor(); setFeedback(null); }} />
+                              {riskPanelTab === 'form' && (
+                                <RiskAssessmentForm risk={risk} projectId={projectId} requirements={requirements}
+                                  assets={assetsByComponent.get(risk.componentId) ?? []}
+                                  onSave={(expected, edit, newMeasure) => save(row, expected, edit, newMeasure)}
+                                  onCancel={() => { closeEditor(); setFeedback(null); }} />
+                              )}
+                              {riskPanelTab === 'history' && (
+                                <RiskAssessmentHistory diagramId={diagramId} target={{ componentId: risk.componentId, riskId: risk.id }} />
+                              )}
+                              {riskPanelTab === 'residual' && risk.residualRisk && currentVersionId && (
+                                <ResidualRiskReviewPanel key={currentVersionId} diagramId={diagramId} versionId={currentVersionId}
+                                  componentId={risk.componentId} riskId={risk.id}
+                                  assessmentKey={JSON.stringify([risk.likelihood, risk.impact, risk.residualRisk, risk.decisionEvidence, risk.ownerUserId])} />
+                              )}
+                              {riskPanelTab === 'ai' && (
+                                <div className="p-4">
+                                  <RiskAiReview target={{ diagramId, versionId: editableVersionId, componentId: risk.componentId, riskId: risk.id }} />
+                                </div>
+                              )}
                             </section>
                           </td>
                         </tr>

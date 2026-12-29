@@ -115,11 +115,22 @@ export default function DiagramEditorClient({
   const loadJourney = useJourneyStore((s) => s.load);
   useEffect(() => { loadJourney(diagram.projectId); }, [loadJourney, diagram.projectId, activeTab]);
   const [csafStep, setCsafStep] = useState<'gate' | 'reporting'>('gate');
+  const [nextStepHidden, setNextStepHidden] = useState(false);
+  const [assessmentFocus, setAssessmentFocus] = useState<{ componentId: string; view: 'risks' | 'assets' } | null>(null);
   const openTab = (tab: ProjectTab, step?: 'reporting') => {
     setSkipAutoTour(false);
     if (tab === 'csaf') setCsafStep(step ?? 'gate');
     setActiveTab(tab);
   };
+
+  const projectTabs = [
+    { id: 'tasks', label: journeyT.tab, icon: ListChecks },
+    { id: 'design', label: journeyT.tabs.design, icon: PenLine },
+    { id: 'assessment', label: riskAssessmentT.title, icon: Table2 },
+    { id: 'operations', label: journeyT.tabs.operations, icon: ShieldAlert },
+    { id: 'documents', label: journeyT.tabs.documents, icon: FileText },
+    { id: 'csaf', label: journeyT.tabs.csaf, icon: FileCheck2 },
+  ] as const;
 
   useEffect(() => {
     const store = useDiagramStore.getState();
@@ -181,92 +192,39 @@ export default function DiagramEditorClient({
           onBranchProject={canEdit ? () => {/* replaced by version freeze */} : undefined}
         />
 
-        {/* ── Project-level tab bar ─────────────────────────────────────────── */}
-        <div className="flex shrink-0 items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-[#e5e1d8] bg-white px-4">
-          <button
-            onClick={() => setActiveTab('tasks')}
-            className={[
-              'flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors',
-              activeTab === 'tasks'
-                ? 'border-[#1a1714] text-[#1a1714]'
-                : 'border-transparent text-[#9b9590] hover:text-[#3d3a36]',
-            ].join(' ')}
-          >
-            <ListChecks className="h-3.5 w-3.5" />
-            {journeyT.tab}
-          </button>
-          <button
-            onClick={() => openTab('design')}
-            className={[
-              'flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors',
-              activeTab === 'design'
-                ? 'border-[#1a1714] text-[#1a1714]'
-                : 'border-transparent text-[#9b9590] hover:text-[#3d3a36]',
-            ].join(' ')}
-          >
-            <PenLine className="h-3.5 w-3.5" />
-            {journeyT.tabs.design}
-          </button>
-          <button
-            type="button"
-            onClick={() => openTab('assessment')}
-            aria-pressed={activeTab === 'assessment'}
-            className={[
-              'flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors',
-              activeTab === 'assessment'
-                ? 'border-[#1a1714] text-[#1a1714]'
-                : 'border-transparent text-[#9b9590] hover:text-[#3d3a36]',
-            ].join(' ')}
-          >
-            <Table2 className="h-3.5 w-3.5" />
-            {riskAssessmentT.title}
-          </button>
-          <button
-            onClick={() => openTab('operations')}
-            className={[
-              'flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors',
-              activeTab === 'operations'
-                ? 'border-[#1a1714] text-[#1a1714]'
-                : 'border-transparent text-[#9b9590] hover:text-[#3d3a36]',
-            ].join(' ')}
-          >
-            <ShieldAlert className="h-3.5 w-3.5" />
-            {journeyT.tabs.operations}
-          </button>
-          <button
-            onClick={() => openTab('documents')}
-            className={[
-              'flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors',
-              activeTab === 'documents'
-                ? 'border-[#1a1714] text-[#1a1714]'
-                : 'border-transparent text-[#9b9590] hover:text-[#3d3a36]',
-            ].join(' ')}
-          >
-            <FileText className="h-3.5 w-3.5" />
-            {journeyT.tabs.documents}
-          </button>
-          <button
-            onClick={() => openTab('csaf')}
-            className={[
-              'flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 transition-colors',
-              activeTab === 'csaf'
-                ? 'border-[#1a1714] text-[#1a1714]'
-                : 'border-transparent text-[#9b9590] hover:text-[#3d3a36]',
-            ].join(' ')}
-          >
-            <FileCheck2 className="h-3.5 w-3.5" />
-            {journeyT.tabs.csaf}
-          </button>
-        </div>
+        <nav aria-label={journeyT.projectNavigation} className="flex shrink-0 flex-wrap items-center gap-x-1 border-b border-[#e5e1d8] bg-white px-2 sm:px-4">
+          {projectTabs.map(({ id, label, icon: Icon }) => (
+            <button key={id} type="button" aria-pressed={activeTab === id}
+              onClick={() => id === 'tasks' ? setActiveTab('tasks') : openTab(id)}
+              className={[
+                'flex items-center gap-1.5 border-b-2 px-2 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-700 sm:px-3',
+                activeTab === id
+                  ? 'border-[#1a1714] text-[#1a1714]'
+                  : 'border-transparent text-[#6b6460] hover:text-[#3d3a36]',
+              ].join(' ')}>
+              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {label}
+            </button>
+          ))}
+          {activeTab !== 'tasks' && nextStepHidden && (
+            <button type="button" onClick={() => setNextStepHidden(false)}
+              className="ml-auto rounded-md border border-[#e5e1d8] px-2 py-1 text-xs font-medium text-[#6b6460] hover:bg-[#f4f1ec] hover:text-[#1a1714]">
+              {journeyT.bar.show}
+            </button>
+          )}
+        </nav>
 
         <Art14Banner projectId={diagram.projectId} refreshKey={activeTab} onOpen={() => openTab('csaf', 'reporting')} />
-        {activeTab !== 'tasks' && <NextStepBar currentTab={activeTab} onNavigate={openTab} onOpenRoadmap={() => setActiveTab('tasks')} />}
+        {activeTab !== 'tasks' && !nextStepHidden && (
+          <NextStepBar currentTab={activeTab} onNavigate={openTab} onOpenRoadmap={() => setActiveTab('tasks')}
+            onDismiss={() => setNextStepHidden(true)} />
+        )}
 
         {activeTab === 'design' && <BaselineBanner />}
 
         {activeTab === 'assessment' && (
           <RiskAssessmentView
-            key={JSON.stringify([diagram.id, currentVersionId, initialAssessmentView, riskAssessmentTarget])}
+            key={JSON.stringify([diagram.id, currentVersionId, assessmentFocus?.view ?? initialAssessmentView, assessmentFocus?.componentId ?? null, riskAssessmentTarget])}
             diagramId={diagram.id}
             projectId={diagram.projectId}
             userId={user.id}
@@ -277,7 +235,9 @@ export default function DiagramEditorClient({
             target={riskAssessmentTarget}
             requirements={requirements}
             onRequirementsChange={mergeRequirements}
-            initialView={initialAssessmentView}
+            onOpenDesign={() => openTab('design')}
+            initialView={assessmentFocus?.view ?? initialAssessmentView}
+            initialComponentId={assessmentFocus?.componentId}
             onOpenComponent={(componentId, tab) => {
               useDiagramStore.getState().openNodeTab(componentId, tab);
               setSkipAutoTour(true);
@@ -309,7 +269,15 @@ export default function DiagramEditorClient({
               <div data-tour="risk-matrix" className="absolute right-full top-[48%] w-1 h-1 pointer-events-none" />
               <div data-tour="measures-tracker" className="absolute right-full top-[65%] w-1 h-1 pointer-events-none" />
             </div>
-            <DetailPanel editableVersionId={editableVersionId} requirements={requirements} onRequirementsChange={mergeRequirements} />
+            <DetailPanel
+              editableVersionId={editableVersionId}
+              requirements={requirements}
+              onRequirementsChange={mergeRequirements}
+              onOpenAssessment={(componentId, view) => {
+                setAssessmentFocus({ componentId, view });
+                openTab('assessment');
+              }}
+            />
             {showVersions && (
               <VersionPanel
                 diagramId={diagram.id}
@@ -388,6 +356,8 @@ export default function DiagramEditorClient({
               <span>·</span>
               <span><kbd className="rounded bg-[#f4f1ec] px-1 font-mono text-[#6b6460]">Del</kbd> {t.footer.deleteHint}</span>
             </>
+          ) : activeTab === 'assessment' ? (
+            <span>CyberRisk Canvas · {riskAssessmentT.title}</span>
           ) : activeTab === 'documents' ? (
             <span>CyberRisk Canvas · {journeyT.tabs.documents}</span>
           ) : activeTab === 'csaf' ? (

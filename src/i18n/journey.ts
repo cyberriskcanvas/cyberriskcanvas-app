@@ -9,11 +9,14 @@ type StationText = { title: string; why: string };
 
 const en = {
   tab: 'Roadmap',
-  tabs: { design: 'Architecture & risks', operations: 'SBOM & vulnerabilities', documents: 'Documents', csaf: 'Advisories & reporting' },
+  projectNavigation: 'Product navigation',
+  tabs: { design: 'Architecture', operations: 'SBOM & vulnerabilities', documents: 'Documents', csaf: 'Advisories & reporting' },
   bar: {
     label: (n: number, total: number) => `Next step · ${n}/${total}`,
     open: 'Open roadmap',
     allDone: 'All roadmap stations are done.',
+    dismiss: 'Hide next step bar',
+    show: 'Next step',
   },
   art14: {
     title: (n: number) => (n === 1 ? 'Art. 14 reporting case open' : `${n} Art. 14 reporting cases open`),
@@ -163,11 +166,14 @@ const en = {
 
 const de: typeof en = {
   tab: 'Fahrplan',
-  tabs: { design: 'Architektur & Risiken', operations: 'SBOM & Schwachstellen', documents: 'Dokumente', csaf: 'Advisories & Meldungen' },
+  projectNavigation: 'Produktnavigation',
+  tabs: { design: 'Architektur', operations: 'SBOM & Schwachstellen', documents: 'Dokumente', csaf: 'Advisories & Meldungen' },
   bar: {
     label: (n, total) => `Nächster Schritt · ${n}/${total}`,
     open: 'Fahrplan öffnen',
     allDone: 'Alle Stationen des Fahrplans sind erledigt.',
+    dismiss: 'Nächster-Schritt-Leiste ausblenden',
+    show: 'Nächster Schritt',
   },
   art14: {
     title: (n) => (n === 1 ? 'Art.-14-Meldefall offen' : `${n} Art.-14-Meldefälle offen`),

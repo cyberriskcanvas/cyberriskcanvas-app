@@ -54,8 +54,10 @@ function ToolbarBtn({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       title={title}
+      aria-label={title}
       className={cn(
         'flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-800 hover:text-white',
         active && 'bg-indigo-600 text-white',
@@ -89,6 +91,9 @@ function DropdownButton({
 }) {
   return (
     <button
+      type="button"
+      aria-expanded={isOpen}
+      aria-haspopup="menu"
       onClick={onClick}
       className={cn(
         'flex h-8 items-center gap-1 rounded-lg px-2.5 text-sm font-medium text-gray-400 transition-colors hover:bg-gray-800 hover:text-white',
@@ -125,6 +130,7 @@ function DropdownItem({
 }) {
   return (
     <button
+      type="button"
       onClick={disabled ? undefined : onClick}
       disabled={disabled}
       className={cn(
@@ -190,8 +196,19 @@ export function Toolbar({
       if (analyseRef.current && !analyseRef.current.contains(e.target as Node)) setAnalyseOpen(false);
       if (accountRef.current && !accountRef.current.contains(e.target as Node)) setAccountOpen(false);
     };
+    const keyHandler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setFileOpen(false);
+        setAnalyseOpen(false);
+        setAccountOpen(false);
+      }
+    };
     document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
+    document.addEventListener('keydown', keyHandler);
+    return () => {
+      document.removeEventListener('mousedown', handler);
+      document.removeEventListener('keydown', keyHandler);
+    };
   }, []);
 
   const complianceScore = useMemo(() => {
@@ -460,14 +477,18 @@ export function Toolbar({
         {user && (
           <div ref={accountRef} className="relative">
             <button
+              type="button"
+              aria-expanded={accountOpen}
+              aria-haspopup="menu"
+              aria-label={t.toolbar.accountSettings}
               onClick={() => { setAccountOpen((v) => !v); setFileOpen(false); setAnalyseOpen(false); }}
               title={t.toolbar.accountSettings}
               className={cn(
-                'flex h-7 w-7 items-center justify-center rounded-lg text-[#6b6460] transition-colors hover:bg-[#f4f1ec] hover:text-[#1a1917]',
-                accountOpen && 'bg-[#f4f1ec] text-[#1a1917]',
+                'flex h-8 w-8 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-800 hover:text-white',
+                accountOpen && 'bg-gray-800 text-white',
               )}
             >
-              <User size={14} />
+              <User size={15} />
             </button>
             {accountOpen && (
               <div className="absolute right-0 top-full mt-1 w-52 rounded-xl border border-[#e5e1d8] bg-white py-1.5 shadow-lg z-50 px-1.5">

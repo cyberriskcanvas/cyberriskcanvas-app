@@ -53,7 +53,7 @@ import { measureTargetKey, measureWorkFilters, readMeasureTarget } from '@/utils
 import { isMeasureCommentId } from '@/utils/measureDiscussion';
 import { collectTraceabilityReport } from '@/utils/traceabilityGaps';
 
-const TABS = ['overview', 'risks', 'compliance', 'sdl_checklist', 'measures', 'compare'] as const;
+const TABS = ['overview', 'risks', 'compliance', 'measures', 'compare'] as const;
 
 type TabId = typeof TABS[number];
 
@@ -97,8 +97,9 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const activeTab = (searchParams.get('tab') as TabId | null) ?? 'overview';
-  const validTab = TABS.includes(activeTab as TabId) ? activeTab : 'overview';
+  const requestedTab = searchParams.get('tab');
+  const mappedTab = requestedTab === 'sdl_checklist' ? 'compliance' : requestedTab;
+  const validTab: TabId = TABS.includes(mappedTab as TabId) ? (mappedTab as TabId) : 'overview';
   const measureFilter = measureWorkFilters.find((filter) => filter === searchParams.get('filter')) ?? 'all';
   const measureTarget = readMeasureTarget(
     searchParams.get('measureDiagram') ?? diagramId, searchParams.get('component'), searchParams.get('measure'),
@@ -134,8 +135,15 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
         setExportMenuOpen(false);
       }
     }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setExportMenuOpen(false);
+    }
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   useEffect(() => {
@@ -175,7 +183,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
           <div className="flex flex-wrap items-center justify-between gap-3 py-3">
             <div className="flex min-w-0 items-center gap-3">
               <Link href={`/diagram/${diagramId}`} className="flex shrink-0 items-center gap-1.5 text-sm text-[#6b6460] hover:text-[#1a1917] transition-colors">
-                <ArrowLeft size={15} />Editor
+                <ArrowLeft size={15} />{pt.reports.backToEditor}
               </Link>
               <span className="text-[#c8c0b0]">|</span>
               <div className="flex min-w-0 items-center gap-2">
@@ -193,27 +201,31 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
             {/* Export Actions Menu */}
             <div className="relative flex items-center gap-2" ref={exportMenuRef}>
               <button
+                type="button"
                 onClick={handleExportPdf}
                 disabled={exporting !== null}
                 className="flex items-center gap-2 rounded-lg bg-[#1e293b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#374151] disabled:opacity-50"
               >
                 {exporting === 'pdf' ? <RefreshCw size={13} className="animate-spin" /> : <FileText size={13} />}
-                {validTab === 'measures' && measureVersionId ? measureT.archive.workingPdf : 'Export PDF'}
+                {validTab === 'measures' && measureVersionId ? measureT.archive.workingPdf : pt.reports.exportPdf}
               </button>
 
               <button
+                type="button"
+                aria-expanded={exportMenuOpen}
+                aria-haspopup="menu"
                 onClick={() => setExportMenuOpen(!exportMenuOpen)}
                 className="flex items-center gap-1.5 rounded-lg border border-[#e5e1d8] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#1a1917] hover:bg-[#faf9f7]"
               >
                 <Download size={13} />
-                Compliance Exporte
+                {pt.reports.complianceExports}
                 <ChevronDown size={12} className={exportMenuOpen ? 'rotate-180 transition-transform' : 'transition-transform'} />
               </button>
 
               {exportMenuOpen && (
                 <div className="absolute left-0 top-full z-50 mt-1.5 w-72 max-w-[calc(100vw-3rem)] rounded-xl border border-[#e5e1d8] bg-white p-1.5 text-xs shadow-xl sm:left-auto sm:right-0">
                   <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase text-[#6b6460] border-b border-[#f4f1ec]">
-                    BSI &amp; CRA Exportformate
+                    {pt.reports.exportFormats}
                   </div>
 
                       <a
@@ -263,7 +275,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
                       >
                         <FileText size={14} className="text-amber-600" />
                         <div>
-                          <div className="font-semibold">CRA SoA Bericht (Markdown)</div>
+                          <div className="font-semibold">{pt.reports.soaMarkdown}</div>
                           <div className="text-[10px] text-[#6b6460]">{pt.misc.export.md}</div>
                         </div>
                       </a>
@@ -299,10 +311,12 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
             </div>
           </div>
 
-          <div className="flex gap-1 -mb-px overflow-x-auto whitespace-nowrap">
+          <nav aria-label={pt.reports.title} className="flex gap-1 -mb-px overflow-x-auto whitespace-nowrap">
             {TABS.map(tab => (
               <button
                 key={tab}
+                type="button"
+                aria-pressed={validTab === tab}
                 onClick={() => setTab(tab)}
                 className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
                   validTab === tab
@@ -313,7 +327,7 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
                 {tab === 'compare' ? comparisonT.title : pt.reports.tabs[tab]}
               </button>
             ))}
-          </div>
+          </nav>
         </div>
       </header>
 
@@ -352,13 +366,10 @@ export default function DashboardClient({ diagramId, projectId, diagramName, ver
               edges={initialEdges as DiagramEdge[]} ciLatest={ciLatest} /></div>}
             {iec62443 && <div className="min-w-0 xl:col-span-2"><IecSecurityLevels key={diagramId} diagramId={diagramId} /></div>}
             {iec62443 && <div className="xl:col-span-2"><MultiStandardMatrix summary={summary} /></div>}
-          </div>
-        )}
-
-        {validTab === 'sdl_checklist' && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e5e1d8] bg-white p-5 text-sm text-[#3d3a36]">
-            <p>{pt.reports.sdlMoved}</p>
-            <Link href="/organisation" className="rounded-lg bg-[#1a1714] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#3d3a36]">{pt.reports.toOrg}</Link>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e5e1d8] bg-white p-5 text-sm text-[#3d3a36] xl:col-span-2">
+              <p>{pt.reports.sdlMoved}</p>
+              <Link href="/organisation" className="rounded-lg bg-[#1a1714] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#3d3a36]">{pt.reports.toOrg}</Link>
+            </div>
           </div>
         )}
 

@@ -47,10 +47,50 @@ test('risk planning values survive Excel export, preview and import', async ({ p
     await expect(riskRow).toBeVisible();
     await expect(otherRisk).toBeVisible();
 
+    await test.step('Show bulk actions only when a risk is selected', async () => {
+      const selection = riskRow.getByRole('checkbox');
+      const clearSelection = page.getByRole('button', { name: 'Clear selection', exact: true });
+      await expect(clearSelection).toHaveCount(0);
+      await selection.check();
+      await expect(clearSelection).toBeVisible();
+      await clearSelection.click();
+      await expect(selection).not.toBeChecked();
+      await expect(clearSelection).toHaveCount(0);
+    });
+
+    await test.step('Restore a saved search and sort while advanced options are collapsed', async () => {
+      const search = page.getByRole('searchbox', { name: 'Search assessment', exact: true });
+      const moreOptions = page.getByText(/^More options/);
+      const sort = page.getByRole('combobox', { name: 'Sort by', exact: true });
+      await expect(sort).toBeHidden();
+      await moreOptions.press('Enter');
+      await sort.selectOption('name');
+      await moreOptions.press('Enter');
+      await expect(moreOptions).toHaveText('More options (1 active)');
+      await expect(sort).toBeHidden();
+      await search.fill(threatName);
+      await expect(otherRisk).toHaveCount(0);
+
+      await page.getByText('Saved views', { exact: true }).press('Enter');
+      await page.getByRole('textbox', { name: 'View name' }).fill('Focused risks');
+      await page.getByRole('button', { name: 'Save current view', exact: true }).click();
+      await expect(page.getByText('Saved views (1)', { exact: true })).toBeVisible();
+
+      await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+      await expect(otherRisk).toBeVisible();
+      await expect(moreOptions).toHaveText('More options');
+      await page.getByRole('button', { name: 'Apply view Focused risks', exact: true }).click();
+      await expect(search).toHaveValue(threatName);
+      await expect(otherRisk).toHaveCount(0);
+      await expect(moreOptions).toHaveText('More options (1 active)');
+      await expect(sort).toBeHidden();
+    });
+
     let exportedPath = '';
     await test.step('Export only the risk matched by the table filter', async () => {
-      await page.getByRole('searchbox', { name: 'Search assessment', exact: true }).fill(threatName);
-      await expect(otherRisk).toHaveCount(0);
+      const transfer = page.getByText('Import and export', { exact: true });
+      await expect(page.getByRole('button', { name: 'Export table as XLSX', exact: true })).toBeHidden();
+      await transfer.press('Enter');
       exportedPath = await downloadWorkbookPath(page, 'Export table as XLSX');
 
       const assessmentRows = await readSheet(exportedPath, 'Assessment');
@@ -93,7 +133,9 @@ test('risk planning values survive Excel export, preview and import', async ({ p
         buffer,
       };
 
+      await page.getByText('Import and export', { exact: true }).click();
       await page.getByRole('button', { name: 'Import risks from Excel', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Export table as XLSX', exact: true })).toBeHidden();
       await fileInput.setInputFiles(upload);
       await expect(importer.getByRole('cell', { name: 'Update risk', exact: true })).toBeVisible();
       await expect(importer.getByRole('cell', { name: `4 × 4 · Open · ${fixtures.member.name} · ${reviewDate}`, exact: true })).toBeVisible();

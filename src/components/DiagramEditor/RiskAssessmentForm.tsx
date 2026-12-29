@@ -142,22 +142,27 @@ export function RiskAssessmentForm({ risk, projectId, requirements, assets, onSa
         </div>
         {hasAcceptance && <p className="text-xs text-[#6b6460]">{t.acceptanceReset}</p>}
       </fieldset>
-      <fieldset disabled={saving} className="space-y-2">
-        <legend className="mb-2 text-sm font-semibold">{rt.title}</legend>
-        {requirementOptions.length === 0 && <p className="text-sm text-[#6b6460]">{rt.noLinkable}</p>}
-        {requirementOptions.map(({ id, label }) => (
-          <label key={id} className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-1" checked={edit.requirementIds.includes(id)}
-              onChange={(event) => {
-                const requirementIds = event.target.checked
-                  ? [...edit.requirementIds, id].sort()
-                  : edit.requirementIds.filter((selected) => selected !== id);
-                setEdit({ ...edit, requirementIds });
-              }} />
-            {label}
-          </label>
-        ))}
-      </fieldset>
+      <details className="rounded-md border border-[#ded9cf] bg-white px-3 py-2">
+        <summary className="cursor-pointer text-sm font-semibold">
+          {rt.title}{edit.requirementIds.length > 0 ? ` (${edit.requirementIds.length})` : ''}
+        </summary>
+        <fieldset disabled={saving} className="mt-3 space-y-2">
+          <legend className="sr-only">{rt.title}</legend>
+          {requirementOptions.length === 0 && <p className="text-sm text-[#6b6460]">{rt.noLinkable}</p>}
+          {requirementOptions.map(({ id, label }) => (
+            <label key={id} className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-1" checked={edit.requirementIds.includes(id)}
+                onChange={(event) => {
+                  const requirementIds = event.target.checked
+                    ? [...edit.requirementIds, id].sort()
+                    : edit.requirementIds.filter((selected) => selected !== id);
+                  setEdit({ ...edit, requirementIds });
+                }} />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+      </details>
       <RiskDecisionEvidenceFields projectId={projectId}
         enabled={{ residual: edit.residualRisk !== null, acceptance: hasAcceptance && !assessmentChanged }}
         value={edit.decisionEvidence} onChange={(decisionEvidence) => setEdit({ ...edit, decisionEvidence })} disabled={saving} />

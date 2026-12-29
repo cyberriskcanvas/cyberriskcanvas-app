@@ -1,7 +1,9 @@
 'use client';
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, Download, Link2, Pencil, Search, Upload } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Download, Link2, Pencil, Plus, Search, Upload } from 'lucide-react';
+import { saveCanvasDiagram } from '@/services/saveCanvasDiagram';
+import type { AssetCategory } from '@/types';
 import { saveBulkRiskPlanning } from '@/actions/bulkRiskPlanning';
 import { saveRiskAssessment } from '@/actions/riskAssessment';
 import { saveMeasureLinks } from '@/actions/measureVerification';
@@ -55,6 +57,8 @@ type ThreatRow = Row & {
   reviewStatus: 'draft' | 'rejected' | 'assessed' | 'needsRating';
 };
 const reviewButton = 'rounded-md border border-[#ded9cf] bg-white px-2 py-1 text-xs font-medium text-[#1e293b] hover:bg-[#eeeae4] disabled:opacity-50';
+const primaryRowButton = 'inline-flex items-center gap-1 rounded-md bg-[#1e293b] px-2 py-1 text-xs font-medium text-white hover:bg-[#334155] disabled:opacity-50';
+const transferButton = 'inline-flex min-w-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-[#eeeae4] disabled:opacity-50';
 const primaryThreatAction = { draft: 'confirm', needsRating: 'assess', rejected: 'restore', assessed: null } as const;
 
 function groupByKey<T>(entries: T[], keyOf: (entry: T) => string) {
@@ -70,7 +74,7 @@ function groupByKey<T>(entries: T[], keyOf: (entry: T) => string) {
 
 export function RiskAssessmentView({
   diagramId, projectId, userId, productName, diagramName, currentVersionId, editableVersionId, target,
-  requirements, onRequirementsChange, onOpenComponent, initialView,
+  requirements, onRequirementsChange, onOpenDesign, onOpenComponent, initialView, initialComponentId,
 }: {
   diagramId: string;
   projectId: string;
@@ -82,8 +86,10 @@ export function RiskAssessmentView({
   target: RiskAssessmentTarget | null;
   requirements: ProductSecurityRequirement[];
   onRequirementsChange: (requirements: ProductSecurityRequirement[]) => void;
+  onOpenDesign: () => void;
   onOpenComponent: (componentId: string, tab: TableView | 'security-tests') => void;
-  initialView: 'requirements' | 'risks';
+  initialView: 'requirements' | 'risks' | 'assets';
+  initialComponentId?: string | null;
 }) {
   const t = useRiskAssessmentT();
   const xt = useRiskSpreadsheetT();
@@ -100,7 +106,17 @@ export function RiskAssessmentView({
   const [view, setView] = useState<View>(initialView);
   const [selectedRiskKey, setSelectedRiskKey] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [filters, setFilters] = useState(defaultAssessmentFilters);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const transferMenu = useRef<HTMLDetailsElement>(null);
+  const editTrigger = useRef<HTMLButtonElement | null>(null);
+  const inlineEditor = useRef<HTMLElement>(null);
+  const [filters, setFilters] = useState(() => ({ ...defaultAssessmentFilters, component: initialComponentId ?? '' }));
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickComponentId, setQuickComponentId] = useState('');
+  const [quickName, setQuickName] = useState('');
+  const [quickCategory, setQuickCategory] = useState<AssetCategory>('data');
+  const [quickStride, setQuickStride] = useState<Threat['stride']>('T');
+  const [quickSaving, setQuickSaving] = useState(false);
   const [selected, setSelected] = useState(new Map<string, SelectedRisk>());
   const [importOpen, setImportOpen] = useState(false);
   const [xlsxPending, setXlsxPending] = useState(false);
@@ -111,7 +127,7 @@ export function RiskAssessmentView({
   const { t: historyT } = useRiskAssessmentHistoryT();
   const [reviewingRisk, setReviewingRisk] = useState<string | null>(null);
   const residualReviewT = useResidualReviewT();
-  const [aiReviewKey, setAiReviewKey] = useState<string | null>(null);
+  const [riskPanelTab, setRiskPanelTab] = useState<'form' | 'history' | 'residual' | 'ai'>('form');
   const [threatForm, setThreatForm] = useState<{ key: string; action: ThreatReviewFormInput['action']; revision: number } | null>(null);
   const [reviewPending, setReviewPending] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
@@ -260,6 +276,29 @@ export function RiskAssessmentView({
     if (selectAll.current) selectAll.current.indeterminate = partiallySelected;
   }, [bulkAvailable, partiallySelected]);
 
+  useEffect(() => {
+    if (editing) inlineEditor.current?.focus();
+  }, [editing]);
+
+  function closeEditor() {
+    setEditing(null);
+    requestAnimationFrame(() => {
+      if (editTrigger.current?.isConnected) editTrigger.current.focus();
+      else searchInput.current?.focus();
+    });
+  }
+
+  function closeTransferMenu() {
+    if (transferMenu.current) transferMenu.current.open = false;
+  }
+
+  function resetFilters() {
+    clearBulkSelection();
+    setFilters(defaultAssessmentFilters);
+    setSearch('');
+    searchInput.current?.focus();
+  }
+
   function clearBulkSelection() {
     setSelected(new Map());
     setBulkOpen(false);
@@ -320,7 +359,11 @@ export function RiskAssessmentView({
     if (next !== view) setFilters(defaultAssessmentFilters);
     setView(next);
     setSelectedRiskKey(null);
+    editTrigger.current = null;
     setEditing(null);
+    setQuickAddOpen(false);
+    setQuickName('');
+    setRiskPanelTab('form');
     setReviewingRisk(null);
     setHistoryRisk(null);
     setThreatForm(null);
@@ -402,7 +445,7 @@ export function RiskAssessmentView({
       if ('risk' in result) {
         applyToCurrentDiagram((store) => store.replaceRisk(row.componentId, result.risk, result.status === 'saved' ? result.measure : undefined));
       }
-      if (result.status !== 'invalid' && result.status !== 'invalid-assignee') setEditing(null);
+      if (result.status !== 'invalid' && result.status !== 'invalid-assignee') closeEditor();
       setFeedback({ text: t[result.status], error: result.status !== 'saved' });
     } catch {
       setFeedback({ text: t.failed, error: true });
@@ -420,36 +463,76 @@ export function RiskAssessmentView({
         applyToCurrentDiagram((store) => store.setMeasureLinks(row.componentId, row.id,
           result.measure.securityTestIds ?? [], result.measure.securityRequirementIds ?? []));
       }
-      if (result.status !== 'invalid') setEditing(null);
+      if (result.status !== 'invalid') closeEditor();
       setFeedback({ text: vt[result.status], error: result.status !== 'saved' });
     } catch {
       setFeedback({ text: vt.failed, error: true });
     }
   }
 
+  const diagramComponents = useMemo(() =>
+    nodes.filter((node) => node.type !== 'boundary' && node.type !== 'note')
+      .map((node) => ({ id: node.id, label: String(node.data?.label ?? node.id) })),
+  [nodes]);
+
+  async function saveQuickEntry() {
+    const componentId = quickComponentId || filters.component || diagramComponents[0]?.id;
+    const trimmed = quickName.trim();
+    if (!editableVersionId || !componentId || !trimmed || quickSaving) return;
+    const node = useDiagramStore.getState().nodes.find((entry) => entry.id === componentId);
+    if (!node) return;
+    setQuickSaving(true);
+    setFeedback(null);
+    try {
+      const store = useDiagramStore.getState();
+      if (view === 'assets') {
+        const assets = [...(node.data.assets ?? []), { id: crypto.randomUUID(), name: trimmed, category: quickCategory }];
+        store.updateNodeData(componentId, { assets });
+      } else if (view === 'threats') {
+        const threats = [...(node.data.threats ?? []), { id: crypto.randomUUID(), name: trimmed, stride: quickStride }];
+        store.updateNodeData(componentId, { threats });
+      }
+      await saveCanvasDiagram(diagramId);
+      setQuickName('');
+      setQuickAddOpen(false);
+      setFeedback({ text: view === 'assets' ? t.quickAdd.savedAsset : t.quickAdd.savedThreat, error: false });
+    } catch {
+      setFeedback({ text: t.quickAdd.failed, error: true });
+    } finally {
+      setQuickSaving(false);
+    }
+  }
+
   return (
     <main className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
       <div className="mx-auto max-w-[90rem]">
-        <header className="flex flex-wrap items-center justify-between gap-2">
+        <header className="flex flex-wrap items-start justify-between gap-2">
           <h1 className="text-xl font-semibold text-[#1a1917]">{t.title}</h1>
           {view !== 'requirements' && (
-            <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={!diagramReady || matchingRows.length === 0} title={t.csv.scope} onClick={exportTable}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm hover:bg-[#eeeae4] disabled:opacity-50">
-                <Download size={14} /> {t.csv.download}
-              </button>
-              <button type="button" disabled={!diagramReady || matchingRows.length === 0 || xlsxPending} title={t.csv.scope}
-                onClick={() => void exportXlsx()}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm hover:bg-[#eeeae4] disabled:opacity-50">
-                <Download size={14} /> {xt.export}
-              </button>
-              {bulkAvailable && (
-                <button type="button" aria-expanded={importOpen} onClick={() => setImportOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm hover:bg-[#eeeae4]">
-                  <Upload size={14} /> {xt.title}
+            <details ref={transferMenu} key={view} className="group min-w-0 rounded-md border border-[#ded9cf] bg-white">
+              <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm hover:bg-[#eeeae4] [&::-webkit-details-marker]:hidden">
+                {t.tableActions}
+                <ChevronDown size={14} aria-hidden="true" className="shrink-0 group-open:rotate-180" />
+              </summary>
+              <div className="flex flex-col border-t border-[#ded9cf] p-1">
+                <button type="button" disabled={!diagramReady || matchingRows.length === 0} title={t.csv.scope}
+                  onClick={() => { closeTransferMenu(); exportTable(); }}
+                  className={transferButton}>
+                  <Download size={14} aria-hidden="true" className="shrink-0" /> {t.csv.download}
                 </button>
-              )}
-            </div>
+                <button type="button" disabled={!diagramReady || matchingRows.length === 0 || xlsxPending} title={t.csv.scope}
+                  onClick={() => { closeTransferMenu(); void exportXlsx(); }} className={transferButton}>
+                  <Download size={14} aria-hidden="true" className="shrink-0" /> {xt.export}
+                </button>
+                {bulkAvailable && (
+                  <button type="button" aria-expanded={importOpen}
+                    onClick={() => { closeTransferMenu(); setImportOpen(!importOpen); }}
+                    className={transferButton}>
+                    <Upload size={14} aria-hidden="true" className="shrink-0" /> {xt.title}
+                  </button>
+                )}
+              </div>
+            </details>
           )}
         </header>
         <div className="my-4 flex flex-wrap items-center justify-between gap-3">
@@ -470,60 +553,130 @@ export function RiskAssessmentView({
               </button>
             ))}
           </div>
-          <label className="flex w-full items-center gap-2 rounded-md border border-[#ded9cf] bg-white px-3 py-1.5 sm:w-64">
-            <Search size={16} className="shrink-0 text-[#6b6460]" />
-            <input
-              type="search"
-              aria-label={t.search}
-              placeholder={t.search}
-              value={search}
-              disabled={bulkPending}
-              onChange={(event) => { clearBulkSelection(); setSearch(event.target.value); }}
-              className="min-w-0 flex-1 text-sm"
-            />
-          </label>
+          <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+            {editableVersionId && diagramReady && diagramComponents.length > 0 && (view === 'assets' || view === 'threats') && (
+              <button type="button" onClick={() => {
+                setQuickComponentId(filters.component || diagramComponents[0]?.id || '');
+                setQuickName('');
+                setQuickAddOpen((open) => !open);
+                setFeedback(null);
+              }}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#1e293b] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#334155]">
+                <Plus size={14} aria-hidden="true" /> {view === 'assets' ? t.quickAdd.asset : t.quickAdd.threat}
+              </button>
+            )}
+            <label className="flex w-full items-center gap-2 rounded-md border border-[#ded9cf] bg-white px-3 py-1.5 sm:w-64">
+              <Search size={16} className="shrink-0 text-[#6b6460]" />
+              <input
+                ref={searchInput}
+                type="search"
+                aria-label={t.search}
+                placeholder={t.search}
+                value={search}
+                disabled={bulkPending}
+                onChange={(event) => { clearBulkSelection(); setSearch(event.target.value); }}
+                className="min-w-0 flex-1 text-sm"
+              />
+            </label>
+          </div>
         </div>
+        {editableVersionId && quickAddOpen && (view === 'assets' || view === 'threats') && diagramComponents.length > 0 && (
+          <form className="mb-4 flex flex-wrap items-end gap-3 rounded-lg border border-[#ded9cf] bg-white p-3 text-sm"
+            onSubmit={(event) => { event.preventDefault(); void saveQuickEntry(); }}>
+            <label className="grid gap-1 text-xs font-medium">
+              {t.columns.component}
+              <select value={quickComponentId || filters.component || diagramComponents[0]?.id || ''}
+                disabled={quickSaving}
+                onChange={(event) => setQuickComponentId(event.target.value)}
+                className="rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm">
+                {diagramComponents.map((comp) => <option key={comp.id} value={comp.id}>{comp.label}</option>)}
+              </select>
+            </label>
+            <label className="grid min-w-48 flex-1 gap-1 text-xs font-medium">
+              {t.quickAdd.name}
+              <input value={quickName} maxLength={160} required disabled={quickSaving}
+                onChange={(event) => setQuickName(event.target.value)}
+                className="rounded-md border border-[#ded9cf] px-2.5 py-1.5 text-sm" />
+            </label>
+            {view === 'assets' ? (
+              <label className="grid gap-1 text-xs font-medium">
+                {t.quickAdd.category}
+                <select value={quickCategory} disabled={quickSaving}
+                  onChange={(event) => setQuickCategory(event.target.value as AssetCategory)}
+                  className="rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm">
+                  {(['data', 'operational', 'privacy', 'safety', 'financial', 'functional', 'security', 'other'] as const).map((cat) => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label className="grid gap-1 text-xs font-medium">
+                {t.quickAdd.stride}
+                <select value={quickStride} disabled={quickSaving}
+                  onChange={(event) => setQuickStride(event.target.value as Threat['stride'])}
+                  className="rounded-md border border-[#ded9cf] bg-white px-2.5 py-1.5 text-sm">
+                  {(['S', 'T', 'R', 'I', 'D', 'E'] as const).map((code) => <option key={code} value={code}>{code}</option>)}
+                </select>
+              </label>
+            )}
+            <div className="flex gap-2">
+              <button type="submit" disabled={quickSaving || !quickName.trim()}
+                className="rounded-md bg-[#1e293b] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#334155] disabled:opacity-50">
+                {t.quickAdd.save}
+              </button>
+              <button type="button" disabled={quickSaving} onClick={() => setQuickAddOpen(false)}
+                className="rounded-md border border-[#ded9cf] px-3 py-1.5 text-sm hover:bg-[#eeeae4]">
+                {t.cancel}
+              </button>
+            </div>
+          </form>
+        )}
         {bulkAvailable && editableVersionId && importOpen && (
           <RiskSpreadsheetImport diagramId={diagramId} versionId={editableVersionId} onClose={() => setImportOpen(false)} />
         )}
         {view !== 'requirements' && (
-          <AssessmentSavedViews key={view} prefix={assessmentViewStoragePrefix(userId, diagramId, view)}
-            labels={t.savedViews} selection={{ search, filters }}
-            onApply={(saved) => {
-              if (bulkPending) return;
-              clearBulkSelection();
-              setFilters(saved.filters);
-              setSearch(saved.search);
-            }} />
-        )}
-        {view !== 'requirements' && (rows.length > 0 || filtered) && (
           <>
-            <AssessmentTableFilters rows={rows} view={view} t={t} filters={filters} locale={locale} onChange={(next) => {
-              if (bulkPending) return;
-              clearBulkSelection();
-              setFilters(next);
-            }} />
+            <fieldset disabled={bulkPending} className="mb-3 flex min-w-0 flex-wrap items-start gap-2">
+              <legend className="sr-only">{t.filters.group}</legend>
+              {(rows.length > 0 || filtered) && (
+                <AssessmentTableFilters key={`filters-${view}`} rows={rows} view={view} t={t} filters={filters} locale={locale}
+                  onChange={(next) => {
+                    clearBulkSelection();
+                    setFilters(next);
+                  }} />
+              )}
+              <AssessmentSavedViews key={view} prefix={assessmentViewStoragePrefix(userId, diagramId, view)}
+                labels={t.savedViews} selection={{ search, filters }}
+                onApply={(saved) => {
+                  clearBulkSelection();
+                  setFilters(saved.filters);
+                  setSearch(saved.search);
+                }} />
+            </fieldset>
             {filtered && (
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-[#6b6460]">
                 <p role="status">{t.filters.results(matchingRows.length, rows.length)}</p>
-                <button type="button" className="font-medium text-indigo-700 hover:underline"
-                  disabled={bulkPending}
-                  onClick={() => { clearBulkSelection(); setFilters(defaultAssessmentFilters); setSearch(''); }}>
-                  {t.filters.clear}
-                </button>
+                {visibleRows.length > 0 && (
+                  <button type="button" className="font-medium text-indigo-700 hover:underline"
+                    disabled={bulkPending} onClick={resetFilters}>
+                    {t.filters.clear}
+                  </button>
+                )}
               </div>
             )}
           </>
         )}
-        {bulkAvailable && (matchingRows.length > 0 || selected.size > 0) && (
-          <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+        {bulkAvailable && (
+          <div className={selected.size ? 'mb-3 flex flex-wrap items-center gap-2 text-sm' : 'sr-only'}>
             <span role="status">{t.bulk.selected(selected.size)}</span>
-            <button type="button" className={reviewButton} disabled={!selected.size || Boolean(editing) || bulkOpen}
-              onClick={() => { setBulkOpen(true); setFeedback(null); }}>{t.bulk.title}</button>
             {selected.size > 0 && (
-              <button type="button" className={reviewButton} disabled={bulkPending} onClick={clearBulkSelection}>
-                {t.bulk.clearSelection}
-              </button>
+              <>
+                <button type="button" className={reviewButton} disabled={Boolean(editing) || bulkOpen}
+                  onClick={() => { setBulkOpen(true); setFeedback(null); }}>{t.bulk.title}</button>
+                <button type="button" className={reviewButton} disabled={bulkPending} onClick={clearBulkSelection}>
+                  {t.bulk.clearSelection}
+                </button>
+              </>
             )}
           </div>
         )}
@@ -550,7 +703,18 @@ export function RiskAssessmentView({
               setSearch('');
               setSelectedRiskKey(rowKey({ id: risk.riskId, componentId: risk.componentId }));
             }} />
-        ) : <div className="overflow-x-auto rounded-lg border border-[#e5e1d8] bg-white">
+        ) : !diagramReady || visibleRows.length === 0 ? (
+          <div className="rounded-lg border border-[#e5e1d8] bg-white p-6 text-center text-sm text-[#6b6460]">
+            <p role="status">{!diagramReady ? t.loading : rows.length === 0 ? t.empty : t.noMatches}</p>
+            {diagramReady && (filtered || editableVersionId) && (
+              <button type="button" disabled={bulkPending} onClick={filtered ? resetFilters : onOpenDesign}
+                className="mt-3 rounded-md border border-[#ded9cf] px-3 py-1.5 font-medium text-[#1e293b] hover:bg-[#eeeae4]">
+                {filtered ? t.filters.clear : t.openArchitecture}
+              </button>
+            )}
+          </div>
+        ) : <div role="region" aria-label={t.tableLabel[tableView]} tabIndex={0}
+          className="@container overflow-x-auto rounded-lg border border-[#e5e1d8] bg-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-700">
           <table className={cn('w-full text-left text-sm', view === 'threats' && 'table-fixed sm:table-auto')}>
             <thead className="border-b border-[#e5e1d8] bg-[#f4f1ec] text-xs text-[#6b6460]">
               <tr>
@@ -566,7 +730,7 @@ export function RiskAssessmentView({
                   <th key={column} scope="col" className={cn('px-3 py-3', view === 'threats' && index === 1 && 'hidden sm:table-cell')}>{column}</th>
                 ))}
                 <th scope="col" className={cn(view === 'threats' && 'w-28 sm:w-auto')}>
-                  <span className="sr-only">{view === 'threats' ? t.threatReview.actions : t.openInCanvas}</span>
+                  <span className="sr-only">{view === 'threats' ? t.threatReview.actions : t.rowActions}</span>
                 </th>
               </tr>
             </thead>
@@ -646,94 +810,150 @@ export function RiskAssessmentView({
                           </td>
                         ))}
                         <td className={cn('py-2.5 text-right', threat ? 'px-2 sm:px-3' : 'whitespace-nowrap px-3')}>
-                          {risk && editableVersionId && (
-                            <button
-                              type="button"
-                              disabled={editing !== null || bulkOpen}
-                              onClick={() => { setEditing(key); setAiReviewKey(null); setFeedback(null); }}
-                              className="mr-1 inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#1e293b] hover:bg-[#eeeae4] disabled:opacity-50"
-                            >
-                              <Pencil size={14} /> {t.edit}
-                            </button>
-                          )}
-                          {risk && (
-                            <button type="button" aria-expanded={historyRisk === key} disabled={editing !== null || bulkOpen}
-                              className={cn(reviewButton, 'mr-1')} onClick={() => { setReviewingRisk(null); setHistoryRisk(historyRisk === key ? null : key); }}>
-                              {historyT.open}
-                            </button>
-                          )}
-                          {risk?.residualRisk && currentVersionId && (
-                            <button type="button" aria-expanded={reviewingRisk === key} disabled={editing !== null || bulkOpen}
-                              className={cn(reviewButton, 'mr-1')} onClick={() => { setHistoryRisk(null); setReviewingRisk(reviewingRisk === key ? null : key); }}>
-                              {residualReviewT.title}
-                            </button>
-                          )}
-                          {linkable && editableVersionId && (
-                            <button
-                              type="button"
-                              disabled={editing !== null}
-                              onClick={() => { setEditing(key); setFeedback(null); }}
-                              className="mr-1 inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#1e293b] hover:bg-[#eeeae4] disabled:opacity-50"
-                            >
-                              <Link2 size={14} /> {vt.edit}
-                            </button>
-                          )}
-                          {threat && threatAction && editableVersionId && (
-                            <div className="inline-flex flex-wrap items-center justify-end gap-1">
-                              <button type="button" className={reviewButton} disabled={reviewPending || Boolean(threatForm)}
-                                onClick={() => openThreatReview(threat, threatAction)}>{t.threatReview[threatAction]}</button>
-                              {threat.reviewStatus === 'draft' && (
+                          <div className="flex flex-wrap items-center justify-end gap-1">
+                            {risk && editableVersionId && (
+                              <button
+                                type="button"
+                                disabled={editing !== null || bulkOpen}
+                                onClick={(event) => {
+                                  editTrigger.current = event.currentTarget;
+                                  setEditing(key);
+                                  setRiskPanelTab('form');
+                                  setHistoryRisk(null);
+                                  setReviewingRisk(null);
+                                  setFeedback(null);
+                                }}
+                                className={primaryRowButton}
+                              >
+                                <Pencil size={14} /> {t.edit}
+                              </button>
+                            )}
+                            {risk && !editableVersionId && (
+                              <button type="button" aria-expanded={historyRisk === key} disabled={editing !== null || bulkOpen}
+                                className={reviewButton} onClick={() => { setReviewingRisk(null); setHistoryRisk(historyRisk === key ? null : key); }}>
+                                {historyT.open}
+                              </button>
+                            )}
+                            {risk && !editableVersionId && risk.residualRisk && currentVersionId && (
+                              <button type="button" aria-expanded={reviewingRisk === key} disabled={editing !== null || bulkOpen}
+                                className={reviewButton} onClick={() => { setHistoryRisk(null); setReviewingRisk(reviewingRisk === key ? null : key); }}>
+                                {residualReviewT.title}
+                              </button>
+                            )}
+                            {linkable && editableVersionId && (
+                              <button
+                                type="button"
+                                disabled={editing !== null}
+                                onClick={(event) => {
+                                  editTrigger.current = event.currentTarget;
+                                  setEditing(key);
+                                  setFeedback(null);
+                                }}
+                                className={primaryRowButton}
+                              >
+                                <Link2 size={14} /> {vt.edit}
+                              </button>
+                            )}
+                            {threat && threatAction && editableVersionId && (
+                              <div className="inline-flex flex-wrap items-center justify-end gap-1">
                                 <button type="button" className={reviewButton} disabled={reviewPending || Boolean(threatForm)}
-                                  onClick={() => openThreatReview(threat, 'reject')}>{t.threatReview.reject}</button>
-                              )}
-                            </div>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => onOpenComponent(row.componentId, tableView)}
-                            aria-label={threat ? t.openInCanvas : undefined} title={threat ? t.openInCanvas : undefined}
-                            className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#1e293b] hover:bg-[#eeeae4]"
-                          >
-                            {!threat && t.openInCanvas} <ArrowUpRight size={14} />
-                          </button>
+                                  onClick={() => openThreatReview(threat, threatAction)}>{t.threatReview[threatAction]}</button>
+                                {threat.reviewStatus === 'draft' && (
+                                  <button type="button" className={reviewButton} disabled={reviewPending || Boolean(threatForm)}
+                                    onClick={() => openThreatReview(threat, 'reject')}>{t.threatReview.reject}</button>
+                                )}
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onOpenComponent(row.componentId, tableView)}
+                              aria-label={threat ? t.openInCanvas : undefined} title={threat ? t.openInCanvas : undefined}
+                              className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#1e293b] hover:bg-[#eeeae4]"
+                            >
+                              {!threat && t.openInCanvas} <ArrowUpRight size={14} />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                       {threat && threatForm?.key === key && (
                         <tr>
                           <td colSpan={columns.length + extraColumns}>
-                            <ThreatReviewForm key={threatForm.action} action={threatForm.action} threat={threat.threat} pending={reviewPending}
-                              onCancel={() => setThreatForm(null)}
-                              onSave={(review) => reviewThreat(threat, review, threatForm.revision)} />
+                            <div className="sticky left-0 w-[100cqw] max-w-full">
+                              <ThreatReviewForm key={threatForm.action} action={threatForm.action} threat={threat.threat} pending={reviewPending}
+                                onCancel={() => setThreatForm(null)}
+                                onSave={(review) => reviewThreat(threat, review, threatForm.revision)} />
+                            </div>
                           </td>
                         </tr>
                       )}
                       {risk && editableVersionId && editing === key && (
                         <tr className="bg-[#faf9f7]">
                           <td colSpan={columns.length + extraColumns}>
-                            <div className="sticky left-0 max-w-[calc(100vw-2rem)] sm:max-w-none">
-                              <div className="mx-4 mt-4 rounded-md border border-[#e5e1d8] bg-white p-3">
-                                <button type="button" aria-expanded={aiReviewKey === key} className="w-full text-left text-sm font-semibold text-indigo-800"
-                                  onClick={() => setAiReviewKey(aiReviewKey === key ? null : key)}>{ai.title}</button>
-                                {aiReviewKey === key && <RiskAiReview target={{ diagramId, versionId: editableVersionId, componentId: risk.componentId, riskId: risk.id }} />}
+                            <section ref={inlineEditor} tabIndex={-1} aria-label={t.edit}
+                              className="sticky left-0 w-[100cqw] max-w-full focus:outline-none">
+                              <div className="flex flex-wrap items-center gap-1 border-b border-[#e5e1d8] bg-white px-4 py-2">
+                                <button type="button" aria-pressed={riskPanelTab === 'form'} onClick={() => setRiskPanelTab('form')}
+                                  className={cn('rounded-md px-2.5 py-1 text-xs font-medium',
+                                    riskPanelTab === 'form' ? 'bg-[#1e293b] text-white' : 'text-[#6b6460] hover:bg-[#eeeae4]')}>
+                                  {t.assessmentTab}
+                                </button>
+                                <button type="button" aria-pressed={riskPanelTab === 'history'} onClick={() => setRiskPanelTab('history')}
+                                  className={cn('rounded-md px-2.5 py-1 text-xs font-medium',
+                                    riskPanelTab === 'history' ? 'bg-[#1e293b] text-white' : 'text-[#6b6460] hover:bg-[#eeeae4]')}>
+                                  {historyT.open}
+                                </button>
+                                {risk.residualRisk && currentVersionId && (
+                                  <button type="button" aria-pressed={riskPanelTab === 'residual'} onClick={() => setRiskPanelTab('residual')}
+                                    className={cn('rounded-md px-2.5 py-1 text-xs font-medium',
+                                      riskPanelTab === 'residual' ? 'bg-[#1e293b] text-white' : 'text-[#6b6460] hover:bg-[#eeeae4]')}>
+                                    {residualReviewT.title}
+                                  </button>
+                                )}
+                                <button type="button" aria-pressed={riskPanelTab === 'ai'} onClick={() => setRiskPanelTab('ai')}
+                                  className={cn('rounded-md px-2.5 py-1 text-xs font-medium',
+                                    riskPanelTab === 'ai' ? 'bg-indigo-700 text-white' : 'text-indigo-800 hover:bg-indigo-50')}>
+                                  {ai.title}
+                                </button>
+                                {riskPanelTab !== 'form' && (
+                                  <button type="button" onClick={() => { closeEditor(); setFeedback(null); }}
+                                    className="ml-auto rounded-md border border-[#ded9cf] px-2.5 py-1 text-xs font-medium text-[#1e293b] hover:bg-[#eeeae4]">
+                                    {t.cancel}
+                                  </button>
+                                )}
                               </div>
-                              <RiskAssessmentForm risk={risk} projectId={projectId} requirements={requirements}
-                                assets={assetsByComponent.get(risk.componentId) ?? []}
-                                onSave={(expected, edit, newMeasure) => save(row, expected, edit, newMeasure)}
-                                onCancel={() => { setEditing(null); setFeedback(null); }} />
-                            </div>
+                              {riskPanelTab === 'form' && (
+                                <RiskAssessmentForm risk={risk} projectId={projectId} requirements={requirements}
+                                  assets={assetsByComponent.get(risk.componentId) ?? []}
+                                  onSave={(expected, edit, newMeasure) => save(row, expected, edit, newMeasure)}
+                                  onCancel={() => { closeEditor(); setFeedback(null); }} />
+                              )}
+                              {riskPanelTab === 'history' && (
+                                <RiskAssessmentHistory diagramId={diagramId} target={{ componentId: risk.componentId, riskId: risk.id }} />
+                              )}
+                              {riskPanelTab === 'residual' && risk.residualRisk && currentVersionId && (
+                                <ResidualRiskReviewPanel key={currentVersionId} diagramId={diagramId} versionId={currentVersionId}
+                                  componentId={risk.componentId} riskId={risk.id}
+                                  assessmentKey={JSON.stringify([risk.likelihood, risk.impact, risk.residualRisk, risk.decisionEvidence, risk.ownerUserId])} />
+                              )}
+                              {riskPanelTab === 'ai' && (
+                                <div className="p-4">
+                                  <RiskAiReview target={{ diagramId, versionId: editableVersionId, componentId: risk.componentId, riskId: risk.id }} />
+                                </div>
+                              )}
+                            </section>
                           </td>
                         </tr>
                       )}
                       {risk && historyRisk === key && !editing && (
                         <tr><td colSpan={columns.length + extraColumns}>
-                          <div className="sticky left-0 max-w-[calc(100vw-2rem)] sm:max-w-none">
+                          <div className="sticky left-0 w-[100cqw] max-w-full">
                             <RiskAssessmentHistory diagramId={diagramId} target={{ componentId: risk.componentId, riskId: risk.id }} />
                           </div>
                         </td></tr>
                       )}
                       {risk && reviewingRisk === key && !editing && currentVersionId && (
                         <tr><td colSpan={columns.length + extraColumns}>
-                          <div className="sticky left-0 max-w-[calc(100vw-2rem)] sm:max-w-none">
+                          <div className="sticky left-0 w-[100cqw] max-w-full">
                             <ResidualRiskReviewPanel key={currentVersionId} diagramId={diagramId} versionId={currentVersionId}
                               componentId={risk.componentId} riskId={risk.id}
                               assessmentKey={JSON.stringify([risk.likelihood, risk.impact, risk.residualRisk, risk.decisionEvidence, risk.ownerUserId])} />
@@ -743,28 +963,24 @@ export function RiskAssessmentView({
                       {linkable && editableVersionId && editing === key && (
                         <tr className="bg-[#faf9f7]">
                           <td colSpan={columns.length + extraColumns}>
-                            <MeasureLinksForm
-                              testIds={measure.securityTestIds ?? []}
-                              tests={testsByComponent.get(row.componentId) ?? []}
-                              requirementIds={measure.securityRequirementIds ?? []}
-                              requirements={requirements}
-                              onSave={(expected, selected) => saveLinks(row, expected, selected)}
-                              onCancel={() => { setEditing(null); setFeedback(null); }}
-                              onOpenTests={() => onOpenComponent(row.componentId, 'security-tests')}
-                            />
+                            <section ref={inlineEditor} tabIndex={-1} aria-label={vt.edit}
+                              className="sticky left-0 w-[100cqw] max-w-full focus:outline-none">
+                              <MeasureLinksForm
+                                testIds={measure.securityTestIds ?? []}
+                                tests={testsByComponent.get(row.componentId) ?? []}
+                                requirementIds={measure.securityRequirementIds ?? []}
+                                requirements={requirements}
+                                onSave={(expected, selected) => saveLinks(row, expected, selected)}
+                                onCancel={() => { closeEditor(); setFeedback(null); }}
+                                onOpenTests={() => onOpenComponent(row.componentId, 'security-tests')}
+                              />
+                            </section>
                           </td>
                         </tr>
                       )}
                     </Fragment>
                   );
                 })}
-              {visibleRows.length === 0 && (
-                <tr>
-                  <td colSpan={columns.length + extraColumns} className="px-3 py-10 text-center text-[#6b6460]">
-                    {rowsByView[tableView].length === 0 ? t.empty : t.noMatches}
-                  </td>
-                </tr>
-              )}
             </tbody>
           </table>
         </div>}

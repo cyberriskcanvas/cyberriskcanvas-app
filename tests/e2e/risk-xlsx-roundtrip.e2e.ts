@@ -133,7 +133,9 @@ test('risk planning values survive Excel export, preview and import', async ({ p
         buffer,
       };
 
+      await page.getByText('Import and export', { exact: true }).click();
       await page.getByRole('button', { name: 'Import risks from Excel', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Export table as XLSX', exact: true })).toBeHidden();
       await fileInput.setInputFiles(upload);
       await expect(importer.getByRole('cell', { name: 'Update risk', exact: true })).toBeVisible();
       await expect(importer.getByRole('cell', { name: `4 × 4 · Open · ${fixtures.member.name} · ${reviewDate}`, exact: true })).toBeVisible();

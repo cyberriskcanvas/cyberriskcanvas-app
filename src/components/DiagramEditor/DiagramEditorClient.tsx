@@ -123,7 +123,7 @@ export default function DiagramEditorClient({
 
   const projectTabs = [
     { id: 'tasks', label: journeyT.tab, icon: ListChecks },
-    { id: 'design', label: journeyT.architecture, icon: PenLine },
+    { id: 'design', label: journeyT.tabs.design, icon: PenLine },
     { id: 'assessment', label: riskAssessmentT.title, icon: Table2 },
     { id: 'operations', label: journeyT.tabs.operations, icon: ShieldAlert },
     { id: 'documents', label: journeyT.tabs.documents, icon: FileText },

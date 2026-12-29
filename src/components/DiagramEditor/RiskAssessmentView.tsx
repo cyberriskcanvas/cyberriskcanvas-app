@@ -104,8 +104,9 @@ export function RiskAssessmentView({
   const [selectedRiskKey, setSelectedRiskKey] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const searchInput = useRef<HTMLInputElement>(null);
-  const editTrigger = useRef<HTMLButtonElement>(null);
-  const riskEditor = useRef<HTMLElement>(null);
+  const transferMenu = useRef<HTMLDetailsElement>(null);
+  const editTrigger = useRef<HTMLButtonElement | null>(null);
+  const inlineEditor = useRef<HTMLElement>(null);
   const [filters, setFilters] = useState(defaultAssessmentFilters);
   const [selected, setSelected] = useState(new Map<string, SelectedRisk>());
   const [importOpen, setImportOpen] = useState(false);
@@ -267,12 +268,19 @@ export function RiskAssessmentView({
   }, [bulkAvailable, partiallySelected]);
 
   useEffect(() => {
-    if (editing) riskEditor.current?.focus();
+    if (editing) inlineEditor.current?.focus();
   }, [editing]);
 
-  function closeRiskEditor() {
+  function closeEditor() {
     setEditing(null);
-    requestAnimationFrame(() => editTrigger.current?.focus());
+    requestAnimationFrame(() => {
+      if (editTrigger.current?.isConnected) editTrigger.current.focus();
+      else searchInput.current?.focus();
+    });
+  }
+
+  function closeTransferMenu() {
+    if (transferMenu.current) transferMenu.current.open = false;
   }
 
   function resetFilters() {
@@ -342,6 +350,7 @@ export function RiskAssessmentView({
     if (next !== view) setFilters(defaultAssessmentFilters);
     setView(next);
     setSelectedRiskKey(null);
+    editTrigger.current = null;
     setEditing(null);
     setReviewingRisk(null);
     setHistoryRisk(null);
@@ -424,7 +433,7 @@ export function RiskAssessmentView({
       if ('risk' in result) {
         applyToCurrentDiagram((store) => store.replaceRisk(row.componentId, result.risk, result.status === 'saved' ? result.measure : undefined));
       }
-      if (result.status !== 'invalid' && result.status !== 'invalid-assignee') closeRiskEditor();
+      if (result.status !== 'invalid' && result.status !== 'invalid-assignee') closeEditor();
       setFeedback({ text: t[result.status], error: result.status !== 'saved' });
     } catch {
       setFeedback({ text: t.failed, error: true });
@@ -442,7 +451,7 @@ export function RiskAssessmentView({
         applyToCurrentDiagram((store) => store.setMeasureLinks(row.componentId, row.id,
           result.measure.securityTestIds ?? [], result.measure.securityRequirementIds ?? []));
       }
-      if (result.status !== 'invalid') setEditing(null);
+      if (result.status !== 'invalid') closeEditor();
       setFeedback({ text: vt[result.status], error: result.status !== 'saved' });
     } catch {
       setFeedback({ text: vt.failed, error: true });
@@ -455,22 +464,24 @@ export function RiskAssessmentView({
         <header className="flex flex-wrap items-start justify-between gap-2">
           <h1 className="text-xl font-semibold text-[#1a1917]">{t.title}</h1>
           {view !== 'requirements' && (
-            <details key={view} className="group min-w-0 rounded-md border border-[#ded9cf] bg-white">
+            <details ref={transferMenu} key={view} className="group min-w-0 rounded-md border border-[#ded9cf] bg-white">
               <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm hover:bg-[#eeeae4] [&::-webkit-details-marker]:hidden">
                 {t.tableActions}
                 <ChevronDown size={14} aria-hidden="true" className="shrink-0 group-open:rotate-180" />
               </summary>
               <div className="flex flex-col border-t border-[#ded9cf] p-1">
-                <button type="button" disabled={!diagramReady || matchingRows.length === 0} title={t.csv.scope} onClick={exportTable}
+                <button type="button" disabled={!diagramReady || matchingRows.length === 0} title={t.csv.scope}
+                  onClick={() => { closeTransferMenu(); exportTable(); }}
                   className={transferButton}>
                   <Download size={14} aria-hidden="true" className="shrink-0" /> {t.csv.download}
                 </button>
                 <button type="button" disabled={!diagramReady || matchingRows.length === 0 || xlsxPending} title={t.csv.scope}
-                  onClick={() => void exportXlsx()} className={transferButton}>
+                  onClick={() => { closeTransferMenu(); void exportXlsx(); }} className={transferButton}>
                   <Download size={14} aria-hidden="true" className="shrink-0" /> {xt.export}
                 </button>
                 {bulkAvailable && (
-                  <button type="button" aria-expanded={importOpen} onClick={() => setImportOpen(!importOpen)}
+                  <button type="button" aria-expanded={importOpen}
+                    onClick={() => { closeTransferMenu(); setImportOpen(!importOpen); }}
                     className={transferButton}>
                     <Upload size={14} aria-hidden="true" className="shrink-0" /> {xt.title}
                   </button>
@@ -536,7 +547,7 @@ export function RiskAssessmentView({
             {filtered && (
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-[#6b6460]">
                 <p role="status">{t.filters.results(matchingRows.length, rows.length)}</p>
-                {matchingRows.length > 0 && (
+                {visibleRows.length > 0 && (
                   <button type="button" className="font-medium text-indigo-700 hover:underline"
                     disabled={bulkPending} onClick={resetFilters}>
                     {t.filters.clear}
@@ -722,7 +733,11 @@ export function RiskAssessmentView({
                               <button
                                 type="button"
                                 disabled={editing !== null}
-                                onClick={() => { setEditing(key); setFeedback(null); }}
+                                onClick={(event) => {
+                                  editTrigger.current = event.currentTarget;
+                                  setEditing(key);
+                                  setFeedback(null);
+                                }}
                                 className={primaryRowButton}
                               >
                                 <Link2 size={14} /> {vt.edit}
@@ -752,16 +767,18 @@ export function RiskAssessmentView({
                       {threat && threatForm?.key === key && (
                         <tr>
                           <td colSpan={columns.length + extraColumns}>
-                            <ThreatReviewForm key={threatForm.action} action={threatForm.action} threat={threat.threat} pending={reviewPending}
-                              onCancel={() => setThreatForm(null)}
-                              onSave={(review) => reviewThreat(threat, review, threatForm.revision)} />
+                            <div className="sticky left-0 w-[100cqw] max-w-full">
+                              <ThreatReviewForm key={threatForm.action} action={threatForm.action} threat={threat.threat} pending={reviewPending}
+                                onCancel={() => setThreatForm(null)}
+                                onSave={(review) => reviewThreat(threat, review, threatForm.revision)} />
+                            </div>
                           </td>
                         </tr>
                       )}
                       {risk && editableVersionId && editing === key && (
                         <tr className="bg-[#faf9f7]">
                           <td colSpan={columns.length + extraColumns}>
-                            <section ref={riskEditor} tabIndex={-1} aria-label={t.edit}
+                            <section ref={inlineEditor} tabIndex={-1} aria-label={t.edit}
                               className="sticky left-0 w-[100cqw] max-w-full focus:outline-none">
                               <div className="mx-4 mt-4 rounded-md border border-[#e5e1d8] bg-white p-3">
                                 <button type="button" aria-expanded={aiReviewKey === key} className="w-full text-left text-sm font-semibold text-indigo-800"
@@ -771,7 +788,7 @@ export function RiskAssessmentView({
                               <RiskAssessmentForm risk={risk} projectId={projectId} requirements={requirements}
                                 assets={assetsByComponent.get(risk.componentId) ?? []}
                                 onSave={(expected, edit, newMeasure) => save(row, expected, edit, newMeasure)}
-                                onCancel={() => { closeRiskEditor(); setFeedback(null); }} />
+                                onCancel={() => { closeEditor(); setFeedback(null); }} />
                             </section>
                           </td>
                         </tr>
@@ -795,15 +812,18 @@ export function RiskAssessmentView({
                       {linkable && editableVersionId && editing === key && (
                         <tr className="bg-[#faf9f7]">
                           <td colSpan={columns.length + extraColumns}>
-                            <MeasureLinksForm
-                              testIds={measure.securityTestIds ?? []}
-                              tests={testsByComponent.get(row.componentId) ?? []}
-                              requirementIds={measure.securityRequirementIds ?? []}
-                              requirements={requirements}
-                              onSave={(expected, selected) => saveLinks(row, expected, selected)}
-                              onCancel={() => { setEditing(null); setFeedback(null); }}
-                              onOpenTests={() => onOpenComponent(row.componentId, 'security-tests')}
-                            />
+                            <section ref={inlineEditor} tabIndex={-1} aria-label={vt.edit}
+                              className="sticky left-0 w-[100cqw] max-w-full focus:outline-none">
+                              <MeasureLinksForm
+                                testIds={measure.securityTestIds ?? []}
+                                tests={testsByComponent.get(row.componentId) ?? []}
+                                requirementIds={measure.securityRequirementIds ?? []}
+                                requirements={requirements}
+                                onSave={(expected, selected) => saveLinks(row, expected, selected)}
+                                onCancel={() => { closeEditor(); setFeedback(null); }}
+                                onOpenTests={() => onOpenComponent(row.componentId, 'security-tests')}
+                              />
+                            </section>
                           </td>
                         </tr>
                       )}

@@ -16,6 +16,8 @@ test('review teams can read another team’s assessment and product teams can ed
       await expect(page.getByRole('cell', { name: 'High (16)', exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Edit risk', exact: true })).toBeHidden();
       await expect(page.getByTitle('Freeze version', { exact: true })).toBeHidden();
+      await page.getByText('Import and export', { exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Export table as CSV', exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Import risks from Excel', exact: true })).toBeHidden();
 
       const project = fixtures.sharedProduct;

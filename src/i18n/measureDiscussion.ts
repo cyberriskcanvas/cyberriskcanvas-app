@@ -10,7 +10,7 @@ const en = {
   'invalid-mentions': 'One of the selected people is no longer available. Remove the mention or reopen the discussion to refresh the team list.',
   'version-changed': 'This version has been released. Reopen the discussion from the current worklist to keep commenting.',
   missing: 'The measure is no longer available in this version.', postFailed: 'The comment could not be posted. Try again.',
-  inbox: 'Measure mentions', newCount: (count: string) => `${count} new`,
+  inbox: 'Measure mentions', inboxEmpty: 'No unread mentions.', newCount: (count: string) => `${count} new`,
   dismiss: 'Mark as read', inboxFailed: 'The mentions could not be loaded.', dismissFailed: 'The mention could not be marked as read.',
 };
 
@@ -24,7 +24,7 @@ const de: typeof en = {
   'invalid-mentions': 'Eine der ausgewählten Personen ist nicht mehr verfügbar. Entferne die Erwähnung oder öffne die Diskussion erneut, um die Teamauswahl zu aktualisieren.',
   'version-changed': 'Diese Version wurde freigegeben. Öffne die Diskussion aus der aktuellen Maßnahmenliste, um weiterzuschreiben.',
   missing: 'Die Maßnahme ist in dieser Version nicht mehr verfügbar.', postFailed: 'Der Kommentar konnte nicht gesendet werden. Versuche es erneut.',
-  inbox: 'Erwähnungen in Maßnahmen', newCount: (count) => `${count} neu`,
+  inbox: 'Erwähnungen in Maßnahmen', inboxEmpty: 'Keine ungelesenen Erwähnungen.', newCount: (count) => `${count} neu`,
   dismiss: 'Als gelesen markieren', inboxFailed: 'Die Erwähnungen konnten nicht geladen werden.', dismissFailed: 'Die Erwähnung konnte nicht als gelesen markiert werden.',
 };
 

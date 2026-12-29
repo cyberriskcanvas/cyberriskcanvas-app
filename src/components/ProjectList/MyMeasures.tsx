@@ -18,7 +18,10 @@ const pageSize = 15;
 const buttonClass = 'rounded-md border border-[#e5e1d8] px-2.5 py-1.5 text-xs font-medium hover:bg-[#f4f1ec] disabled:opacity-50';
 const actionClass = cn(buttonClass, 'inline-flex items-center gap-1.5');
 
-export function MyMeasures() {
+export function MyMeasures({ embedded = false, onReminderCount }: {
+  embedded?: boolean;
+  onReminderCount?: (count: number) => void;
+} = {}) {
   const { t } = useMeasurePlanningT();
   const day = useLocalDay();
   const deadlineWindow = useMemo(() => measureDeadlineWindow(day), [day]);
@@ -46,6 +49,17 @@ export function MyMeasures() {
     (a.item.dueDate ?? '9999-12-31').localeCompare(b.item.dueDate ?? '9999-12-31') ||
     a.item.projectName.localeCompare(b.item.projectName) || a.item.title.localeCompare(b.item.title)), [items, deadlineWindow]);
   const reminderCount = rows.filter(({ attention }) => attention !== null).length;
+
+  useEffect(() => {
+    onReminderCount?.(reminderCount);
+  }, [onReminderCount, reminderCount]);
+
+  if (embedded) {
+    return (
+      <MyMeasureList rows={rows} loaded={items !== null} loadError={loadError}
+        onReload={() => { setItems(null); setLoadError(false); setRefresh((value) => value + 1); }} />
+    );
+  }
 
   return (
     <details className="group mb-6 rounded-xl border border-[#e5e1d8] bg-white"

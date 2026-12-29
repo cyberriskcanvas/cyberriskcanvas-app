@@ -6,14 +6,15 @@ import { useProtectionProfileT } from '@/i18n/protectionProfile';
 import { getPortfolio, type Portfolio, type PortfolioRow } from '@/actions/portfolio';
 import { OrganisationStrip, PortfolioOverview, ProductStatus, ProductTable } from './PortfolioParts';
 import { ManagementAiSummary } from './ManagementAiSummary';
-import { MyMeasures } from './MyMeasures';
-import { MyMeasureMentions } from './MyMeasureMentions';
+import { MyTasks } from './MyTasks';
 import { useEffect, useRef, useState, useTransition } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  Plus, Trash2, Shield, Folder, Calendar, ChevronRight, ChevronDown,
+  Plus, Trash2, Shield, Folder, Calendar, ChevronRight, ChevronDown, Search,
   AlertCircle, Settings, LogOut, Lock, ShieldCheck, ShieldAlert, GitCommitHorizontal, Building2, LayoutGrid, Table2,
 } from 'lucide-react';
+import { useLanguageStore } from '@/store/languageStore';
 import { signOut, useSession } from 'next-auth/react';
 import { assignProjectTeam, createProject, deleteProject } from '@/actions/projects';
 import { SetupWizard } from '@/components/Wizard/SetupWizard';
@@ -39,7 +40,6 @@ function ProjectCard({
   canEditTeam,
   canMakePersonal,
   onAssignTeam,
-  onOpen,
   onDelete,
 }: {
   project: ProjectWithMeta;
@@ -48,7 +48,6 @@ function ProjectCard({
   canEditTeam: boolean;
   canMakePersonal: boolean;
   onAssignTeam: (teamId: string | null) => void;
-  onOpen: () => void;
   onDelete: (e: React.MouseEvent) => void;
 }) {
   const { t } = usePortfolioT();
@@ -57,12 +56,10 @@ function ProjectCard({
   const activeVersion = versions.find((v) => v.status === 'active');
   const frozenCount = versions.filter((v) => v.status === 'frozen').length;
   const hasVersions = versions.length > 0;
+  const href = `/diagram/${project.diagrams?.[0]?.id ?? ''}`;
 
   return (
-    <div
-      onClick={onOpen}
-      className="group relative cursor-pointer rounded-xl border border-[#e5e1d8] bg-white p-5 transition-all hover:border-[#1e293b] hover:shadow-sm"
-    >
+    <article className="group relative rounded-xl border border-[#e5e1d8] bg-white p-5 transition-all hover:border-[#1e293b] hover:shadow-sm focus-within:border-[#1e293b]">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#e5e1d8] bg-[#f4f1ec]">
@@ -71,9 +68,12 @@ function ProjectCard({
 
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-semibold truncate text-[#1a1917] group-hover:text-[#1e293b]">
+              <Link
+                href={href}
+                className="text-sm font-semibold truncate text-[#1a1917] group-hover:text-[#1e293b] after:absolute after:inset-0 focus-visible:outline-none focus-visible:underline"
+              >
                 {project.name}
-              </span>
+              </Link>
               {hasVersions && activeVersion && (
                 <span className="shrink-0 rounded-full bg-[#f4f1ec] px-2 py-0.5 text-[10px] font-semibold text-[#6b6460]">
                   v{activeVersion.number}
@@ -92,30 +92,31 @@ function ProjectCard({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
-          <div className="flex items-center gap-1 text-[11px] text-[#c8c0b0]">
+        <div className="relative z-10 flex shrink-0 items-center gap-1">
+          <div className="flex items-center gap-1 text-[11px] text-[#6b6460]">
             <Calendar size={11} />
             <span className="hidden sm:inline">{formatDate(project.updatedAt)}</span>
           </div>
           <button
+            type="button"
+            aria-label={t.deleteProject(project.name)}
+            title={t.deleteProject(project.name)}
             onClick={onDelete}
-            className="ml-1 opacity-0 group-hover:opacity-100 flex h-7 w-7 items-center justify-center rounded-lg text-[#c8c0b0] hover:bg-red-50 hover:text-red-600 transition-all"
+            className="ml-1 flex h-7 w-7 items-center justify-center rounded-lg text-[#6b6460] transition-all hover:bg-red-50 hover:text-red-600 focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
           >
             <Trash2 size={13} />
           </button>
-          <ChevronRight size={14} className="text-[#c8c0b0] group-hover:text-[#1e293b] transition-colors" />
+          <ChevronRight size={14} className="text-[#c8c0b0] group-hover:text-[#1e293b] transition-colors" aria-hidden="true" />
         </div>
       </div>
 
       {status && <ProductStatus row={status} />}
 
       {teams.length > 0 && canEditTeam && (
-        <div
-          className="mt-3 flex items-center justify-between gap-2 border-t border-[#f4f1ec] pt-2.5"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <span className="text-[11px] text-[#9b9590]">{prt.team.label}</span>
+        <div className="relative z-10 mt-3 flex items-center justify-between gap-2 border-t border-[#f4f1ec] pt-2.5">
+          <span className="text-[11px] text-[#6b6460]">{prt.team.label}</span>
           <select
+            aria-label={prt.team.label}
             value={project.team?.id ?? ''}
             onChange={(e) => onAssignTeam(e.target.value || null)}
             className="max-w-[170px] rounded border border-[#e5e1d8] bg-[#faf9f7] px-2 py-0.5 text-[11px] text-[#3d3a36] focus:border-[#1e293b] focus:outline-none"
@@ -151,7 +152,7 @@ function ProjectCard({
             ))}
         </div>
       )}
-    </div>
+    </article>
   );
 }
 
@@ -173,10 +174,12 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { t: ptf } = usePortfolioT();
+  const { lang, toggleLang } = useLanguageStore();
   const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
   const [portfolioError, setPortfolioError] = useState(false);
   const [portfolioRequest, setPortfolioRequest] = useState(0);
   const [teamFilter, setTeamFilter] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [view, setView] = useState<'cards' | 'table'>('cards');
   const userMenuRef = useRef<HTMLDivElement>(null);
 
@@ -195,7 +198,12 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
     .sort((a, b) => a[1].localeCompare(b[1]));
   const hasPersonalProjects = projects.some(({ team }) => !team);
   const selectedTeam = (teamFilter === 'personal' && hasPersonalProjects) || portfolioTeams.some(([id]) => id === teamFilter) ? teamFilter : '';
-  const visibleProjects = projects.filter(({ team }) => !selectedTeam || (selectedTeam === 'personal' ? !team : team?.id === selectedTeam));
+  const trimmedSearch = searchQuery.trim().toLocaleLowerCase();
+  const visibleProjects = projects.filter(({ team, name, description }) => {
+    if (selectedTeam && (selectedTeam === 'personal' ? Boolean(team) : team?.id !== selectedTeam)) return false;
+    if (!trimmedSearch) return true;
+    return name.toLocaleLowerCase().includes(trimmedSearch) || Boolean(description?.toLocaleLowerCase().includes(trimmedSearch));
+  });
   const visibleIds = new Set(visibleProjects.map(({ id }) => id));
   const portfolioRows = portfolio?.rows.filter(({ projectId }) => visibleIds.has(projectId)) ?? [];
   const chooseView = (v: 'cards' | 'table') => {
@@ -208,8 +216,15 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
     const handleClick = (e: MouseEvent) => {
       if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) setShowUserMenu(false);
     };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowUserMenu(false);
+    };
     document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('keydown', handleKey);
+    };
   }, [showUserMenu]);
 
   const doCreate = (
@@ -286,10 +301,6 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
     });
   };
 
-  const openProject = (project: ProjectWithMeta) => {
-    router.push(`/diagram/${project.diagrams?.[0]?.id ?? ''}`);
-  };
-
   const navBtnClass = 'flex items-center gap-1.5 rounded-lg border border-[#e5e1d8] px-3 py-2 text-sm text-[#6b6460] hover:bg-[#f4f1ec] hover:text-[#1a1917] transition-colors';
   const userName = session?.user?.name ?? session?.user?.email ?? '';
   const userInitials = (userName || 'U').slice(0, 2).toUpperCase();
@@ -318,27 +329,32 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
           </div>
           <div className="flex items-center gap-2">
             {isAdmin && (
-              <button onClick={() => router.push('/admin')} className={navBtnClass}>
-                <ShieldCheck size={15} /> <span className="hidden md:inline">Administration</span>
+              <button type="button" onClick={() => router.push('/admin')} className={navBtnClass}>
+                <ShieldCheck size={15} /> <span className="hidden md:inline">{ptf.admin}</span>
               </button>
             )}
-            <button onClick={() => router.push('/organisation')} className={navBtnClass}>
+            <button type="button" onClick={() => router.push('/organisation')} className={navBtnClass}>
               <Building2 size={15} /> <span className="hidden md:inline">{ptf.orgTitle}</span>
             </button>
             {canViewSecurity && (
-              <button onClick={() => router.push('/security')} className={navBtnClass}>
-                <ShieldAlert size={15} /> <span className="hidden md:inline">Security Overview</span>
+              <button type="button" onClick={() => router.push('/security')} className={navBtnClass}>
+                <ShieldAlert size={15} /> <span className="hidden md:inline">{ptf.securityOverview}</span>
               </button>
             )}
             <button
+              type="button"
               onClick={() => setShowWizard(true)}
               className="flex items-center gap-2 rounded-lg bg-[#1e293b] px-4 py-2 text-sm font-semibold text-white hover:bg-[#374151] transition-colors"
             >
-              <Plus size={16} /> New Project
+              <Plus size={16} /> {ptf.newProject}
             </button>
 
             <div className="relative ml-1" ref={userMenuRef}>
               <button
+                type="button"
+                aria-expanded={showUserMenu}
+                aria-haspopup="menu"
+                aria-label={ptf.accountSettings}
                 onClick={() => setShowUserMenu((v) => !v)}
                 className="flex items-center gap-1.5 rounded-lg border border-[#e5e1d8] py-1.5 pl-1.5 pr-2 text-sm text-[#6b6460] hover:bg-[#f4f1ec] hover:text-[#1a1917] transition-colors"
               >
@@ -349,7 +365,7 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
               </button>
 
               {showUserMenu && (
-                <div className="absolute right-0 top-full z-10 mt-2 w-56 overflow-hidden rounded-lg border border-[#e5e1d8] bg-white shadow-lg">
+                <div className="absolute right-0 top-full z-20 mt-2 w-56 overflow-hidden rounded-lg border border-[#e5e1d8] bg-white shadow-lg">
                   <div className="border-b border-[#e5e1d8] px-3.5 py-3">
                     <p className="truncate text-sm font-semibold text-[#1a1917]">{userName || 'Account'}</p>
                     {session?.user?.email && (
@@ -357,16 +373,26 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
                     )}
                   </div>
                   <button
+                    type="button"
                     onClick={() => { setShowUserMenu(false); router.push('/settings'); }}
                     className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-[#6b6460] hover:bg-[#f4f1ec] hover:text-[#1a1917] transition-colors"
                   >
-                    <Settings size={15} /> Account Settings
+                    <Settings size={15} /> {ptf.accountSettings}
                   </button>
                   <button
-                    onClick={() => signOut({ callbackUrl: '/login' })}
-                    className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-[#6b6460] hover:bg-[#f4f1ec] hover:text-[#1a1917] transition-colors"
+                    type="button"
+                    onClick={() => { toggleLang(); setShowUserMenu(false); }}
+                    className="flex w-full items-center gap-2.5 border-t border-[#f4f1ec] px-3.5 py-2.5 text-left text-sm text-[#6b6460] hover:bg-[#f4f1ec] hover:text-[#1a1917] transition-colors"
                   >
-                    <LogOut size={15} /> Sign Out
+                    <span>{lang === 'en' ? '🇬🇧' : '🇩🇪'}</span>
+                    <span>{lang === 'en' ? 'English' : 'Deutsch'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => signOut({ callbackUrl: '/login' })}
+                    className="flex w-full items-center gap-2.5 border-t border-[#f4f1ec] px-3.5 py-2.5 text-left text-sm text-red-700 hover:bg-red-50 transition-colors"
+                  >
+                    <LogOut size={15} /> {ptf.signOut}
                   </button>
                 </div>
               )}
@@ -379,7 +405,7 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
         {creating && (
           <div className="mb-6 flex items-center gap-3 rounded-xl border border-[#e5e1d8] bg-white px-5 py-4 text-sm text-[#6b6460]">
             <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#1e293b] border-t-transparent" />
-            Creating project…
+            {ptf.creating}
           </div>
         )}
 
@@ -390,54 +416,71 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
         )}
 
         {portfolio && <OrganisationStrip stations={portfolio.org} />}
-        {projects.length > 0 && <>
-          <MyMeasures />
-          <MyMeasureMentions />
-        </>}
 
         {projects.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
             <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-[#e5e1d8] bg-white">
               <Folder size={28} className="text-[#c8c0b0]" />
             </div>
-            <p className="text-[#6b6460]">No projects yet</p>
-            <button onClick={() => setShowWizard(true)}
+            <p className="text-[#6b6460]">{ptf.noProjects}</p>
+            <button type="button" onClick={() => setShowWizard(true)}
               className="mt-4 flex items-center gap-2 rounded-lg bg-[#1e293b] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#374151] transition-colors">
-              <Plus size={16} /> Create Project
+              <Plus size={16} /> {ptf.createProject}
             </button>
           </div>
         ) : (
           <>
-            <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-              <div className="text-xs font-medium text-[#6b6460]">
-                <label htmlFor="portfolio-team">{ptf.team}</label>
-                <select id="portfolio-team" value={selectedTeam} onChange={(event) => setTeamFilter(event.target.value)}
-                  className="ml-2 max-w-48 rounded-lg border border-[#e5e1d8] bg-white px-2 py-1.5 text-sm">
-                  <option value="">{ptf.allTeams}</option>
-                  {portfolioTeams.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-                  {hasPersonalProjects && <option value="personal">{ptf.withoutTeam}</option>}
-                </select>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-2 rounded-lg border border-[#e5e1d8] bg-white px-2.5 py-1.5 text-sm">
+                  <Search size={14} className="shrink-0 text-[#6b6460]" aria-hidden="true" />
+                  <input
+                    type="search"
+                    aria-label={ptf.searchLabel}
+                    placeholder={ptf.searchPlaceholder}
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    className="w-40 bg-transparent text-sm focus:outline-none sm:w-52"
+                  />
+                </label>
+                <div className="text-xs font-medium text-[#6b6460]">
+                  <label htmlFor="portfolio-team">{ptf.team}</label>
+                  <select id="portfolio-team" value={selectedTeam} onChange={(event) => setTeamFilter(event.target.value)}
+                    className="ml-2 max-w-48 rounded-lg border border-[#e5e1d8] bg-white px-2 py-1.5 text-sm">
+                    <option value="">{ptf.allTeams}</option>
+                    {portfolioTeams.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                    {hasPersonalProjects && <option value="personal">{ptf.withoutTeam}</option>}
+                  </select>
+                </div>
               </div>
               <div className="inline-flex rounded-lg border border-[#e5e1d8] bg-white p-0.5">
                 {([['cards', ptf.cards, LayoutGrid], ['table', ptf.table, Table2]] as const).map(([k, text, Icon]) => (
-                  <button key={k} onClick={() => chooseView(k)} className={cn('flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium', view === k ? 'bg-[#1e293b] text-white' : 'text-[#6b6460] hover:bg-[#f4f1ec]')}>
+                  <button key={k} type="button" aria-pressed={view === k} onClick={() => chooseView(k)} className={cn('flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium', view === k ? 'bg-[#1e293b] text-white' : 'text-[#6b6460] hover:bg-[#f4f1ec]')}>
                     <Icon size={13} />{text}
                   </button>
                 ))}
               </div>
             </div>
-            {portfolio ? <PortfolioOverview rows={portfolioRows} products={visibleProjects.length} snapshots={portfolio.snapshots} />
-              : portfolioError ? <p role="alert" className="mb-4 text-sm text-red-700">{ptf.unavailable}{' '}
-                <button type="button" className="underline" onClick={() => setPortfolioRequest((value) => value + 1)}>{ptf.retry}</button>
-              </p> : <p role="status" className="mb-4 text-sm text-[#6b6460]">{ptf.loading}</p>}
-            {portfolio && <ManagementAiSummary rows={portfolioRows} />}
-            {view === 'table' && portfolio ? (
-              <ProductTable
-                rows={portfolioRows}
-                onOpen={(r) => router.push(`/diagram/${r.diagramId ?? ''}`)}
-              />
+
+            {visibleProjects.length === 0 ? (
+              <div className="mb-6 rounded-xl border border-[#e5e1d8] bg-white p-6 text-center text-sm text-[#6b6460]">
+                <p role="status">{ptf.noMatches}</p>
+                {trimmedSearch && (
+                  <button type="button" onClick={() => setSearchQuery('')}
+                    className="mt-3 rounded-md border border-[#ded9cf] px-3 py-1.5 text-xs font-medium text-[#1e293b] hover:bg-[#f4f1ec]">
+                    {ptf.clearSearch}
+                  </button>
+                )}
+              </div>
+            ) : view === 'table' && portfolio ? (
+              <div className="mb-6">
+                <ProductTable
+                  rows={portfolioRows}
+                  onOpen={(r) => router.push(`/diagram/${r.diagramId ?? ''}`)}
+                />
+              </div>
             ) : (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {visibleProjects.map((project) => {
                   const currentUserId = (session?.user as { id?: string } | undefined)?.id;
                   const isOwner = !!currentUserId && project.ownerId === currentUserId;
@@ -452,13 +495,20 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
                       canEditTeam={canEditTeam}
                       canMakePersonal={isOwner || isAdmin}
                       onAssignTeam={(teamId) => handleAssignTeam(project.id, teamId)}
-                      onOpen={() => openProject(project)}
                       onDelete={(e) => handleDelete(project.id, e)}
                     />
                   );
                 })}
               </div>
             )}
+
+            <MyTasks />
+
+            {portfolio ? <PortfolioOverview rows={portfolioRows} products={visibleProjects.length} snapshots={portfolio.snapshots} />
+              : portfolioError ? <p role="alert" className="mb-4 text-sm text-red-700">{ptf.unavailable}{' '}
+                <button type="button" className="underline" onClick={() => setPortfolioRequest((value) => value + 1)}>{ptf.retry}</button>
+              </p> : <p role="status" className="mb-4 text-sm text-[#6b6460]">{ptf.loading}</p>}
+            {portfolio && <ManagementAiSummary rows={portfolioRows} />}
           </>
         )}
       </main>

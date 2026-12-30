@@ -37,6 +37,8 @@ export type AuditAction =
   | 'organisation.update'
   | 'own_vulnerability.save'
   | 'own_vulnerability.delete'
+  | 'project.export'
+  | 'project.import'
   | 'policy.save'
   | 'policy.delete'
   | 'policy.waive'

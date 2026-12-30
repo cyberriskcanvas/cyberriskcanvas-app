@@ -7,11 +7,12 @@ import { getPortfolio, type Portfolio, type PortfolioRow } from '@/actions/portf
 import { OrganisationStrip, PortfolioOverview, ProductStatus, ProductTable } from './PortfolioParts';
 import { ManagementAiSummary } from './ManagementAiSummary';
 import { MyTasks } from './MyTasks';
+import { RenameProjectDialog } from './RenameProjectDialog';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  Plus, Trash2, Shield, Folder, Calendar, ChevronRight, ChevronDown, Search,
+  Plus, Pencil, Trash2, Shield, Folder, Calendar, ChevronRight, ChevronDown, Search,
   AlertCircle, Settings, LogOut, Lock, ShieldCheck, ShieldAlert, GitCommitHorizontal, Building2, LayoutGrid, Table2,
 } from 'lucide-react';
 import { useLanguageStore } from '@/store/languageStore';
@@ -39,6 +40,7 @@ function ProjectCard({
   teams,
   canEditTeam,
   canMakePersonal,
+  onRename,
   onAssignTeam,
   onDelete,
 }: {
@@ -47,6 +49,7 @@ function ProjectCard({
   teams: Array<{ id: string; name: string }>;
   canEditTeam: boolean;
   canMakePersonal: boolean;
+  onRename?: () => void;
   onAssignTeam: (teamId: string | null) => void;
   onDelete: (e: React.MouseEvent) => void;
 }) {
@@ -70,6 +73,7 @@ function ProjectCard({
             <div className="flex items-center gap-2 flex-wrap">
               <Link
                 href={href}
+                title={project.name}
                 className="text-sm font-semibold truncate text-[#1a1917] group-hover:text-[#1e293b] after:absolute after:inset-0 focus-visible:outline-none focus-visible:underline"
               >
                 {project.name}
@@ -93,10 +97,22 @@ function ProjectCard({
         </div>
 
         <div className="relative z-10 flex shrink-0 items-center gap-1">
-          <div className="flex items-center gap-1 text-[11px] text-[#6b6460]">
+          <div className={cn('flex items-center gap-1 text-[11px] text-[#6b6460]', onRename && 'sm:group-hover:invisible')}>
             <Calendar size={11} />
             <span className="hidden sm:inline">{formatDate(project.updatedAt)}</span>
           </div>
+          {onRename && (
+            <button
+              type="button"
+              aria-label={t.rename.action(project.name)}
+              title={t.rename.action(project.name)}
+              onClick={onRename}
+              // Lies over the date so that the product name keeps its width.
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-[#6b6460] sm:absolute sm:right-[3.125rem] transition-all hover:bg-[#f4f1ec] hover:text-[#1a1917] focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+            >
+              <Pencil size={13} />
+            </button>
+          )}
           <button
             type="button"
             aria-label={t.deleteProject(project.name)}
@@ -171,6 +187,7 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
   const [creating, setCreating] = useState(false);
   const [projects, setProjects] = useState(initialProjects);
   const [showWizard, setShowWizard] = useState(false);
+  const [renaming, setRenaming] = useState<ProjectWithMeta | null>(null);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { t: ptf } = usePortfolioT();
@@ -288,6 +305,12 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
     });
   };
 
+  const handleRenamed = (id: string, name: string) => {
+    setProjects((list) => list.map((p) => (p.id === id ? { ...p, name } : p)));
+    setPortfolioRequest((value) => value + 1);
+    setRenaming(null);
+  };
+
   const handleDelete = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!window.confirm(pt.misc.confirmDeleteProject)) return;
@@ -315,6 +338,8 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
           onCancel={() => setShowWizard(false)}
         />
       )}
+
+      {renaming && <RenameProjectDialog project={renaming} onRenamed={handleRenamed} onClose={() => setRenaming(null)} />}
 
       <header className="border-b border-[#e5e1d8] bg-white">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
@@ -494,6 +519,7 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
                       teams={teams}
                       canEditTeam={canEditTeam}
                       canMakePersonal={isOwner || isAdmin}
+                      onRename={canEditTeam ? () => setRenaming(project) : undefined}
                       onAssignTeam={(teamId) => handleAssignTeam(project.id, teamId)}
                       onDelete={(e) => handleDelete(project.id, e)}
                     />

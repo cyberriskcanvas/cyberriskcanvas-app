@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **Rename products**: users with write access can rename a product from its card in the product list.
+
+---
+
 ## [2.1.0] - 2026-12-09
 
 Protection zones and operating assumptions cut repetitive risk and encryption prompts while keeping CRA Annex II / VII documentation audit-ready, alongside product-name and team-assignment fixes and updated dependencies.

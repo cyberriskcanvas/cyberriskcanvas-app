@@ -244,11 +244,17 @@ export async function updateProject(id: string, name: string, description?: stri
   const session = await requireSession();
   await assertProjectWriteAccess(id, session.user.id);
 
-  await prisma.project.update({
-    where: { id },
-    data: { name: name.trim(), description: description?.trim() },
+  const newName = name.trim();
+  if (!newName) throw new Error('A project name is required.');
+
+  await prisma.$transaction(async (tx) => {
+    const { name: oldName } = await tx.project.findUniqueOrThrow({ where: { id }, select: { name: true } });
+    await tx.project.update({ where: { id }, data: { name: newName, description: description?.trim() } });
+    // createProject names the first diagram after the project; diagrams with a name of their own keep it.
+    await tx.diagram.updateMany({ where: { projectId: id, name: oldName }, data: { name: newName } });
   });
   revalidatePath('/');
+  revalidatePath('/dashboard');
 }
 
 export async function updateProjectNotes(projectId: string, notes: string) {

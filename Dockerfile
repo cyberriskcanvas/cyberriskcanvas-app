@@ -11,7 +11,7 @@ RUN apk add --no-cache openssl libc6-compat && \
     npm cache clean --force
 
 COPY package.json yarn.lock ./
-RUN yarn install --prod --frozen-lockfile --ignore-scripts && \
+RUN yarn install --prod --frozen-lockfile --ignore-scripts --network-timeout 600000 --network-concurrency 4 && \
     yarn cache clean && \
     rm -rf /root/.cache /tmp/*
 
@@ -30,7 +30,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json yarn.lock ./
 COPY prisma ./prisma/
 COPY prisma.config.ts ./
-RUN yarn install --frozen-lockfile
+RUN yarn install --frozen-lockfile --network-timeout 600000 --network-concurrency 4
 
 COPY . .
 RUN yarn prisma:generate

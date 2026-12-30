@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **Project export and import**: the product list exports the working version of a product as one ZIP and imports it into the same or another installation as a new personal product. The archive contains diagrams, risks, measures, requirements, IEC 62443 level assessments, SBOMs with triage decisions, the project threat library and uploaded files. Released versions, reviews, CI results and reporting cases are not included; assigned accounts are not carried over.
+
+---
+
 ## [2.1.0] - 2026-12-09
 
 Protection zones and operating assumptions cut repetitive risk and encryption prompts while keeping CRA Annex II / VII documentation audit-ready, alongside product-name and team-assignment fixes and updated dependencies.

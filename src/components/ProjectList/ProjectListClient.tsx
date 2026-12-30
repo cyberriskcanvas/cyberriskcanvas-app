@@ -7,16 +7,18 @@ import { getPortfolio, type Portfolio, type PortfolioRow } from '@/actions/portf
 import { OrganisationStrip, PortfolioOverview, ProductStatus, ProductTable } from './PortfolioParts';
 import { ManagementAiSummary } from './ManagementAiSummary';
 import { MyTasks } from './MyTasks';
+import { useProjectTransfer } from './useProjectTransfer';
+import { useProjectTransferT } from '@/i18n/projectTransfer';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Plus, Trash2, Shield, Folder, Calendar, ChevronRight, ChevronDown, Search,
-  AlertCircle, Settings, LogOut, Lock, ShieldCheck, ShieldAlert, GitCommitHorizontal, Building2, LayoutGrid, Table2,
+  AlertCircle, Settings, LogOut, Lock, ShieldCheck, ShieldAlert, GitCommitHorizontal, Building2, LayoutGrid, Table2, Download, Upload,
 } from 'lucide-react';
 import { useLanguageStore } from '@/store/languageStore';
 import { signOut, useSession } from 'next-auth/react';
-import { assignProjectTeam, createProject, deleteProject } from '@/actions/projects';
+import { assignProjectTeam, createProject, deleteProject, getProjects } from '@/actions/projects';
 import { SetupWizard } from '@/components/Wizard/SetupWizard';
 import { generateDiagram } from '@/components/Wizard/generateDiagram';
 import { addGuidedDraft, addGuidedFacts } from '@/components/Wizard/guidedDraft';
@@ -40,6 +42,8 @@ function ProjectCard({
   canEditTeam,
   canMakePersonal,
   onAssignTeam,
+  onExport,
+  exportDisabled,
   onDelete,
 }: {
   project: ProjectWithMeta;
@@ -48,10 +52,13 @@ function ProjectCard({
   canEditTeam: boolean;
   canMakePersonal: boolean;
   onAssignTeam: (teamId: string | null) => void;
+  onExport: () => void;
+  exportDisabled: boolean;
   onDelete: (e: React.MouseEvent) => void;
 }) {
   const { t } = usePortfolioT();
   const { t: prt } = useProtectionProfileT();
+  const transferT = useProjectTransferT();
   const versions = project.versions ?? [];
   const activeVersion = versions.find((v) => v.status === 'active');
   const frozenCount = versions.filter((v) => v.status === 'frozen').length;
@@ -111,6 +118,19 @@ function ProjectCard({
       </div>
 
       {status && <ProductStatus row={status} />}
+
+      <div className="relative z-10 mt-3 flex justify-end">
+        <button
+          type="button"
+          aria-label={transferT.export(project.name)}
+          title={transferT.export(project.name)}
+          disabled={exportDisabled}
+          onClick={onExport}
+          className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[#6b6460] hover:bg-[#f4f1ec] hover:text-[#1a1917] disabled:opacity-50"
+        >
+          <Download size={11} /> {transferT.exportShort}
+        </button>
+      </div>
 
       {teams.length > 0 && canEditTeam && (
         <div className="relative z-10 mt-3 flex items-center justify-between gap-2 border-t border-[#f4f1ec] pt-2.5">
@@ -182,6 +202,11 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
   const [searchQuery, setSearchQuery] = useState('');
   const [view, setView] = useState<'cards' | 'table'>('cards');
   const userMenuRef = useRef<HTMLDivElement>(null);
+  const transferT = useProjectTransferT();
+  const transfer = useProjectTransfer(() => {
+    getProjects().then((list) => setProjects(list as unknown as ProjectWithMeta[])).catch(() => router.refresh());
+    setPortfolioRequest((value) => value + 1);
+  });
 
   // The list renders at once; the status of every product fills in when the portfolio has loaded
   useEffect(() => {
@@ -341,6 +366,9 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
                 <ShieldAlert size={15} /> <span className="hidden md:inline">{ptf.securityOverview}</span>
               </button>
             )}
+            <button type="button" disabled={transfer.busy} onClick={transfer.chooseImport} title={transferT.import} aria-label={transferT.import} className={navBtnClass}>
+              <Upload size={15} /> <span className="hidden md:inline">{transferT.importShort}</span>
+            </button>
             <button
               type="button"
               onClick={() => setShowWizard(true)}
@@ -408,6 +436,8 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
             {ptf.creating}
           </div>
         )}
+
+        {transfer.status}
 
         {error && (
           <div className="mb-6 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -495,6 +525,8 @@ export default function ProjectListClient({ initialProjects, canViewSecurity, te
                       canEditTeam={canEditTeam}
                       canMakePersonal={isOwner || isAdmin}
                       onAssignTeam={(teamId) => handleAssignTeam(project.id, teamId)}
+                      onExport={() => transfer.exportProject(project.id)}
+                      exportDisabled={transfer.busy}
                       onDelete={(e) => handleDelete(project.id, e)}
                     />
                   );

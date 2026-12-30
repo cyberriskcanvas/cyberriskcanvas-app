@@ -321,6 +321,7 @@ const SPEC = {
   },
 
   tags: [
+    { name: 'Projects',         description: 'Move a whole project between installations.' },
     { name: 'Versions',         description: 'List and freeze project versions.' },
     { name: 'SBOM',             description: 'Upload Software Bills of Materials to the active version.' },
     { name: 'Vulnerabilities',  description: 'Query and triage discovered vulnerabilities.' },
@@ -453,6 +454,47 @@ const SPEC = {
     },
 
     // ── GET /api/projects/{id}/versions ────────────────────────────────────
+    '/api/projects/{id}/export': {
+      get: {
+        tags: ['Projects'],
+        summary: 'Export a project',
+        operationId: 'exportProject',
+        description: 'Returns the working version with diagrams, risks, measures, SBOM, triage decisions and uploaded files as one ZIP. Released versions, reviews, CI results and reporting cases are not included.',
+        parameters: [{ '$ref': '#/components/parameters/projectId' }],
+        responses: {
+          '200': { description: 'Project archive.', content: { 'application/zip': { schema: { type: 'string', format: 'binary' } } } },
+          '401': { '$ref': '#/components/responses/Unauthorized' },
+          '404': { '$ref': '#/components/responses/NotFound' },
+          '413': { description: 'The project exceeds 200 MB.' },
+        },
+      },
+    },
+
+    '/api/projects/import': {
+      post: {
+        tags: ['Projects'],
+        summary: 'Import a project',
+        operationId: 'importProject',
+        description: 'Creates a new personal project of the key owner from an exported archive. Existing projects are never changed.',
+        requestBody: { required: true, content: { 'application/zip': { schema: { type: 'string', format: 'binary' } } } },
+        responses: {
+          '201': {
+            description: 'The new project.',
+            content: { 'application/json': { schema: {
+              type: 'object',
+              properties: {
+                projectId: { type: 'string' }, diagramId: { type: 'string', nullable: true }, name: { type: 'string' },
+                missingFiles: { type: 'array', items: { type: 'string' }, description: 'Uploads the source installation no longer had on disk.' },
+              },
+            } } },
+          },
+          '401': { '$ref': '#/components/responses/Unauthorized' },
+          '413': { description: 'The archive exceeds 200 MB.' },
+          '422': { description: 'Not a valid project archive. Nothing was imported.' },
+        },
+      },
+    },
+
     '/api/projects/{id}/versions': {
       get: {
         tags: ['Versions'],

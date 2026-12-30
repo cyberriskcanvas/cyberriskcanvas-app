@@ -146,6 +146,12 @@ The gate can require scan sources, fail on findings or untriaged vulnerabilities
 - For issue synchronization, use the Action's `issues` input, the GitLab `.crc-issues` job, or [`sync-issues.sh`](../public/ci/sync-issues.sh). The pipeline supplies the issue tracker credentials.
 - To show gate results on a pull or merge request, use the Action's `comment` input or the GitLab template's JUnit report and optional merge-request comment.
 
+## Move a product to another installation
+
+On the product list, choose **Export** on a product card to download its working version, then **Import** in the other installation. The import always creates a new personal product and never changes an existing one. Both installations need a version of the app that supports the archive format.
+
+The ZIP contains diagrams with risks, measures and tests, product data, requirements, IEC 62443 level assessments, SBOMs with triage decisions, the project threat library and uploaded files, up to 200 MB. Released versions, reviews, comments, risk history, Jira links, CI results and tokens, CSAF documents and reporting cases stay in the source installation. Assigned accounts and deputies are removed because accounts differ between installations. Vulnerability findings appear after the new installation has looked up the SBOM components.
+
 ## API and exports
 
 The product's **SBOM & vulnerabilities** tab sorts findings by remediation priority. Expand the priority on a finding to see the decision. An unresolved CISA KEV finding is urgent. High or critical severity, an internet-facing deployment with high asset protection needs, or elevated EPSS with additional context can raise priority. The component details show confirmed assets and verified measures for review alongside the finding's current disposition.
